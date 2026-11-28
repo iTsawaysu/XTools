@@ -1,7 +1,6 @@
 import CommonCrypto
 import CryptoKit
 import Foundation
-import Security
 
 /// Text encryption service with a modern AES-GCM default and legacy
 /// OpenSSL-compatible formats retained for interoperability.
@@ -540,11 +539,10 @@ public enum TextEncryptionService {
     }
 
     private static func randomBytes(count: Int) throws -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: count)
-        let status = SecRandomCopyBytes(kSecRandomDefault, count, &bytes)
-        guard status == errSecSuccess else {
+        do {
+            return try SecureRandomBytes.generate(count: count)
+        } catch {
             throw Error.secureRandomUnavailable
         }
-        return bytes
     }
 }

@@ -1,4 +1,3 @@
-import Foundation
 import Security
 
 public enum SecureRandomBytes {
@@ -27,12 +26,15 @@ public enum SecureRandomBytes {
         }
 
         var bytes = [UInt8](repeating: 0, count: count)
-        let status = bytes.withUnsafeMutableBytes { buffer in
-            SecRandomCopyBytes(kSecRandomDefault, buffer.count, buffer.baseAddress!)
-        }
-        guard status == errSecSuccess else {
+        guard bytes.withUnsafeMutableBytes(fill) else {
             throw GenerationError.randomSourceUnavailable
         }
         return bytes
+    }
+
+    static func fill(_ buffer: UnsafeMutableRawBufferPointer) -> Bool {
+        guard !buffer.isEmpty else { return true }
+        guard let address = buffer.baseAddress else { return false }
+        return SecRandomCopyBytes(kSecRandomDefault, buffer.count, address) == errSecSuccess
     }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 /// CSPRNG string draw with rejection sampling. Injectable `WordSource` for tests.
 public enum SecureRandomString {
@@ -138,10 +137,8 @@ public enum SecureRandomString {
 
     private static func systemWord() throws -> UInt32 {
         var value: UInt32 = 0
-        let status = withUnsafeMutableBytes(of: &value) { buffer in
-            SecRandomCopyBytes(kSecRandomDefault, buffer.count, buffer.baseAddress!)
-        }
-        guard status == errSecSuccess else {
+        let filled = withUnsafeMutableBytes(of: &value, SecureRandomBytes.fill)
+        guard filled else {
             throw GenerationError.randomSourceUnavailable
         }
         return value
