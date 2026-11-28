@@ -15,14 +15,7 @@ final class FaviconOutputSetSession: ObservableObject {
         FaviconOutputSetSession()
     }
 
-    static let defaultOutputSpecs: [FaviconOutputSpec] = [
-        FaviconOutputSpec(size: 16),
-        FaviconOutputSpec(size: 32),
-        FaviconOutputSpec(size: 48),
-        FaviconOutputSpec(size: 180),
-        FaviconOutputSpec(size: 192),
-        FaviconOutputSpec(size: 512)
-    ]
+    static let defaultOutputSpecs = FaviconPackageBuilder.requiredSizes.map(FaviconOutputSpec.init(size:))
 
     @Published private(set) var source: ImageInputSelection?
     @Published private(set) var icons: [GeneratedIcon] = []

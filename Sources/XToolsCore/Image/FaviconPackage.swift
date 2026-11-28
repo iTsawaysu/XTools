@@ -102,7 +102,11 @@ public enum FaviconICOBuilder {
     /// deterministic and the image processor's existing resize semantics are
     /// preserved.
     public static func build(icons: [GeneratedIcon]) throws -> Data {
-        let indexed = try index(icons: icons, sizes: requiredSizes)
+        let indexed = try indexFaviconIcons(icons, requiredSizes: requiredSizes)
+        return try encode(indexed)
+    }
+
+    fileprivate static func encode(_ indexed: [Int: GeneratedIcon]) throws -> Data {
         let headerLength = 6
         let entryLength = 16
         let payloadOffset = headerLength + entryLength * requiredSizes.count
@@ -151,24 +155,6 @@ public enum FaviconICOBuilder {
         return output
     }
 
-    private static func index(icons: [GeneratedIcon], sizes: [Int]) throws -> [Int: GeneratedIcon] {
-        var result: [Int: GeneratedIcon] = [:]
-        for icon in icons {
-            guard sizes.contains(icon.size) else { continue }
-            guard icon.pixelWidth == icon.size, icon.pixelHeight == icon.size, icon.format == .png else {
-                throw FaviconPackageError.invalidIcon(size: icon.size)
-            }
-            guard result[icon.size] == nil else {
-                throw FaviconPackageError.duplicateIcon(size: icon.size)
-            }
-            result[icon.size] = icon
-        }
-        for size in sizes where result[size] == nil {
-            throw FaviconPackageError.missingIcon(size: size)
-        }
-        return result
-    }
-
     private static func appendUInt16LE(_ value: UInt16, to data: inout Data) {
         data.append(UInt8(truncatingIfNeeded: value))
         data.append(UInt8(truncatingIfNeeded: value >> 8))
@@ -183,61 +169,67 @@ public enum FaviconICOBuilder {
 }
 
 public enum FaviconPackageBuilder {
-    public static let requiredSizes = [16, 32, 48, 180, 192, 512]
+    private static let appleTouchIconSize = 180
+    private static let manifestIconSmallSize = 192
+    private static let manifestIconLargeSize = 512
+
+    public static let requiredSizes = FaviconICOBuilder.requiredSizes
+        + [appleTouchIconSize, manifestIconSmallSize, manifestIconLargeSize]
 
     public static func build(icons: [GeneratedIcon]) throws -> FaviconPackage {
-        let indexed = try index(icons: icons)
-        let ico = try FaviconICOBuilder.build(icons: icons)
+        let indexed = try indexFaviconIcons(icons, requiredSizes: requiredSizes)
+        let ico = try FaviconICOBuilder.encode(indexed)
         let manifest = manifestText()
-        // index(icons:) 已保证全部必需尺寸存在；此处 guard 仅为不变量防御性回退。
-        guard let appleTouchIcon = indexed[180],
-              let manifestIcon192 = indexed[192],
-              let manifestIcon512 = indexed[512] else {
+        guard let appleTouchIcon = indexed[appleTouchIconSize],
+              let manifestIconSmall = indexed[manifestIconSmallSize],
+              let manifestIconLarge = indexed[manifestIconLargeSize] else {
             fatalError("FaviconPackageBuilder invariant broken: missing required icon size")
         }
+        let icoSizes = FaviconICOBuilder.requiredSizes
+        let icoSizeDetails = icoSizes.map { "\($0)×\($0)" }.joined(separator: "、")
         let artifacts = [
             FaviconArtifact(
                 id: .faviconICO,
                 mediaType: "image/x-icon",
                 group: .browser,
                 purpose: "传统浏览器标签页与书签图标",
-                details: "ICO 容器，内含 16×16、32×32、48×48 PNG",
+                details: "ICO 容器，内含 \(icoSizeDetails) PNG",
                 data: ico,
-                previewSizes: [16, 32, 48]
+                previewSizes: icoSizes
             ),
             FaviconArtifact(
                 id: .appleTouchIcon,
                 mediaType: "image/png",
                 group: .apple,
                 purpose: "Apple Touch Icon / iOS 主屏幕图标",
-                details: "180×180 PNG",
+                details: "\(appleTouchIconSize)×\(appleTouchIconSize) PNG",
                 data: appleTouchIcon.data,
-                previewSizes: [180]
+                previewSizes: [appleTouchIconSize]
             ),
             FaviconArtifact(
                 id: .webAppManifest192,
                 mediaType: "image/png",
                 group: .pwa,
                 purpose: "普通 Web App 图标",
-                details: "192×192 PNG，purpose 为 any",
-                data: manifestIcon192.data,
-                previewSizes: [192]
+                details: "\(manifestIconSmallSize)×\(manifestIconSmallSize) PNG，purpose 为 any",
+                data: manifestIconSmall.data,
+                previewSizes: [manifestIconSmallSize]
             ),
             FaviconArtifact(
                 id: .webAppManifest512,
                 mediaType: "image/png",
                 group: .pwa,
                 purpose: "普通 Web App 大尺寸图标",
-                details: "512×512 PNG，purpose 为 any",
-                data: manifestIcon512.data,
-                previewSizes: [512]
+                details: "\(manifestIconLargeSize)×\(manifestIconLargeSize) PNG，purpose 为 any",
+                data: manifestIconLarge.data,
+                previewSizes: [manifestIconLargeSize]
             ),
             FaviconArtifact(
                 id: .siteWebManifest,
                 mediaType: "application/manifest+json",
                 group: .configuration,
                 purpose: "图标清单配置",
-                details: "只包含 192/512 图标，不是完整 PWA manifest",
+                details: "只包含 \(manifestIconSmallSize)/\(manifestIconLargeSize) 图标，不是完整 PWA manifest",
                 data: Data(manifest.utf8)
             )
         ]
@@ -255,9 +247,9 @@ public enum FaviconPackageBuilder {
     }
 
     public static let htmlSnippet = """
-<link rel="icon" href="/favicon.ico" sizes="any">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="manifest" href="/site.webmanifest">
+<link rel="icon" href="/\(FaviconArtifactID.faviconICO.rawValue)" sizes="any">
+<link rel="apple-touch-icon" href="/\(FaviconArtifactID.appleTouchIcon.rawValue)">
+<link rel="manifest" href="/\(FaviconArtifactID.siteWebManifest.rawValue)">
 """
 
     public static func sourceWarning(metadata: ImageMetadata) -> String? {
@@ -277,14 +269,14 @@ public enum FaviconPackageBuilder {
 {
   "icons": [
     {
-      "src": "/web-app-manifest-192x192.png",
-      "sizes": "192x192",
+      "src": "/\(FaviconArtifactID.webAppManifest192.rawValue)",
+      "sizes": "\(manifestIconSmallSize)x\(manifestIconSmallSize)",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/web-app-manifest-512x512.png",
-      "sizes": "512x512",
+      "src": "/\(FaviconArtifactID.webAppManifest512.rawValue)",
+      "sizes": "\(manifestIconLargeSize)x\(manifestIconLargeSize)",
       "type": "image/png",
       "purpose": "any"
     }
@@ -292,22 +284,22 @@ public enum FaviconPackageBuilder {
 }
 """
     }
+}
 
-    private static func index(icons: [GeneratedIcon]) throws -> [Int: GeneratedIcon] {
-        var result: [Int: GeneratedIcon] = [:]
-        for icon in icons {
-            guard requiredSizes.contains(icon.size) else { continue }
-            guard icon.pixelWidth == icon.size, icon.pixelHeight == icon.size, icon.format == .png else {
-                throw FaviconPackageError.invalidIcon(size: icon.size)
-            }
-            guard result[icon.size] == nil else {
-                throw FaviconPackageError.duplicateIcon(size: icon.size)
-            }
-            result[icon.size] = icon
+private func indexFaviconIcons(_ icons: [GeneratedIcon], requiredSizes: [Int]) throws -> [Int: GeneratedIcon] {
+    var indexed: [Int: GeneratedIcon] = [:]
+    for icon in icons {
+        guard requiredSizes.contains(icon.size) else { continue }
+        guard icon.pixelWidth == icon.size, icon.pixelHeight == icon.size, icon.format == .png else {
+            throw FaviconPackageError.invalidIcon(size: icon.size)
         }
-        for size in requiredSizes where result[size] == nil {
-            throw FaviconPackageError.missingIcon(size: size)
+        guard indexed[icon.size] == nil else {
+            throw FaviconPackageError.duplicateIcon(size: icon.size)
         }
-        return result
+        indexed[icon.size] = icon
     }
+    for size in requiredSizes where indexed[size] == nil {
+        throw FaviconPackageError.missingIcon(size: size)
+    }
+    return indexed
 }

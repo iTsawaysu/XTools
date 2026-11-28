@@ -24,6 +24,9 @@ struct FaviconPackageTests {
             "web-app-manifest-512x512.png",
             "site.webmanifest"
         ])
+        let ico = try FaviconICOBuilder.build(icons: icons)
+        #expect(package.artifact(.faviconICO)?.data == ico)
+        #expect(package.artifact(.faviconICO)?.previewSizes == [16, 32, 48])
         #expect(package.artifact(.appleTouchIcon)?.data == icons.first { $0.size == 180 }?.data)
         #expect(package.artifact(.webAppManifest192)?.data == icons.first { $0.size == 192 }?.data)
         #expect(package.artifact(.webAppManifest512)?.data == icons.first { $0.size == 512 }?.data)
@@ -105,6 +108,29 @@ struct FaviconPackageTests {
         )
         #expect(throws: FaviconPackageError.invalidIcon(size: 16)) {
             try FaviconPackageBuilder.build(icons: [malformed] + icons.dropFirst())
+        }
+    }
+
+    @Test func directICOIgnoresNonICOInputsWhilePackageValidatesThem() throws {
+        let icons = try makeIcons()
+        let malformedAppleTouchIcon = GeneratedIcon(
+            size: 180,
+            data: Data(),
+            pixelWidth: 179,
+            pixelHeight: 180,
+            format: .png
+        )
+
+        let expectedICO = try FaviconICOBuilder.build(icons: icons)
+        #expect(try FaviconICOBuilder.build(icons: icons + [malformedAppleTouchIcon]) == expectedICO)
+        #expect(throws: FaviconPackageError.invalidIcon(size: 180)) {
+            try FaviconPackageBuilder.build(icons: icons + [malformedAppleTouchIcon])
+        }
+        #expect(throws: FaviconPackageError.invalidIcon(size: 180)) {
+            try FaviconPackageBuilder.build(icons: [malformedAppleTouchIcon])
+        }
+        #expect(throws: FaviconPackageError.missingIcon(size: 16)) {
+            try FaviconICOBuilder.build(icons: [malformedAppleTouchIcon])
         }
     }
 
