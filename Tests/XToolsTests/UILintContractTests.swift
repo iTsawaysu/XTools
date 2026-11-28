@@ -28,6 +28,32 @@ import Testing
         #expect(result.output.split(separator: "\n").filter { $0.contains("page-plain-button-style") }.count == violationCount)
     }
 
+    @Test func pageRulesFollowFeatureDirectoryOwnership() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("xtools-ui-lint-\(UUID().uuidString)")
+        let paths = [
+            "Sources/XTools/ToolPages/Converter/Auxiliary.swift",
+            "Sources/XTools/ToolPages/Workbench/Controls/SharedControl.swift",
+            "Sources/XTools/ToolPages/Workbench/Converter/IndexConverterPage.swift",
+            "Sources/XTools/Shared/ToolPages/UnrelatedPage.swift"
+        ]
+        for path in paths {
+            let file = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try "Button(\"x\") {}.buttonStyle(.plain)\n".write(to: file, atomically: true, encoding: .utf8)
+        }
+
+        let result = try runLint(root: root)
+        let expectedPaths = [paths[0], paths[2]]
+        let diagnostics = result.output.split(separator: "\n")
+        #expect(result.status == 1)
+        #expect(diagnostics.map { String($0.split(separator: ":", maxSplits: 1)[0]) } == expectedPaths)
+        #expect(diagnostics.allSatisfy { $0.contains(":1: page-plain-button-style:") })
+    }
+
     private func runLint(root: URL) throws -> (status: Int32, output: String) {
         let script = TestMarkdownCaseSupport.repositoryRoot()
             .appendingPathComponent("tools/ui-lint.py")

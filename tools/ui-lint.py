@@ -18,6 +18,13 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from swift_syntax import scan as scan_syntax
+
+
+APP_SOURCES = Path("Sources/XTools")
+TOOL_PAGES = APP_SOURCES / "ToolPages"
+MOTION_OWNER = APP_SOURCES / "Shared" / "ToolMotion.swift"
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -42,14 +49,18 @@ def is_comment(line: str) -> bool:
 
 
 def scan_files(root: Path) -> list[Path]:
-    sources = root / "Sources" / "XTools"
+    sources = root / APP_SOURCES
     if not sources.is_dir():
         raise FileNotFoundError(f"missing source root: {sources}")
     return sorted(sources.rglob("*.swift"))
 
 
 def is_page_file(path: Path) -> bool:
-    return path.name.endswith("Page.swift") and "ToolPages" in path.parts
+    if TOOL_PAGES not in path.parents:
+        return False
+    page_path = path.relative_to(TOOL_PAGES)
+    # Shared controls implement styles. Workbench page shells still compose them.
+    return page_path.parts[0] != "Workbench" or page_path.name.endswith("Page.swift")
 
 
 def add(violations: list[Violation], rule: str, path: Path, root: Path, line: int, message: str) -> None:
@@ -61,6 +72,15 @@ def add(violations: list[Violation], rule: str, path: Path, root: Path, line: in
 def scan(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     files = scan_files(root)
+    for fact in scan_syntax(files):
+        path = Path(fact.path)
+        relative_path = path.relative_to(root)
+        if fact.kind == "call" and fact.name == "raw-with-animation" and relative_path != MOTION_OWNER:
+            add(violations, fact.name, path, root, fact.line,
+                "use withToolAnimation(_:reduceMotion:_:)")
+        if fact.kind == "call" and fact.name == "page-plain-button-style" and is_page_file(relative_path):
+            add(violations, fact.name, path, root, fact.line,
+                "use IndexBareButtonStyle or a shared component")
 
     forbidden_suite = root / "Tests" / "XToolsTests" / "MotionSourceContractTests.swift"
     if forbidden_suite.exists():
@@ -74,10 +94,11 @@ def scan(root: Path) -> list[Violation]:
         )
 
     for path in files:
-        rel = str(path.relative_to(root))
+        relative_path = path.relative_to(root)
+        rel = str(relative_path)
         text = path.read_text(encoding="utf-8", errors="replace")
         lines = text.splitlines()
-        page = is_page_file(path)
+        page = is_page_file(relative_path)
         for number, line in enumerate(lines, start=1):
             if is_comment(line):
                 continue
@@ -85,9 +106,6 @@ def scan(root: Path) -> list[Violation]:
             if page and re.search(r"\bstruct\s+\w+\s*:\s*ButtonStyle\b", line):
                 add(violations, "page-private-button-style", path, root, number,
                     "page files must compose shared button styles")
-            if page and ".buttonStyle(.plain)" in line:
-                add(violations, "page-plain-button-style", path, root, number,
-                    "use IndexBareButtonStyle or a shared component")
             if page and re.search(r"\bProgressView\s*\(", line):
                 add(violations, "page-bare-progress-view", path, root, number,
                     "use IndexProgressLabel / IndexProgressSpinner")
@@ -98,10 +116,7 @@ def scan(root: Path) -> list[Violation]:
                 add(violations, "run-modal", path, root, number,
                     "use FileInputPanelClient / FileOutputPanelClient")
 
-            if path.name != "ToolMotion.swift":
-                if re.search(r"\bwithAnimation\s*\(", line):
-                    add(violations, "raw-with-animation", path, root, number,
-                        "use withToolAnimation(_:reduceMotion:_:)")
+            if relative_path != MOTION_OWNER:
                 if re.search(r"\bAnimation\.(spring|ease|linear|timingCurve|interpolatingSpring)\b", line):
                     add(violations, "raw-animation-curve", path, root, number,
                         "use ToolMotion.Preset / ToolMotion.Curve")

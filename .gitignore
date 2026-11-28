@@ -89,3 +89,6 @@ docs/
 openspec
 PROJECT_INDEX.md
 *.toml
+
+# Python 工具模块缓存
+__pycache__/

@@ -79,6 +79,7 @@ exec /bin/mv "$@"
         tools.mkdir()
         shutil.copy2(repository / "tools/packaging-app.js", tools / "packaging-app.js")
         (tools / "ui-lint.py").write_text("pass\n")
+        (tools / "core-import-lint.py").write_text("pass\n")
         swift = fixture / "swift"
         swift.write_text("#!/bin/sh\nexit 42\n")
         swift.chmod(0o755)
@@ -147,6 +148,7 @@ exec /bin/mv "$@"
         tools = project / "tools"
         tools.mkdir()
         (tools / "ui-lint.py").write_text("pass\n")
+        (tools / "core-import-lint.py").write_text("pass\n")
         swift = fixture / "swift"
         swift.write_text("#!/bin/sh\nexit 42\n")
         swift.chmod(0o755)
@@ -221,10 +223,12 @@ function run(argv) {
         fixture = Path(tempfile.mkdtemp(prefix="xtools-icon-packaging-"))
         shutil.copy2(repository / "build.sh", fixture / "build.sh")
         for relative in ("LICENSE", "ThirdPartyNotices.txt", "tools/packaging-app.js", "tools/ui-lint.py",
+                         "tools/core-import-lint.py", "tools/swift_syntax.py", "tools/swift-syntax-facts.swift",
                          "Sources/XTools/Resources/Localizable.xcstrings"):
             target = fixture / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(repository / relative, target)
+        (fixture / "Sources/XToolsCore").mkdir(parents=True)
         binaries = fixture / "mock-bin"
         binaries.mkdir()
         swift = binaries / "swift"

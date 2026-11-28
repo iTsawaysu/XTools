@@ -243,7 +243,9 @@ swift_product() {
 swift_build() {
   local configuration="$1" t0
   step "ui-lint: checking shared-control boundaries"
-  python3 "$PROJECT_DIR/tools/ui-lint.py" --root "$PROJECT_DIR"
+  python3 -B "$PROJECT_DIR/tools/ui-lint.py" --root "$PROJECT_DIR"
+  step "core-import-lint: checking Core dependencies"
+  python3 -B "$PROJECT_DIR/tools/core-import-lint.py" --root "$PROJECT_DIR"
   claim_custom_build_cache
   t0="$(now_ms)"
   step "swift build -c $configuration --product $PRODUCT_NAME ($ARCH)"
