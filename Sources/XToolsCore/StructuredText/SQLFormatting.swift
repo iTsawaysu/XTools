@@ -93,7 +93,7 @@ public enum SQLFormatting {
                     throw ValidationError.unbalancedParentheses(
                         diagnostic(
                             input: input,
-                            offset: positionedToken.offset,
+                            sourceIndex: positionedToken.sourceIndex,
                             message: "右括号没有对应的左括号",
                             suggestion: "删除这个 )，或在前面补上对应的 (。"
                         )
@@ -113,7 +113,7 @@ public enum SQLFormatting {
             throw ValidationError.unbalancedParentheses(
                 diagnostic(
                     input: input,
-                    offset: unmatchedOpening.offset,
+                    sourceIndex: unmatchedOpening.sourceIndex,
                     message: "左括号没有对应的右括号",
                     suggestion: "补上对应的 )，或删除多余的 (。"
                 )
@@ -128,7 +128,7 @@ public enum SQLFormatting {
             throw ValidationError.missingStatementKeyword(
                 diagnostic(
                     input: input,
-                    offset: firstNonWhitespaceOffset(in: input),
+                    sourceIndex: firstNonWhitespaceIndex(in: input),
                     message: "未找到可识别的 SQL 语句关键字",
                     suggestion: "确认语句以 SELECT、WITH、INSERT、UPDATE、DELETE、CREATE 等关键字开头。"
                 )
@@ -198,7 +198,7 @@ public enum SQLFormatting {
             throw ValidationError.incompleteStatement(
                 diagnostic(
                     input: input,
-                    offset: tokens[selectIndex].offset,
+                    sourceIndex: tokens[selectIndex].sourceIndex,
                     message: "SELECT 缺少要查询的列或表达式",
                     suggestion: "在 SELECT 后补上列名、表达式或 *。"
                 )
@@ -219,7 +219,7 @@ public enum SQLFormatting {
                 throw ValidationError.incompleteStatement(
                     diagnostic(
                         input: input,
-                        offset: tokens[index].offset,
+                        sourceIndex: tokens[index].sourceIndex,
                         message: "FROM 缺少表名或子查询",
                         suggestion: "在 FROM 后补上表名、视图名或子查询。"
                     )
@@ -240,7 +240,7 @@ public enum SQLFormatting {
                 throw ValidationError.incompleteStatement(
                     diagnostic(
                         input: input,
-                        offset: tokens[index].offset,
+                        sourceIndex: tokens[index].sourceIndex,
                         message: "ORDER BY 缺少排序表达式",
                         suggestion: "在 ORDER BY 后补上列名或排序表达式。"
                     )
@@ -308,16 +308,17 @@ public enum SQLFormatting {
         }
     }
 
-    private static func diagnostic(input: String, offset: Int, message: String, suggestion: String?) -> FormatDiagnostic {
-        let scalars = input.unicodeScalars
-        let boundedOffset = max(0, min(offset, scalars.count))
-        let stringIndex = scalars.index(scalars.startIndex, offsetBy: boundedOffset)
-
-        return FormatDiagnostic(
+    static func diagnostic(
+        input: String,
+        sourceIndex: String.Index,
+        message: String,
+        suggestion: String?
+    ) -> FormatDiagnostic {
+        FormatDiagnostic(
             formatName: "SQL",
             message: message,
             input: input,
-            index: stringIndex,
+            index: sourceIndex,
             suggestion: suggestion
         )
     }
@@ -333,7 +334,7 @@ public enum SQLFormatting {
            isKeyword("BY", slice[byIndex].token) {
             return diagnostic(
                 input: input,
-                offset: slice[firstIndex].offset,
+                sourceIndex: slice[firstIndex].sourceIndex,
                 message: "ORDER BY 前缺少可排序的查询语句，且没有提供排序表达式",
                 suggestion: "先写 SELECT ... FROM ... 查询语句，再在 ORDER BY 后补上列名或排序表达式。"
             )
@@ -372,10 +373,8 @@ public enum SQLFormatting {
         return nil
     }
 
-    private static func firstNonWhitespaceOffset(in input: String) -> Int {
-        let scalars = input.unicodeScalars
-        return scalars.firstIndex(where: { !Character($0).isWhitespace })
-            .map { scalars.distance(from: scalars.startIndex, to: $0) } ?? 0
+    private static func firstNonWhitespaceIndex(in input: String) -> String.Index {
+        input.unicodeScalars.firstIndex(where: { !Character($0).isWhitespace }) ?? input.startIndex
     }
 
     private static let statementKeywords: Set<String> = [

@@ -105,6 +105,54 @@ struct SQLFormattingTests {
         }
     }
 
+    @Test func parenthesisDiagnosticUsesOriginalUTF16RangeAfterCRLF() {
+        let error = #expect(throws: SQLFormatting.ValidationError.self) {
+            try SQLFormatting.validate("SELECT 'e\u{301}👩‍💻'\r\nFROM (")
+        }
+        guard case .unbalancedParentheses(let diagnostic)? = error else {
+            Issue.record("Expected an unmatched opening parenthesis")
+            return
+        }
+
+        #expect(diagnostic.line == 2)
+        #expect(diagnostic.column == 6)
+        #expect(diagnostic.excerpt == "FROM (")
+        #expect(diagnostic.sourceUTF16Range?.location == 23)
+        #expect(diagnostic.sourceUTF16Range?.length == 1)
+    }
+
+    @Test func unterminatedContinuationDiagnosticPointsAtItsOpeningQuote() {
+        let error = #expect(throws: SQLFormatting.ValidationError.self) {
+            _ = try SQLFormatting.format("SELECT ('e\u{301}👩‍💻'\r\n  'x'\r\n\t'unterminated")
+        }
+        guard case .unterminatedString(let diagnostic)? = error else {
+            Issue.record("Expected the unclosed continuation before the unmatched parenthesis")
+            return
+        }
+
+        #expect(diagnostic.line == 3)
+        #expect(diagnostic.column == 2)
+        #expect(diagnostic.excerpt == "  'unterminated")
+        #expect(diagnostic.sourceUTF16Range?.location == 27)
+        #expect(diagnostic.sourceUTF16Range?.length == 1)
+    }
+
+    @Test func missingStatementDiagnosticIncludesTheFirstComposedCharacter() {
+        let error = #expect(throws: SQLFormatting.ValidationError.self) {
+            try SQLFormatting.validate("\r\n  👩‍💻")
+        }
+        guard case .missingStatementKeyword(let diagnostic)? = error else {
+            Issue.record("Expected a missing statement keyword")
+            return
+        }
+
+        #expect(diagnostic.line == 2)
+        #expect(diagnostic.column == 3)
+        #expect(diagnostic.excerpt == "  👩‍💻")
+        #expect(diagnostic.sourceUTF16Range?.location == 4)
+        #expect(diagnostic.sourceUTF16Range?.length == 5)
+    }
+
     @Test(arguments: [
         ("select from where order by;", "SELECT 缺少要查询的列或表达式"),
         ("select id from where id = 1;", "FROM 缺少表名或子查询"),

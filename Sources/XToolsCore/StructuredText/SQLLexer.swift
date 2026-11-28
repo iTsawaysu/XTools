@@ -17,7 +17,7 @@ enum SQLToken: Equatable {
 
 struct SQLPositionedToken: Equatable {
     let token: SQLToken
-    let offset: Int
+    let sourceIndex: String.Index
 }
 
 struct SQLLexer {
@@ -32,53 +32,49 @@ struct SQLLexer {
         self.stringIndex = input.startIndex
     }
 
-    mutating func tokenize() throws -> [SQLToken] {
-        try tokenizeWithPositions().map(\.token)
-    }
-
     mutating func tokenizeWithPositions() throws -> [SQLPositionedToken] {
         var tokens: [SQLPositionedToken] = []
 
         while let character = peek() {
             try StructuredTextExecution.checkCancellation()
-            let startOffset = index
+            let startIndex = stringIndex
 
             if Character(character).isWhitespace {
                 try advance()
             } else if character == "'" || character == "\"" || character == "`" {
                 let usesBackslashEscapes = character != "'" || !followsUnicodeEscapeKeyword(tokens)
                 let literal = try readQuoted(until: character, usesBackslashEscapes: usesBackslashEscapes)
-                tokens.append(SQLPositionedToken(token: .stringLiteral(literal), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .stringLiteral(literal), sourceIndex: startIndex))
             } else if character == "$", try startsDollarQuotedLiteral() {
                 throw SQLFormatting.ValidationError.unsupportedDialectLiteral(
-                    diagnostic(
+                    SQLFormatting.diagnostic(
+                        input: input,
+                        sourceIndex: startIndex,
                         message: "暂不支持 PostgreSQL dollar-quoted 字符串",
-                        offset: startOffset,
                         suggestion: "改用普通单引号字符串后再格式化；本工具暂不解析 $$...$$ 或 $tag$...$tag$ 形式的字符串。"
                     )
                 )
             } else if startsPositionalParameter() {
-                tokens.append(SQLPositionedToken(token: .word(try readPositionalParameter()), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .word(try readPositionalParameter()), sourceIndex: startIndex))
             } else if startsNamedParameter() {
-                tokens.append(SQLPositionedToken(token: .word(try readNamedParameter()), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .word(try readNamedParameter()), sourceIndex: startIndex))
             } else if character == "[" {
-                tokens.append(SQLPositionedToken(token: .stringLiteral(try readBracketIdentifier()), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .stringLiteral(try readBracketIdentifier()), sourceIndex: startIndex))
             } else if character == "-", peek(offset: 1) == "-" {
-                tokens.append(SQLPositionedToken(token: .comment(try readLineComment()), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .comment(try readLineComment()), sourceIndex: startIndex))
             } else if character == "/", peek(offset: 1) == "*" {
-                tokens.append(SQLPositionedToken(token: .comment(try readBlockComment()), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .comment(try readBlockComment()), sourceIndex: startIndex))
             } else if let (length, quote) = quotedLiteralPrefix() {
-                let start = stringIndex
                 try advance(length)
-                let prefix = String(input.unicodeScalars[start..<stringIndex])
+                let prefix = String(input.unicodeScalars[startIndex..<stringIndex])
                 let literal = try readQuoted(until: quote, usesBackslashEscapes: length == 1)
-                tokens.append(SQLPositionedToken(token: .stringLiteral(prefix + literal), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .stringLiteral(prefix + literal), sourceIndex: startIndex))
             } else if Character(character).isLetter || character == "_" || startsAtPrefixedWord() {
-                tokens.append(SQLPositionedToken(token: .word(try readWord()), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .word(try readWord()), sourceIndex: startIndex))
             } else if isASCIIDigit(character) {
-                tokens.append(SQLPositionedToken(token: .number(try readNumber()), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .number(try readNumber()), sourceIndex: startIndex))
             } else {
-                tokens.append(SQLPositionedToken(token: .symbol(try readSymbol()), offset: startOffset))
+                tokens.append(SQLPositionedToken(token: .symbol(try readSymbol()), sourceIndex: startIndex))
             }
         }
 
@@ -167,7 +163,7 @@ struct SQLLexer {
     }
 
     private mutating func readQuoted(until quote: Unicode.Scalar, usesBackslashEscapes: Bool) throws -> String {
-        var startOffset = index
+        var startIndex = stringIndex
         var value = String(quote)
         try advance()
 
@@ -182,8 +178,8 @@ struct SQLLexer {
                     continue
                 }
                 if quote == "'", let nextQuote = try continuedStringOffset() {
-                    startOffset = index + nextQuote
                     try advance(nextQuote + 1)
+                    startIndex = input.unicodeScalars.index(before: stringIndex)
                     value.append("\n'")
                     continue
                 }
@@ -197,9 +193,10 @@ struct SQLLexer {
         }
 
         throw SQLFormatting.ValidationError.unterminatedString(
-            diagnostic(
+            SQLFormatting.diagnostic(
+                input: input,
+                sourceIndex: startIndex,
                 message: "字符串字面量没有闭合",
-                offset: startOffset,
                 suggestion: "补上结尾的 \(quote)，或检查字符串内部的转义和引号。"
             )
         )
@@ -219,7 +216,7 @@ struct SQLLexer {
     }
 
     private mutating func readBracketIdentifier() throws -> String {
-        let startOffset = index
+        let startIndex = stringIndex
         var value = "["
         try advance()
 
@@ -238,9 +235,10 @@ struct SQLLexer {
         }
 
         throw SQLFormatting.ValidationError.unterminatedString(
-            diagnostic(
+            SQLFormatting.diagnostic(
+                input: input,
+                sourceIndex: startIndex,
                 message: "方括号标识符没有闭合",
-                offset: startOffset,
                 suggestion: "补上 ]，或改用普通标识符。"
             )
         )
@@ -256,7 +254,7 @@ struct SQLLexer {
     }
 
     private mutating func readBlockComment() throws -> String {
-        let startOffset = index
+        let startIndex = stringIndex
         var value = "/*"
         try advance(2)
 
@@ -272,9 +270,10 @@ struct SQLLexer {
         }
 
         throw SQLFormatting.ValidationError.unterminatedBlockComment(
-            diagnostic(
+            SQLFormatting.diagnostic(
+                input: input,
+                sourceIndex: startIndex,
                 message: "块注释没有闭合",
-                offset: startOffset,
                 suggestion: "补上 */，或删除未完成的块注释。"
             )
         )
@@ -407,19 +406,5 @@ struct SQLLexer {
         let value = String(input[stringIndex...].first ?? " ")
         try advance(value.unicodeScalars.count)
         return value
-    }
-
-    private func diagnostic(message: String, offset: Int, suggestion: String?) -> FormatDiagnostic {
-        let scalars = input.unicodeScalars
-        let boundedOffset = max(0, min(offset, scalars.count))
-        let stringIndex = scalars.index(scalars.startIndex, offsetBy: boundedOffset)
-
-        return FormatDiagnostic(
-            formatName: "SQL",
-            message: message,
-            input: input,
-            index: stringIndex,
-            suggestion: suggestion
-        )
     }
 }
