@@ -89,13 +89,6 @@ enum ToolMetrics {
         static let bar44: CGFloat = 44
         /// Primary CTA exception; not part of the general ladder.
         static let cta32: CGFloat = 32
-
-        // Deprecated aliases kept for P2a compatibility; P2b migrates call sites.
-        static let compact = icon24
-        static let small = compact28
-        static let action = cta32
-        static let field = field38
-        static let row = bar44
     }
 
     // MARK: - Responsive Breakpoints

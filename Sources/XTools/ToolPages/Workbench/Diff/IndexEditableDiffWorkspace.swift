@@ -373,7 +373,7 @@ struct IndexEditableDiffWorkspace<LeadingControl: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: ToolMetrics.ControlHeight.row)
+        .frame(height: ToolMetrics.ControlHeight.bar44)
         .padding(.horizontal, 12)
         .overlay(alignment: .bottom) {
             Rectangle()

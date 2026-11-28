@@ -283,7 +283,7 @@ private struct IndexMathWorkspaceContent: View {
                 .font(ToolTypography.monoCaption)
                 .foregroundStyle(ToolTheme.textSecondary)
                 .padding(.horizontal, 7)
-                .frame(height: ToolMetrics.ControlHeight.compact)
+                .frame(height: ToolMetrics.ControlHeight.icon24)
         }
         .buttonStyle(ToolSnippetButtonStyle())
         .accessibilityLabel("插入 \(item)")

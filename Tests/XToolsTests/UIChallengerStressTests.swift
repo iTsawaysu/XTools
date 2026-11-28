@@ -130,7 +130,7 @@ struct ChallengerUIStressTests {
     
     @Test func indexSecureInputGeometryAndHotspotIntegrity() {
         // 验证 ToolIconActionButtonStyle 的标准尺寸与边距
-        let buttonSide: CGFloat = ToolMetrics.ControlHeight.compact
+        let buttonSide: CGFloat = ToolMetrics.ControlHeight.icon24
         #expect(buttonSide == 24, "ToolIconActionButtonStyle size must be exactly 24x24")
         
         // 验证 trailingInset 为 36pt，能够为 24pt 图标与 6pt 边距提供 6pt 充分文本防重叠缓冲

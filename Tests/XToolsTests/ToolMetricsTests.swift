@@ -3,9 +3,7 @@ import Testing
 
 struct ToolMetricsTests {
     @Test func controlHeightLadderStaysOrderedAndUnique() {
-        // v9 moved 32pt out of the general ladder and into the primary-CTA
-        // exception. The old names remain as compatibility aliases for P2b
-        // migration; their values are asserted below.
+        // v9 keeps 32pt as the primary-CTA exception to the general ladder.
         let ladder = [
             ToolMetrics.ControlHeight.icon24,
             ToolMetrics.ControlHeight.compact28,
@@ -17,12 +15,6 @@ struct ToolMetricsTests {
         #expect(Set(ladder).count == ladder.count)
         #expect(ladder == ladder.sorted())
         #expect(ToolMetrics.ControlHeight.cta32 == 32)
-
-        #expect(ToolMetrics.ControlHeight.compact == ToolMetrics.ControlHeight.icon24)
-        #expect(ToolMetrics.ControlHeight.small == ToolMetrics.ControlHeight.compact28)
-        #expect(ToolMetrics.ControlHeight.action == ToolMetrics.ControlHeight.cta32)
-        #expect(ToolMetrics.ControlHeight.field == ToolMetrics.ControlHeight.field38)
-        #expect(ToolMetrics.ControlHeight.row == ToolMetrics.ControlHeight.bar44)
     }
 
     @Test func spacingTokensStayOnThe4ptGrid() {

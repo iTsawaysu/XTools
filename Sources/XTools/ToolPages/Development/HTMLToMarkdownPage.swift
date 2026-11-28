@@ -137,7 +137,7 @@ private struct IndexHTMLToMarkdownWorkspaceContent: View {
             IndexTextInput(
                 placeholder: "URL...",
                 text: $session.urlText,
-                height: ToolMetrics.ControlHeight.small,
+                height: ToolMetrics.ControlHeight.compact28,
                 trailingInset: session.urlText.isEmpty ? 11 : 28,
                 embedsFlat: true,
                 onSubmit: session.fetchURL,

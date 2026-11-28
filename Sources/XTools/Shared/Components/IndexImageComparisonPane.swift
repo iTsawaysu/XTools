@@ -67,7 +67,7 @@ struct IndexImageComparisonPane<Footer: View>: View {
                             .foregroundStyle(ToolTheme.textSecondary)
                     }
                     .padding(.horizontal, 12)
-                    .frame(height: ToolMetrics.ControlHeight.small)
+                    .frame(height: ToolMetrics.ControlHeight.compact28)
                     .background(
                         ToolTheme.panelBackground.opacity(0.94),
                         in: Capsule()
@@ -86,7 +86,7 @@ struct IndexImageComparisonPane<Footer: View>: View {
                         .font(ToolTypography.fieldLabel)
                         .foregroundStyle(ToolTheme.textPrimary)
                         .padding(.horizontal, 8)
-                        .frame(height: ToolMetrics.ControlHeight.compact)
+                        .frame(height: ToolMetrics.ControlHeight.icon24)
                         .background(
                             ToolTheme.panelBackground,
                             in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.nestedControl, style: .continuous)

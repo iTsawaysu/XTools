@@ -49,7 +49,7 @@ struct IndexOptionsMenu: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.toolPageEntryGeneration) private var entryGeneration
 
-    fileprivate static let triggerHeight: CGFloat = ToolMetrics.ControlHeight.compact
+    fileprivate static let triggerHeight: CGFloat = ToolMetrics.ControlHeight.icon24
 
     var body: some View {
         trigger

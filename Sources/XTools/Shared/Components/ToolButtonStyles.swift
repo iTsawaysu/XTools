@@ -113,7 +113,7 @@ struct ToolIconActionButtonStyle: ButtonStyle {
             configuration.label
                 .font(ToolTypography.buttonSmall)
                 .foregroundStyle(foreground)
-                .frame(width: ToolMetrics.ControlHeight.compact, height: ToolMetrics.ControlHeight.compact)
+                .frame(width: ToolMetrics.ControlHeight.icon24, height: ToolMetrics.ControlHeight.icon24)
                 .background(background, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous))
                 .opacity(isEnabled ? 1 : 0.4)

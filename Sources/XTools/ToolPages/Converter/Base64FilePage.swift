@@ -536,7 +536,7 @@ private struct IndexBase64FileWorkspaceContent: View {
             IndexTextInput(
                 placeholder: "文件名",
                 text: $session.outputFileName,
-                height: ToolMetrics.ControlHeight.field
+                height: ToolMetrics.ControlHeight.field38
             )
             .frame(maxWidth: .infinity)
 

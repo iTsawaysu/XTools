@@ -88,7 +88,7 @@ struct IndexDisclosure<Content: View, Accessory: View>: View {
             .frame(
                 maxWidth: .infinity,
                 // 内联展开行用行高 44，卡片式展开头对齐面板头 38。
-                minHeight: isInline ? ToolMetrics.ControlHeight.row : ToolMetrics.ControlHeight.field,
+                minHeight: isInline ? ToolMetrics.ControlHeight.bar44 : ToolMetrics.ControlHeight.field38,
                 alignment: .leading
             )
             .background(

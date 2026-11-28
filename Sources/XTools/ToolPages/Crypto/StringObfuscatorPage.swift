@@ -251,7 +251,7 @@ private struct IndexStringObfuscatorWorkspaceContent: View {
                     get: { workspace.replacementChar },
                     set: { workspace.setReplacementCharacter($0) }
                 ),
-                height: ToolMetrics.ControlHeight.small,
+                height: ToolMetrics.ControlHeight.compact28,
                 embedsFlat: true,
                 focusRingWhenFlat: true
             )

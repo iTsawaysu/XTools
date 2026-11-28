@@ -10,8 +10,8 @@ struct IndexSegmentedControl<Value: Hashable>: View {
 
         fileprivate var itemHeight: CGFloat {
             switch self {
-            case .regular: ToolMetrics.ControlHeight.small
-            case .compact: ToolMetrics.ControlHeight.compact
+            case .regular: ToolMetrics.ControlHeight.compact28
+            case .compact: ToolMetrics.ControlHeight.icon24
             }
         }
 
@@ -121,7 +121,7 @@ struct IndexSegmentedControl<Value: Hashable>: View {
                     .fixedSize(horizontal: !stretches, vertical: false)
                     .padding(.horizontal, stretches ? 0 : 11)
                     .frame(maxWidth: stretches ? .infinity : nil)
-                    .frame(height: ToolMetrics.ControlHeight.small)
+                    .frame(height: ToolMetrics.ControlHeight.compact28)
                     .background {
                         if isSelected {
                             RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.nestedControl, style: .continuous)

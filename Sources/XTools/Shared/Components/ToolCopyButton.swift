@@ -246,6 +246,3 @@ private struct IndexCopyTickCheckGlyph: Shape {
         return path
     }
 }
-
-@available(*, deprecated, renamed: "ToolCopyButton")
-typealias IndexCopyButton = ToolCopyButton

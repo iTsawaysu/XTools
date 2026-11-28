@@ -646,7 +646,7 @@ private struct WatermarkAnchorOption: View {
             .foregroundStyle(ToolTheme.textPrimary)
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity)
-            .frame(height: ToolMetrics.ControlHeight.small)
+            .frame(height: ToolMetrics.ControlHeight.compact28)
             .indexSurface(.control, fill: ToolTheme.editorBackground, border: ToolTheme.border)
         }
         .buttonStyle(IndexBareButtonStyle())

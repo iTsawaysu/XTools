@@ -71,6 +71,3 @@ struct ToolSaveButton: View {
         }
     }
 }
-
-@available(*, deprecated, renamed: "ToolSaveButton")
-typealias IndexSaveTextButton = ToolSaveButton

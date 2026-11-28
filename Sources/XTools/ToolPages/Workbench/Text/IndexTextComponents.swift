@@ -7,7 +7,7 @@ import XToolsCore
 struct IndexTextInput: View {
     let placeholder: String
     @Binding var text: String
-    var height: CGFloat = ToolMetrics.ControlHeight.field
+    var height: CGFloat = ToolMetrics.ControlHeight.field38
     var alignment: TextAlignment = .leading
     var secure = false
     var allowsCopy = true
@@ -38,7 +38,7 @@ struct IndexTextInput: View {
     init(
         placeholder: String,
         text: Binding<String>,
-        height: CGFloat = ToolMetrics.ControlHeight.field,
+        height: CGFloat = ToolMetrics.ControlHeight.field38,
         alignment: TextAlignment = .leading,
         secure: Bool = false,
         allowsCopy: Bool = true,
@@ -114,7 +114,7 @@ struct IndexTextInput: View {
 struct IndexSearchInput: View {
     let placeholder: String
     @Binding var text: String
-    var height: CGFloat = ToolMetrics.ControlHeight.field
+    var height: CGFloat = ToolMetrics.ControlHeight.field38
     var autoFocus = false
     var clearTitle = "清空搜索"
     private let onClear: () -> Void
@@ -126,7 +126,7 @@ struct IndexSearchInput: View {
     init(
         placeholder: String,
         text: Binding<String>,
-        height: CGFloat = ToolMetrics.ControlHeight.field,
+        height: CGFloat = ToolMetrics.ControlHeight.field38,
         autoFocus: Bool = false,
         clearTitle: String = "清空搜索",
         onClear: (() -> Void)? = nil,

@@ -77,7 +77,7 @@ struct IndexOptionGroup<Content: View>: View {
         }
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 8)
-        .frame(height: ToolMetrics.ControlHeight.field)
+        .frame(height: ToolMetrics.ControlHeight.field38)
         .background(ToolTheme.utilityBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
@@ -165,7 +165,7 @@ private struct IndexOptionSwitchToggleStyle: ToggleStyle {
                             .foregroundStyle(ToolTheme.textSecondary)
                     }
                 }
-                .frame(height: ToolMetrics.ControlHeight.compact)
+                .frame(height: ToolMetrics.ControlHeight.icon24)
                 .contentShape(Rectangle())
 
             case .switchToggle:
@@ -184,7 +184,7 @@ private struct IndexOptionSwitchToggleStyle: ToggleStyle {
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.horizontal, 4)
-                .frame(height: ToolMetrics.ControlHeight.small)
+                .frame(height: ToolMetrics.ControlHeight.compact28)
                 .contentShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous))
 
             case .inlineSwitch:
@@ -202,7 +202,7 @@ private struct IndexOptionSwitchToggleStyle: ToggleStyle {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                .frame(height: ToolMetrics.ControlHeight.small)
+                .frame(height: ToolMetrics.ControlHeight.compact28)
                 .contentShape(Rectangle())
 
             case .embeddedSwitch:
@@ -247,7 +247,7 @@ private struct IndexCheckboxLabel: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .frame(height: ToolMetrics.ControlHeight.compact)
+        .frame(height: ToolMetrics.ControlHeight.icon24)
         .contentShape(Rectangle())
     }
 }
@@ -320,7 +320,7 @@ private struct IndexEmbeddedSwitchLabel: View {
                 }
                 .padding(.horizontal, trackPadding)
         }
-        .frame(height: ToolMetrics.ControlHeight.small)
+        .frame(height: ToolMetrics.ControlHeight.compact28)
         .background(
             trackBackground,
             in: Capsule(style: .continuous)
@@ -371,7 +371,7 @@ private struct IndexOptionButtonLabel: View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 8)
-            .frame(height: ToolMetrics.ControlHeight.small)
+            .frame(height: ToolMetrics.ControlHeight.compact28)
             .background(
                 background,
                 in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
@@ -411,7 +411,7 @@ struct IndexOptionMenu: View {
         .padding(.leading, 7)
         .padding(.trailing, 24)
         .frame(minWidth: 116)
-        .frame(height: ToolMetrics.ControlHeight.field)
+        .frame(height: ToolMetrics.ControlHeight.field38)
         .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)

@@ -67,7 +67,7 @@ private struct IndexChmodWorkspaceContent: View {
     var body: some View {
         IndexPage("Chmod 计算器", subtitle: "在八进制与 rwx（含特殊权限位）之间双向换算。", workspaceSemantic: .naturalHeightShortResultPanel) {
             IndexPanel("八进制权限") {
-                IndexTextInput(placeholder: "644 或 4755", text: octalBinding, height: ToolMetrics.ControlHeight.field, alignment: .center)
+                IndexTextInput(placeholder: "644 或 4755", text: octalBinding, height: ToolMetrics.ControlHeight.field38, alignment: .center)
                     .font(ToolTypography.valueMedium)
                     .frame(maxWidth: 280)
                     .accessibilityLabel("Chmod 八进制权限")

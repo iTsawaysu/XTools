@@ -65,7 +65,7 @@ struct IndexButtonStyle: ButtonStyle {
                 .labelStyle(.titleAndIcon)
                 .foregroundStyle(primary ? ToolTheme.onAccent : ToolTheme.textPrimary)
                 .padding(.horizontal, 12)
-                .frame(height: ToolMetrics.ControlHeight.action)
+                .frame(height: ToolMetrics.ControlHeight.cta32)
                 .background(background, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
@@ -157,7 +157,7 @@ struct IndexFieldHeader<Accessory: View>: View {
             accessory
                 .layoutPriority(2)
         }
-        .frame(maxWidth: .infinity, minHeight: ToolMetrics.ControlHeight.small, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: ToolMetrics.ControlHeight.compact28, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
 }

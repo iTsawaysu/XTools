@@ -79,8 +79,8 @@ struct IndexSlider: View {
                     }
             )
         }
-        // 视觉保持细轨道，命中区对齐 ControlHeight.compact（24pt）。
-        .frame(height: max(knobDiameter, ToolMetrics.ControlHeight.compact))
+        // 视觉保持细轨道，命中区对齐 ControlHeight.icon24（24pt）。
+        .frame(height: max(knobDiameter, ToolMetrics.ControlHeight.icon24))
         .accessibilityElement()
         .accessibilityValue(Text(accessibilityText))
         .accessibilityAdjustableAction { direction in
@@ -195,7 +195,7 @@ struct IndexNumberInput: View {
         IndexTextInput(
             placeholder: "\(range.lowerBound)",
             text: $text,
-            height: ToolMetrics.ControlHeight.small,
+            height: ToolMetrics.ControlHeight.compact28,
             alignment: .center,
             selectAllOnFocus: true,
             embedsFlat: embedsFlat,
