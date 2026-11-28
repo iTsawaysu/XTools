@@ -23,7 +23,7 @@ final class HashTextToolWorkspaceModel: ObservableObject {
         }
     }
 
-    @Published var encoding: String {
+    @Published var encoding: DigestEncoding.Mode {
         didSet {
             preferences.set(encoding, for: SensitiveToolPreferenceKeys.hashDigestEncoding)
         }

@@ -56,12 +56,7 @@ private struct IndexHashTextWorkspaceContent: View {
                         .font(ToolTypography.caption)
                         .foregroundStyle(ToolTheme.textSecondary)
                     IndexSegmentedControl(
-                        items: [
-                            ("hex", "Hex"),
-                            ("binary", "Binary"),
-                            ("base64", "Base64"),
-                            ("base64url", "Base64url")
-                        ],
+                        items: DigestEncoding.Mode.allCases.map { ($0, $0.label) },
                         selection: $workspace.encoding
                     )
                 }
@@ -124,6 +119,17 @@ private struct IndexHashTextWorkspaceContent: View {
             }
 
             ToolCopyButton(text: allDigestsText, title: "全部复制")
+        }
+    }
+}
+
+private extension DigestEncoding.Mode {
+    var label: String {
+        switch self {
+        case .hex: return "Hex"
+        case .binary: return "Binary"
+        case .base64: return "Base64"
+        case .base64url: return "Base64url"
         }
     }
 }

@@ -154,7 +154,7 @@ struct CryptoTransformWorkspaceRetentionTests {
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let hash = repository.model(for: HashTextToolWorkspaceModel.key)
 
-        hash.encoding = "base64url"
+        hash.encoding = .base64url
         hash.input = "retained hash input"
 
         let restoredBeforeCompletion = repository.model(for: HashTextToolWorkspaceModel.key)
@@ -169,7 +169,7 @@ struct CryptoTransformWorkspaceRetentionTests {
         let relaunched = ToolWorkspaceRepository(defaults: defaults)
             .model(for: HashTextToolWorkspaceModel.key)
         #expect(relaunched !== hash)
-        #expect(relaunched.encoding == "base64url")
+        #expect(relaunched.encoding == .base64url)
         #expect(relaunched.input.isEmpty)
         #expect(relaunched.digests.isEmpty)
     }
@@ -253,6 +253,28 @@ struct CryptoTransformWorkspaceRetentionTests {
     }
 
     @MainActor
+    @Test func hashEncodingReadsAndWritesEveryExistingRawPreference() {
+        let defaults = Self.defaults()
+        let key = "tools.hashText.digestEncoding.v1"
+        let pristine = HashTextToolWorkspaceModel(preferences: ToolPreferenceStore(defaults: defaults))
+        #expect(pristine.encoding == .hex)
+        #expect(defaults.object(forKey: key) == nil)
+        let examples: [(raw: String, mode: DigestEncoding.Mode)] = [
+            ("hex", .hex), ("binary", .binary), ("base64", .base64), ("base64url", .base64url)
+        ]
+        for example in examples {
+            defaults.set(example.raw, forKey: key)
+            let workspace = HashTextToolWorkspaceModel(preferences: ToolPreferenceStore(defaults: defaults))
+            #expect(workspace.encoding == example.mode)
+            workspace.encoding = .hex
+            workspace.encoding = example.mode
+            #expect(defaults.string(forKey: key) == example.raw)
+            let relaunched = HashTextToolWorkspaceModel(preferences: ToolPreferenceStore(defaults: defaults))
+            #expect(relaunched.encoding == example.mode)
+        }
+    }
+
+    @MainActor
     @Test func invalidHashAndObfuscatorPreferencesFallBackToCurrentDefaults() {
         let defaults = Self.defaults()
         defaults.set("future-encoding", forKey: SensitiveToolPreferenceKeys.hashDigestEncoding.rawKey)
@@ -264,7 +286,8 @@ struct CryptoTransformWorkspaceRetentionTests {
         let hash = repository.model(for: HashTextToolWorkspaceModel.key)
         let obfuscator = repository.model(for: StringObfuscatorToolWorkspaceModel.key)
 
-        #expect(hash.encoding == "hex")
+        #expect(hash.encoding == .hex)
+        #expect(defaults.string(forKey: "tools.hashText.digestEncoding.v1") == "future-encoding")
         #expect(obfuscator.keepFirst == 4)
         #expect(obfuscator.keepLast == 4)
         #expect(obfuscator.replacementChar == "*")

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum DigestEncoding {
-    public enum Mode: String {
+    public enum Mode: String, CaseIterable, Sendable {
         case hex
         case binary
         case base64
@@ -9,14 +9,18 @@ public enum DigestEncoding {
     }
 
     public static func format(_ digest: [UInt8], mode: String) -> String {
-        switch Mode(rawValue: mode) {
+        format(digest, mode: Mode(rawValue: mode) ?? .hex)
+    }
+
+    public static func format(_ digest: [UInt8], mode: Mode) -> String {
+        switch mode {
         case .binary:
             return digest.map(\.binaryByteString).joined(separator: " ")
         case .base64:
             return Data(digest).base64EncodedString()
         case .base64url:
             return Base64Conversion.encodeBase64URL(Data(digest))
-        case .hex, .none:
+        case .hex:
             return digest.toHexStringLowercased()
         }
     }

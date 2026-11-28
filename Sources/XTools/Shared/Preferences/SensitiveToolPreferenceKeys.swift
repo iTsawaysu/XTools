@@ -3,10 +3,9 @@ import XToolsCore
 
 @MainActor
 enum SensitiveToolPreferenceKeys {
-    static let hashDigestEncoding = ToolPreferenceKey<String>.string(
+    static let hashDigestEncoding = ToolPreferenceKey<DigestEncoding.Mode>.rawRepresentable(
         "tools.hashText.digestEncoding.v1",
-        default: "hex",
-        allowedValues: ["hex", "binary", "base64", "base64url"]
+        default: .hex
     )
 
     static let obfuscatorKeepFirst = ToolPreferenceKey<Int>.integer(

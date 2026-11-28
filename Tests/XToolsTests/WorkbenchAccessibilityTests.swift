@@ -7,6 +7,127 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct WorkbenchAccessibilityTests {
+    @Test func hashWindowSwitchesEveryEncodingAndCopiesAllDigests() async throws {
+        let suite = "HashEncodingWindow.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rawKey = "tools.hashText.digestEncoding.v1"
+        defaults.set("base64url", forKey: rawKey)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let workspace = repository.model(for: HashTextToolWorkspaceModel.key)
+        #expect(workspace.encoding == .base64url)
+        #expect(workspace.input.isEmpty)
+        #expect(workspace.digests.isEmpty)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+
+        let hosting = NSHostingView(rootView: IndexHashTextPage()
+            .environmentObject(repository)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.pageAvailableHeight, 1100)
+            .environment(\.toolPasteboard, pasteboard))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1400, height: 1100)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "mode=\(workspace.encoding.rawValue) input=\(workspace.input) digests=\(workspace.digests.count) AX=\(accessibleElements(in: window).compactMap(\.label).map { String($0.prefix(100)) }.prefix(30))"
+            }, condition)
+        }
+        try await wait("Hash native editor") { findEditor(hosting)?.enclosingScrollView != nil }
+        try await activateSwiftUIAccessibilityClient()
+        let editor = try #require(findEditor(hosting))
+        try #require(window.makeFirstResponder(editor))
+        editor.insertText("abc", replacementRange: NSRange(location: 0, length: 0))
+        try await wait("native input produces eight digests") {
+            workspace.input == "abc" && workspace.digests.count == 8 && !workspace.isComputing
+        }
+        let originalDigests = workspace.digests
+
+        // Fixed abc fixtures from Python hashlib/base64, independent of DigestEncoding.
+        let examples: [(mode: DigestEncoding.Mode, label: String, raw: String, sha256: String, all: String)] = [
+            (.hex, "Hex", "hex", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", """
+            SHA-256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+            SHA-512: ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+            SHA-384: cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+            SHA-224: 23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7
+            SHA3-512: b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0
+            RIPEMD-160: 8eb208f7e05d987a9b044a8e98c6b087f15a0bfc
+            SHA-1: a9993e364706816aba3e25717850c26c9cd0d89d
+            MD5: 900150983cd24fb0d6963f7d28e17f72
+            """),
+            (.binary, "Binary", "binary", "10111010 01111000 00010110 10111111 10001111 00000001 11001111 11101010 01000001 01000001 01000000 11011110 01011101 10101110 00100010 00100011 10110000 00000011 01100001 10100011 10010110 00010111 01111010 10011100 10110100 00010000 11111111 01100001 11110010 00000000 00010101 10101101", """
+            SHA-256: 10111010 01111000 00010110 10111111 10001111 00000001 11001111 11101010 01000001 01000001 01000000 11011110 01011101 10101110 00100010 00100011 10110000 00000011 01100001 10100011 10010110 00010111 01111010 10011100 10110100 00010000 11111111 01100001 11110010 00000000 00010101 10101101
+            SHA-512: 11011101 10101111 00110101 10100001 10010011 01100001 01111010 10111010 11001100 01000001 01110011 01001001 10101110 00100000 01000001 00110001 00010010 11100110 11111010 01001110 10001001 10101001 01111110 10100010 00001010 10011110 11101110 11100110 01001011 01010101 11010011 10011010 00100001 10010010 10011001 00101010 00100111 01001111 11000001 10101000 00110110 10111010 00111100 00100011 10100011 11111110 11101011 10111101 01000101 01001101 01000100 00100011 01100100 00111100 11101000 00001110 00101010 10011010 11001001 01001111 10100101 01001100 10100100 10011111
+            SHA-384: 11001011 00000000 01110101 00111111 01000101 10100011 01011110 10001011 10110101 10100000 00111101 01101001 10011010 11000110 01010000 00000111 00100111 00101100 00110010 10101011 00001110 11011110 11010001 01100011 00011010 10001011 01100000 01011010 01000011 11111111 01011011 11101101 10000000 10000110 00000111 00101011 10100001 11100111 11001100 00100011 01011000 10111010 11101100 10100001 00110100 11001000 00100101 10100111
+            SHA-224: 00100011 00001001 01111101 00100010 00110100 00000101 11011000 00100010 10000110 01000010 10100100 01110111 10111101 10100010 01010101 10110011 00101010 10101101 10111100 11100100 10111101 10100000 10110011 11110111 11100011 01101100 10011101 10100111
+            SHA3-512: 10110111 01010001 10000101 00001011 00011010 01010111 00010110 10001010 01010110 10010011 11001101 10010010 01001011 01101011 00001001 01101110 00001000 11110110 00100001 10000010 01110100 01000100 11110111 00001101 10001000 01001111 01011101 00000010 01000000 11010010 01110001 00101110 00010000 11100001 00010110 11101001 00011001 00101010 11110011 11001001 00011010 01111110 11000101 01110110 01000111 11100011 10010011 01000000 01010111 00110100 00001011 01001100 11110100 00001000 11010101 10100101 01100101 10010010 11111000 00100111 01001110 11101100 01010011 11110000
+            RIPEMD-160: 10001110 10110010 00001000 11110111 11100000 01011101 10011000 01111010 10011011 00000100 01001010 10001110 10011000 11000110 10110000 10000111 11110001 01011010 00001011 11111100
+            SHA-1: 10101001 10011001 00111110 00110110 01000111 00000110 10000001 01101010 10111010 00111110 00100101 01110001 01111000 01010000 11000010 01101100 10011100 11010000 11011000 10011101
+            MD5: 10010000 00000001 01010000 10011000 00111100 11010010 01001111 10110000 11010110 10010110 00111111 01111101 00101000 11100001 01111111 01110010
+            """),
+            (.base64, "Base64", "base64", "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=", """
+            SHA-256: ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=
+            SHA-512: 3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==
+            SHA-384: ywB1P0WjXou1oD1pmsZQBycsMqsO3tFjGotgWkP/W+2AhgcroefMI1i67KE0yCWn
+            SHA-224: Iwl9IjQF2CKGQqR3vaJVsyqtvOS9oLP342ydpw==
+            SHA3-512: t1GFCxpXFopWk82SS2sJbgj2IYJ0RPcNiE9dAkDScS4Q4RbpGSrzyRp+xXZH45NAVzQLTPQI1aVlkvgnTuxT8A==
+            RIPEMD-160: jrII9+BdmHqbBEqOmMawh/FaC/w=
+            SHA-1: qZk+NkcGgWq6PiVxeFDCbJzQ2J0=
+            MD5: kAFQmDzST7DWlj99KOF/cg==
+            """),
+            (.base64url, "Base64url", "base64url", "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0", """
+            SHA-256: ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0
+            SHA-512: 3a81oZNherrMQXNJriBBMRLm-k6JqX6iCp7u5ktV05ohkpkqJ0_BqDa6PCOj_uu9RU1EI2Q86A4qmslPpUyknw
+            SHA-384: ywB1P0WjXou1oD1pmsZQBycsMqsO3tFjGotgWkP_W-2AhgcroefMI1i67KE0yCWn
+            SHA-224: Iwl9IjQF2CKGQqR3vaJVsyqtvOS9oLP342ydpw
+            SHA3-512: t1GFCxpXFopWk82SS2sJbgj2IYJ0RPcNiE9dAkDScS4Q4RbpGSrzyRp-xXZH45NAVzQLTPQI1aVlkvgnTuxT8A
+            RIPEMD-160: jrII9-BdmHqbBEqOmMawh_FaC_w
+            SHA-1: qZk-NkcGgWq6PiVxeFDCbJzQ2J0
+            MD5: kAFQmDzST7DWlj99KOF_cg
+            """)
+        ]
+        for example in examples {
+            try await wait("\(example.label) encoding control") {
+                findAction(example.label, in: window)?.isEnabled == true
+            }
+            let control = try #require(findAction(example.label, in: window))
+            try #require(control.press())
+            try await wait("\(example.label) output and existing preference") {
+                workspace.encoding == example.mode
+                    && defaults.string(forKey: rawKey) == example.raw
+                    && accessibleText(in: window).contains { $0.contains(example.sha256) }
+            }
+            #expect(workspace.digests == originalDigests)
+            try await wait("all-digest copy is ready") {
+                findAction("全部复制", in: window)?.isEnabled == true
+            }
+            let copy = try #require(findAction("全部复制", in: window))
+            pasteboard.clearContents()
+            try #require(copy.press())
+            try await wait("\(example.label) copies all eight independent digests") {
+                pasteboard.string(forType: .string) == example.all
+            }
+            #expect(pasteboard.string(forType: .string)?.split(separator: "\n").count == 8)
+        }
+
+        let relaunchedRepository = ToolWorkspaceRepository(defaults: defaults)
+        let relaunched = relaunchedRepository.model(for: HashTextToolWorkspaceModel.key)
+        #expect(relaunched !== workspace)
+        #expect(relaunched.encoding == .base64url)
+        #expect(relaunched.input.isEmpty)
+        #expect(relaunched.digests.isEmpty)
+        #expect(!relaunched.isComputing)
+        let persisted = try #require(defaults.persistentDomain(forName: suite))
+        #expect(Set(persisted.keys) == Set([rawKey]))
+    }
+
     @Test(arguments: [false, true])
     func regexWindowHighlightsLocatesAndClearsResults(_ reduceMotion: Bool) async throws {
         let suite = "RegexWindow.\(UUID().uuidString)"
