@@ -43,8 +43,8 @@ struct ToolNavigationActions {
 
     @discardableResult
     func selectTool(_ toolID: ToolID, dismissCommandPalette: Bool = false) -> Bool {
-        guard let tool = registry.tool(for: toolID),
-              let section = section(for: toolID) else { return false }
+        guard let tool = registry.tool(for: toolID) else { return false }
+        let section = ToolNavigationSection(categoryID: tool.categoryID, isFavorite: favorites.isFavorite(toolID))
 
         let previousToolID = viewModel.selectedToolID
         ToolPageEntryTrace.toolSelected(tool)
@@ -81,9 +81,7 @@ struct ToolNavigationActions {
         guard let tool = registry.tool(for: toolID) else { return nil }
 
         let isFavorite = favorites.toggle(toolID)
-        let section: ToolNavigationSection = isFavorite
-            ? .favorites
-            : .category(tool.categoryID)
+        let section = ToolNavigationSection(categoryID: tool.categoryID, isFavorite: isFavorite)
         sidebarSections.expand(section.groupID)
         return isFavorite
     }
@@ -139,12 +137,5 @@ struct ToolNavigationActions {
 
     func closeCommandPalette() {
         viewModel.closeCommandPalette()
-    }
-
-    private func section(for toolID: ToolID) -> ToolNavigationSection? {
-        guard let tool = registry.tool(for: toolID) else { return nil }
-        return favorites.isFavorite(toolID)
-            ? .favorites
-            : .category(tool.categoryID)
     }
 }

@@ -229,8 +229,7 @@ struct SidebarNavigationLayoutTests {
             title: id.rawValue,
             categoryID: .development,
             systemImage: "gear",
-            isFavorite: false,
-            section: .category(.development)
+            isFavorite: false
         )
     }
 }

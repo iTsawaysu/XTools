@@ -1338,7 +1338,7 @@ struct SidebarNavigationListTests {
 
     private static func tallEntries() -> [SidebarNavigationEntry] {
         let items = (0..<tallItemCount).map { index in
-            item(tallToolID(index), isFavorite: false, section: .category(.development))
+            item(tallToolID(index), isFavorite: false)
         }
         return entries(groups: [
             group(section: .category(.development), items: items),
@@ -1363,23 +1363,23 @@ struct SidebarNavigationListTests {
     }
 
     private static var alpha: ToolNavigationItem {
-        item(.alpha, isFavorite: false, section: .category(.development))
+        item(.alpha, isFavorite: false)
     }
 
     private static var favoriteAlpha: ToolNavigationItem {
-        item(.alpha, isFavorite: true, section: .favorites)
+        item(.alpha, isFavorite: true)
     }
 
     private static var beta: ToolNavigationItem {
-        item(.beta, isFavorite: false, section: .category(.development))
+        item(.beta, isFavorite: false)
     }
 
     private static var gamma: ToolNavigationItem {
-        item(.gamma, isFavorite: false, section: .category(.web))
+        item(.gamma, isFavorite: false, categoryID: .web)
     }
 
     private static var favoriteBeta: ToolNavigationItem {
-        item(.beta, isFavorite: true, section: .favorites)
+        item(.beta, isFavorite: true)
     }
 
     private static func group(
@@ -1397,15 +1397,14 @@ struct SidebarNavigationListTests {
     private static func item(
         _ id: ToolID,
         isFavorite: Bool,
-        section: ToolNavigationSection
+        categoryID: ToolCategoryID = .development
     ) -> ToolNavigationItem {
         ToolNavigationItem(
             id: id,
             title: id.rawValue,
-            categoryID: .development,
+            categoryID: categoryID,
             systemImage: "gear",
-            isFavorite: isFavorite,
-            section: section
+            isFavorite: isFavorite
         )
     }
 }

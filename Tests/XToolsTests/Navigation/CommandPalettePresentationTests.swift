@@ -282,6 +282,41 @@ struct CommandPalettePresentationTests {
         #expect(fixture.viewModel.searchText.isEmpty)
     }
 
+    @Test(arguments: [false, true]) @MainActor
+    func sidebarClickSelectsToolInItsCurrentSection(isFavorite: Bool) async throws {
+        let toolID: ToolID = "base64-file-converter"
+        let expectedGroup = isFavorite ? "favorites" : "category.converter"
+        let fixture = try Fixture(reduceMotion: true, initialFavorites: isFavorite ? [toolID] : [])
+        defer { fixture.dispose() }
+
+        func toolTracks() -> [SidebarNavigationTrackView] {
+            guard let sidebar = Self.sidebarDocument(in: fixture.hostingView) else { return [] }
+            return sidebar.subviews.compactMap { $0 as? SidebarNavigationTrackView }
+                .filter { $0.trackID == "tool." + toolID.rawValue }
+        }
+        try await Self.waitForCondition(label: "sidebar tool is ready before selection") {
+            fixture.flush()
+            let tracks = toolTracks()
+            return fixture.viewModel.selectedToolID == nil && tracks.count == 1
+                && tracks.first?.interaction.isInteractionEnabled == true
+        }
+
+        let sidebar = try #require(Self.sidebarDocument(in: fixture.hostingView))
+        let track = try #require(toolTracks().first)
+        #expect(track.groupID == expectedGroup)
+        let location = track.convert(NSPoint(x: track.bounds.midX, y: track.bounds.midY), to: nil)
+        let event = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: location, modifierFlags: [], timestamp: 0,
+            windowNumber: fixture.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        sidebar.mouseDown(with: event)
+        try await Self.waitForCondition(label: "native sidebar click selects the tool in its section") {
+            fixture.flush()
+            return fixture.viewModel.selectedToolID == toolID && toolTracks().map(\.groupID) == [expectedGroup]
+        }
+        #expect((fixture.defaults.stringArray(forKey: "tools.favorites.v1") ?? []) == (isFavorite ? [toolID.rawValue] : []))
+    }
+
     @Test @MainActor
     func hidingSidebarReleasesItsEditorAndFindReturnsFromPalette() async throws {
         let fixture = try Fixture(reduceMotion: true)
@@ -821,9 +856,12 @@ final class CommandPaletteWindowFixture {
     let hostingView: NSHostingView<AnyView>
     let window: NSWindow
 
-    init(reduceMotion: Bool = false) throws {
+    init(reduceMotion: Bool = false, initialFavorites: [ToolID] = []) throws {
         suiteName = "CommandPalettePresentationTests.\(UUID().uuidString)"
         defaults = try #require(UserDefaults(suiteName: suiteName))
+        if !initialFavorites.isEmpty {
+            defaults.set(initialFavorites.map(\.rawValue), forKey: "tools.favorites.v1")
+        }
         viewModel = RootViewModel()
         viewModel.selectedToolID = ToolID(rawValue: "base64-file-converter")
         pasteboard = NSPasteboard.withUniqueName()

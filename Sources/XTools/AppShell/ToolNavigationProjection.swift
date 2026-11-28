@@ -4,6 +4,10 @@ enum ToolNavigationSection: Equatable, Hashable {
     case favorites
     case category(ToolCategoryID)
 
+    init(categoryID: ToolCategoryID, isFavorite: Bool) {
+        self = isFavorite ? .favorites : .category(categoryID)
+    }
+
     var groupID: String {
         switch self {
         case .favorites:
@@ -20,7 +24,10 @@ struct ToolNavigationItem: Identifiable, Hashable {
     let categoryID: ToolCategoryID
     let systemImage: String
     let isFavorite: Bool
-    let section: ToolNavigationSection
+
+    var section: ToolNavigationSection {
+        ToolNavigationSection(categoryID: categoryID, isFavorite: isFavorite)
+    }
 }
 
 struct ToolNavigationGroup: Identifiable, Hashable {
@@ -103,9 +110,12 @@ struct ToolNavigationCommandProjection: Equatable {
 
 struct ToolNavigationProjection {
     let selectedTool: ToolNavigationItem?
-    let selectedSection: ToolNavigationSection?
     let sidebarGroups: [ToolNavigationGroup]
     let defaultToolID: ToolID?
+
+    var selectedSection: ToolNavigationSection? {
+        selectedTool?.section
+    }
 
     init(
         registry: ToolRegistry,
@@ -126,7 +136,7 @@ struct ToolNavigationProjection {
 
         let visibleFavoriteItems = favoriteTools
             .filter(matches)
-            .map { Self.item(for: $0, isFavorite: true, section: .favorites) }
+            .map { Self.item(for: $0, isFavorite: true) }
 
         var groups: [ToolNavigationGroup] = []
         if !visibleFavoriteItems.isEmpty {
@@ -143,13 +153,7 @@ struct ToolNavigationProjection {
             let items = group.tools
                 .filter { !favoriteSet.contains($0.id) }
                 .filter(matches)
-                .map {
-                    Self.item(
-                        for: $0,
-                        isFavorite: false,
-                        section: .category(category.id)
-                    )
-                }
+                .map { Self.item(for: $0, isFavorite: false) }
 
             if !items.isEmpty {
                 groups.append(ToolNavigationGroup(
@@ -165,17 +169,8 @@ struct ToolNavigationProjection {
 
         if let selectedToolID,
            let selectedTool = registry.tool(for: selectedToolID) {
-            let section: ToolNavigationSection = favoriteSet.contains(selectedToolID)
-                ? .favorites
-                : .category(selectedTool.categoryID)
-            self.selectedSection = section
-            self.selectedTool = Self.item(
-                for: selectedTool,
-                isFavorite: favoriteSet.contains(selectedToolID),
-                section: section
-            )
+            self.selectedTool = Self.item(for: selectedTool, isFavorite: favoriteSet.contains(selectedToolID))
         } else {
-            self.selectedSection = nil
             self.selectedTool = nil
         }
 
@@ -184,16 +179,14 @@ struct ToolNavigationProjection {
 
     private static func item(
         for tool: RegisteredTool,
-        isFavorite: Bool,
-        section: ToolNavigationSection
+        isFavorite: Bool
     ) -> ToolNavigationItem {
         ToolNavigationItem(
             id: tool.id,
             title: tool.title,
             categoryID: tool.categoryID,
             systemImage: tool.systemImage,
-            isFavorite: isFavorite,
-            section: section
+            isFavorite: isFavorite
         )
     }
 }

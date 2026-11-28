@@ -98,15 +98,15 @@ struct SidebarNavigationEntryProjectionTests {
     }
 
     private static var alpha: ToolNavigationItem {
-        item(.alpha, isFavorite: false, section: .category(.development))
+        item(.alpha, isFavorite: false)
     }
 
     private static var favoriteAlpha: ToolNavigationItem {
-        item(.alpha, isFavorite: true, section: .favorites)
+        item(.alpha, isFavorite: true)
     }
 
     private static var beta: ToolNavigationItem {
-        item(.beta, isFavorite: false, section: .category(.development))
+        item(.beta, isFavorite: false)
     }
 
     private static func group(
@@ -123,16 +123,14 @@ struct SidebarNavigationEntryProjectionTests {
 
     private static func item(
         _ id: ToolID,
-        isFavorite: Bool,
-        section: ToolNavigationSection
+        isFavorite: Bool
     ) -> ToolNavigationItem {
         ToolNavigationItem(
             id: id,
             title: id.rawValue,
             categoryID: .development,
             systemImage: "gear",
-            isFavorite: isFavorite,
-            section: section
+            isFavorite: isFavorite
         )
     }
 }
