@@ -14,6 +14,7 @@ struct PageNavigationRetentionRegressionTests {
         let defaults = UserDefaults(suiteName: "DiffNavigationRetention.\(UUID())")!
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = RootViewModel()
+        model.autoResumeLastTool = true
         model.selectedToolID = "diff"
         let host = NSHostingView(rootView: RootView(viewModel: model, defaults: defaults, workspaceRepository: repository))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
@@ -23,6 +24,7 @@ struct PageNavigationRetentionRegressionTests {
         window.orderFront(nil)
         defer { window.close() }
         try await settle(host)
+        #expect(model.selectedToolID == "diff")
 
         let json = repository.model(for: IndexJSONDiffSegment.key)
         let text = repository.model(for: IndexTextDiffSegment.key)

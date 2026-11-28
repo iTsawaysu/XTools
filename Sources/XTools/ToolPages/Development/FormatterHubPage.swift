@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor
 final class FormatterHubWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<FormatterHubWorkspaceModel>(toolID: "formatter") { preferences in
+    nonisolated static let toolID: ToolID = "formatter"
+
+    static let key = ToolWorkspaceKey<FormatterHubWorkspaceModel>(toolID: toolID) { preferences in
         FormatterHubWorkspaceModel(preferences: preferences)
     }
 
@@ -59,15 +61,15 @@ struct IndexFormatterHubPage: View {
 }
 
 /// 「格式化」Hub：单一 IndexPage 外壳 + 顶部四段切换。各分段的输入与
-/// 执行状态由 ToolWorkspaceRepository 按 (toolID, slot) 保活（key 沿用
-/// 合并前各工具 id），切换分段或离开再回来不丢输入与输出。
+/// 执行状态由 ToolWorkspaceRepository 按共享工具身份和各自分段槽位保活，
+/// 切换分段或离开再回来不丢输入与输出。
 private struct IndexFormatterHubContent: View {
     @ObservedObject var workspace: FormatterHubWorkspaceModel
 
     var body: some View {
         HubSegmentPage(
             title: "格式化",
-            toolID: "formatter",
+            toolID: FormatterHubWorkspaceModel.toolID,
             workspaceSemantic: .structuredEditorTransform,
             segment: $workspace.segment
         ) { segment in

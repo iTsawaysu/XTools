@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 「对比」Hub 的文本分段，与 JSON 分段共用工具身份，分别保留草稿。
 struct IndexTextDiffSegment: View {
-    static let key = ToolWorkspaceKey<DiffToolWorkspaceModel>(toolID: "diff", slot: "text") { _ in
+    static let key = ToolWorkspaceKey<DiffToolWorkspaceModel>(toolID: DiffHubWorkspaceModel.toolID, slot: "text") { _ in
         DiffToolWorkspaceModel(kind: .text)
     }
 

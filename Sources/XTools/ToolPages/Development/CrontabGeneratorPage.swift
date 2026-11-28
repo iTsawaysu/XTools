@@ -3,7 +3,9 @@ import XToolsCore
 
 @MainActor
 final class CrontabToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<CrontabToolWorkspaceModel>(toolID: "crontab-generator") { _ in
+    nonisolated static let toolID: ToolID = "crontab-generator"
+
+    static let key = ToolWorkspaceKey<CrontabToolWorkspaceModel>(toolID: toolID) { _ in
         CrontabToolWorkspaceModel()
     }
 

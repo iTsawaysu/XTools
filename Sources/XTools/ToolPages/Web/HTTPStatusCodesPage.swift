@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class HTTPStatusToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<HTTPStatusToolWorkspaceModel>(toolID: "http-status-codes") { _ in
+    nonisolated static let toolID: ToolID = "http-status-codes"
+
+    static let key = ToolWorkspaceKey<HTTPStatusToolWorkspaceModel>(toolID: toolID) { _ in
         HTTPStatusToolWorkspaceModel()
     }
 

@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor
 final class DiffHubWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<DiffHubWorkspaceModel>(toolID: "diff") { preferences in
+    nonisolated static let toolID: ToolID = "diff"
+
+    static let key = ToolWorkspaceKey<DiffHubWorkspaceModel>(toolID: toolID) { preferences in
         DiffHubWorkspaceModel(preferences: preferences)
     }
 
@@ -59,7 +61,7 @@ private struct IndexDiffHubContent: View {
     var body: some View {
         HubSegmentPage(
             title: "对比",
-            toolID: "diff",
+            toolID: DiffHubWorkspaceModel.toolID,
             workspaceSemantic: .editableDiffWorkspace,
             segment: $workspace.segment
         ) { segment in

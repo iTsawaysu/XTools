@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class ChmodToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<ChmodToolWorkspaceModel>(toolID: "chmod-calculator") { _ in
+    nonisolated static let toolID: ToolID = "chmod-calculator"
+
+    static let key = ToolWorkspaceKey<ChmodToolWorkspaceModel>(toolID: toolID) { _ in
         ChmodToolWorkspaceModel()
     }
 

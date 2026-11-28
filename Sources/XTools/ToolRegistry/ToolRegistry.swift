@@ -307,7 +307,7 @@ extension ToolRegistry {
 
             // MARK: - 开发
             RegisteredTool(
-                id: "formatter",
+                id: FormatterHubWorkspaceModel.toolID,
                 title: "格式化",
                 categoryID: .development,
                 systemImage: "curlybraces.square",
@@ -326,7 +326,7 @@ extension ToolRegistry {
                 IndexFormatterHubPage()
             },
             RegisteredTool(
-                id: "diff",
+                id: DiffHubWorkspaceModel.toolID,
                 title: "对比",
                 categoryID: .development,
                 systemImage: "square.split.2x1",
@@ -367,7 +367,7 @@ extension ToolRegistry {
                 IndexHTMLToMarkdownPage()
             },
             RegisteredTool(
-                id: "crontab-generator",
+                id: CrontabToolWorkspaceModel.toolID,
                 title: "Crontab 生成",
                 categoryID: .development,
                 systemImage: "clock.arrow.circlepath",
@@ -376,7 +376,7 @@ extension ToolRegistry {
                 IndexCrontabPage()
             },
             RegisteredTool(
-                id: "random-port-generator",
+                id: RandomPortToolWorkspaceModel.toolID,
                 title: "随机端口",
                 categoryID: .development,
                 systemImage: "server.rack",
@@ -385,7 +385,7 @@ extension ToolRegistry {
                 IndexPortPage()
             },
             RegisteredTool(
-                id: "chmod-calculator",
+                id: ChmodToolWorkspaceModel.toolID,
                 title: "Chmod 计算器",
                 categoryID: .development,
                 systemImage: "terminal",
@@ -415,7 +415,7 @@ extension ToolRegistry {
                 IndexBasicAuthPage()
             },
             RegisteredTool(
-                id: "http-status-codes",
+                id: HTTPStatusToolWorkspaceModel.toolID,
                 title: "HTTP 状态码",
                 categoryID: .web,
                 systemImage: "network",

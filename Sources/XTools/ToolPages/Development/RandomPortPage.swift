@@ -3,9 +3,11 @@ import SwiftUI
 
 @MainActor
 final class RandomPortToolWorkspaceModel: ObservableObject {
+    nonisolated static let toolID: ToolID = "random-port-generator"
+
     typealias Generator = () -> Int
 
-    static let key = ToolWorkspaceKey<RandomPortToolWorkspaceModel>(toolID: "random-port-generator") { _ in
+    static let key = ToolWorkspaceKey<RandomPortToolWorkspaceModel>(toolID: toolID) { _ in
         RandomPortToolWorkspaceModel()
     }
 

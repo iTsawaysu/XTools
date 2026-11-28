@@ -117,7 +117,7 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
 
 /// 「对比」Hub 的 JSON 分段，与文本分段共用工具身份，分别保留草稿。
 struct IndexJSONDiffSegment: View {
-    static let key = ToolWorkspaceKey<DiffToolWorkspaceModel>(toolID: "diff", slot: "json") { _ in
+    static let key = ToolWorkspaceKey<DiffToolWorkspaceModel>(toolID: DiffHubWorkspaceModel.toolID, slot: "json") { _ in
         DiffToolWorkspaceModel(
             kind: .json(labels: .init(left: "原始 JSON", right: "对比 JSON"))
         )
