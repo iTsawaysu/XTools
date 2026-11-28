@@ -13,7 +13,7 @@ extension DiffAlignedRow {
         cancellation: CancellationChecker
     ) throws -> (left: [DiffTextSegment], right: [DiffTextSegment]) {
         try cancellation.check()
-        guard JSONExactTextIdentity(left) != JSONExactTextIdentity(right) else {
+        guard ExactUTF8Identity(left) != ExactUTF8Identity(right) else {
             return (
                 [DiffTextSegment(text: left, kind: .unchanged)],
                 [DiffTextSegment(text: right, kind: .unchanged)]

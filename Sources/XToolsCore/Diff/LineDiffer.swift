@@ -129,7 +129,7 @@ public struct TextDiffOptions: Equatable, Sendable {
 public enum LineDiffer {
     private struct LineInput: Sendable {
         let rawText: String
-        let comparisonKey: JSONExactTextIdentity
+        let comparisonKey: ExactUTF8Identity
     }
 
     static func withoutCancellation<T>(
@@ -477,7 +477,7 @@ public enum LineDiffer {
         return prepared
     }
 
-    private static func comparisonKey(for line: String, options: TextDiffOptions) -> JSONExactTextIdentity {
+    private static func comparisonKey(for line: String, options: TextDiffOptions) -> ExactUTF8Identity {
         var value = line
         if options.ignoreWhitespace {
             value = normalizeWhitespace(value)
@@ -485,7 +485,7 @@ public enum LineDiffer {
         if options.ignoreCase {
             value = value.folding(options: .caseInsensitive, locale: nil)
         }
-        return JSONExactTextIdentity(value)
+        return ExactUTF8Identity(value)
     }
 
     private static func normalizeWhitespace(_ text: String) -> String {

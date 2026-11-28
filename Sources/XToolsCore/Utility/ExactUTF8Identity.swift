@@ -31,6 +31,3 @@ public struct ExactUTF8Identity: Hashable, Comparable, Sendable {
         left.text.utf8.lexicographicallyPrecedes(right.text.utf8)
     }
 }
-
-/// 兼容别名：保持全库现有调用点无感知
-public typealias JSONExactTextIdentity = ExactUTF8Identity

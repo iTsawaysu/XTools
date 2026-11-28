@@ -5,18 +5,18 @@ public enum JSONFormatting {
         public let text: String
         public let warning: String?
         public let duplicateKeys: [String]
-        public let exactTextIdentity: JSONExactTextIdentity
+        public let exactTextIdentity: ExactUTF8Identity
 
         public init(
             text: String,
             warning: String? = nil,
             duplicateKeys: [String] = [],
-            exactTextIdentity: JSONExactTextIdentity? = nil
+            exactTextIdentity: ExactUTF8Identity? = nil
         ) {
             self.text = text
             self.warning = warning
             self.duplicateKeys = duplicateKeys
-            self.exactTextIdentity = exactTextIdentity ?? JSONExactTextIdentity(text)
+            self.exactTextIdentity = exactTextIdentity ?? ExactUTF8Identity(text)
         }
     }
 
@@ -79,7 +79,7 @@ public enum JSONFormatting {
             text: rendered,
             warning: duplicateKeyWarning(from: duplicateKeys),
             duplicateKeys: duplicateKeys,
-            exactTextIdentity: JSONExactTextIdentity(rendered)
+            exactTextIdentity: ExactUTF8Identity(rendered)
         )
     }
 
@@ -91,7 +91,7 @@ public enum JSONFormatting {
             text: rendered,
             warning: duplicateKeyWarning(from: duplicateKeys),
             duplicateKeys: duplicateKeys,
-            exactTextIdentity: JSONExactTextIdentity(rendered)
+            exactTextIdentity: ExactUTF8Identity(rendered)
         )
     }
 
@@ -166,9 +166,9 @@ public enum JSONFormatting {
     }
 
     private static func uniqueDuplicateKeys(_ keys: [String]) -> [String] {
-        var identities = Set<JSONExactTextIdentity>()
+        var identities = Set<ExactUTF8Identity>()
         return keys.filter { key in
-            identities.insert(JSONExactTextIdentity(key)).inserted
+            identities.insert(ExactUTF8Identity(key)).inserted
         }
     }
 
@@ -298,7 +298,7 @@ public enum JSONFormatting {
 
         return try pairs.enumerated()
             .map { offset, pair in
-                (offset: offset, pair: pair, identity: JSONExactTextIdentity(pair.key))
+                (offset: offset, pair: pair, identity: ExactUTF8Identity(pair.key))
             }
             .sorted { left, right in
                 try StructuredTextExecution.checkCancellation()
@@ -335,7 +335,7 @@ public enum JSONFormatting {
                     offset: offset,
                     value: value,
                     compactText: compact,
-                    identity: JSONExactTextIdentity(compact)
+                    identity: ExactUTF8Identity(compact)
                 )
             }
             .sorted { left, right in
@@ -539,7 +539,7 @@ private struct OrderedJSONParser {
         defer { openContainers.removeLast() }
 
         var pairs: [(key: String, value: OrderedJSONValue)] = []
-        var seenKeys = Set<JSONExactTextIdentity>()
+        var seenKeys = Set<ExactUTF8Identity>()
         if try consumeIfPresent("}") {
             return .object(pairs)
         }
@@ -553,7 +553,7 @@ private struct OrderedJSONParser {
                 throw error(objectMemberStartIssue(for: next, afterComma: false))
             }
             let key = try parseString()
-            let keyIdentity = JSONExactTextIdentity(key)
+            let keyIdentity = ExactUTF8Identity(key)
             if !seenKeys.insert(keyIdentity).inserted {
                 duplicateKeys.append(key)
             }

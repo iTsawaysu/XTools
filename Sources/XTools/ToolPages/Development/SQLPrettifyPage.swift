@@ -9,7 +9,7 @@ final class SQLPrettifyToolWorkspaceModel: ObservableObject {
 
     @Published var input = "" {
         didSet {
-            guard !JSONExactTextIdentity.isExactlyEqual(input, oldValue) else { return }
+            guard !ExactUTF8Identity.isExactlyEqual(input, oldValue) else { return }
             execution.sourceDidChange()
         }
     }

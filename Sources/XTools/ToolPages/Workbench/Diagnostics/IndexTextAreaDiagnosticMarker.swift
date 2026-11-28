@@ -72,7 +72,7 @@ final class IndexTextAreaDiagnosticController {
         let shouldNavigate = requestToken > 0 && requestToken != navigationToken
         navigationToken = requestToken
         guard let marker, !textView.hasMarkedText(),
-              JSONExactTextIdentity.isExactlyEqual(marker.sourceText, textView.string) else {
+              ExactUTF8Identity.isExactlyEqual(marker.sourceText, textView.string) else {
             clear(in: textView, gutter: gutter)
             return
         }

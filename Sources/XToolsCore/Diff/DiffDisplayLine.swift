@@ -73,8 +73,8 @@ public struct DiffDisplayLine: Identifiable, Equatable, Sendable {
         lhs.kind == rhs.kind
             && lhs.oldLineNumber == rhs.oldLineNumber
             && lhs.newLineNumber == rhs.newLineNumber
-            && lhs.leftText.map(JSONExactTextIdentity.init) == rhs.leftText.map(JSONExactTextIdentity.init)
-            && lhs.rightText.map(JSONExactTextIdentity.init) == rhs.rightText.map(JSONExactTextIdentity.init)
+            && lhs.leftText.map(ExactUTF8Identity.init) == rhs.leftText.map(ExactUTF8Identity.init)
+            && lhs.rightText.map(ExactUTF8Identity.init) == rhs.rightText.map(ExactUTF8Identity.init)
             && lhs.indent == rhs.indent
     }
 }
@@ -96,7 +96,7 @@ public struct DiffTextSegment: Equatable, Sendable {
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.kind == rhs.kind
-            && JSONExactTextIdentity(lhs.text) == JSONExactTextIdentity(rhs.text)
+            && ExactUTF8Identity(lhs.text) == ExactUTF8Identity(rhs.text)
     }
 }
 
@@ -135,7 +135,7 @@ public struct DiffAlignedCell: Equatable, Sendable {
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.lineNumber == rhs.lineNumber
-            && JSONExactTextIdentity(lhs.text) == JSONExactTextIdentity(rhs.text)
+            && ExactUTF8Identity(lhs.text) == ExactUTF8Identity(rhs.text)
             && lhs.indent == rhs.indent
             && lhs.segments == rhs.segments
             && lhs.originalLineNumber == rhs.originalLineNumber

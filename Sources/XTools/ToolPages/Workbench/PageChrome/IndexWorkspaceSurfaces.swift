@@ -23,7 +23,7 @@ struct IndexWorkspaceTextArea: View {
     var droppedFile: IndexDroppedTextFile? = nil
     var workspaceSemantic: IndexWorkspaceSemantic = .unmigratedPageDefault
 
-    private let exactTextIdentity: JSONExactTextIdentity
+    private let exactTextIdentity: ExactUTF8Identity
 
     init(
         placeholder: String,
@@ -61,7 +61,7 @@ struct IndexWorkspaceTextArea: View {
         self.onFileDrop = onFileDrop
         self.droppedFile = droppedFile
         self.workspaceSemantic = workspaceSemantic
-        self.exactTextIdentity = JSONExactTextIdentity(text.wrappedValue)
+        self.exactTextIdentity = ExactUTF8Identity(text.wrappedValue)
     }
 
     private var resolution: IndexWorkspaceResolution {

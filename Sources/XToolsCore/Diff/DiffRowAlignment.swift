@@ -285,7 +285,7 @@ extension DiffAlignedRow {
         cancellation: CancellationChecker
     ) throws -> Double {
         try cancellation.check()
-        guard JSONExactTextIdentity(left.source) != JSONExactTextIdentity(right.source) else {
+        guard ExactUTF8Identity(left.source) != ExactUTF8Identity(right.source) else {
             return 1.0
         }
 

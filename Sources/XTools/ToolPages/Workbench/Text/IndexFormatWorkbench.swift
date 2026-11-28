@@ -435,7 +435,7 @@ struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputContr
             droppedFile: droppedFile,
             workspaceSemantic: workspaceSemantic
         )
-        .onChange(of: JSONExactTextIdentity(input)) { _, _ in
+        .onChange(of: ExactUTF8Identity(input)) { _, _ in
             droppedFile.invalidate()
             droppedFile.dismissRejection()
         }

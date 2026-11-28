@@ -424,8 +424,8 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
             leftTextView?.isEditable = !hasCollapsedRegion
             rightTextView?.isEditable = !hasCollapsedRegion
 
-            let freshComposedLeft = !JSONExactTextIdentity.isExactlyEqual(composition.leftText, latestAppliedLeftText)
-            let freshComposedRight = !JSONExactTextIdentity.isExactlyEqual(composition.rightText, latestAppliedRightText)
+            let freshComposedLeft = !ExactUTF8Identity.isExactlyEqual(composition.leftText, latestAppliedLeftText)
+            let freshComposedRight = !ExactUTF8Identity.isExactlyEqual(composition.rightText, latestAppliedRightText)
             let overrideFresh = currentSyntax == .json && (freshComposedLeft || freshComposedRight)
             // A collapsed projection is intentionally read-only and must
             // replace both native buffers, including the focused pane. The
@@ -783,7 +783,7 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
 
         private func applyLatestDisplay(to textView: NSTextView) {
             if textView === leftTextView {
-                guard JSONExactTextIdentity.isExactlyEqual(latestLeftSource, left.wrappedValue) else { return }
+                guard ExactUTF8Identity.isExactlyEqual(latestLeftSource, left.wrappedValue) else { return }
                 setText(
                     latestLeftDisplayText,
                     source: left.wrappedValue,
@@ -791,7 +791,7 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
                     allowActiveEditorOverride: true
                 )
             } else if textView === rightTextView {
-                guard JSONExactTextIdentity.isExactlyEqual(latestRightSource, right.wrappedValue) else { return }
+                guard ExactUTF8Identity.isExactlyEqual(latestRightSource, right.wrappedValue) else { return }
                 setText(
                     latestRightDisplayText,
                     source: right.wrappedValue,
@@ -854,14 +854,14 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
             allowActiveEditorOverride: Bool = false
         ) {
             guard let textView,
-                  !JSONExactTextIdentity.isExactlyEqual(textView.string, text),
+                  !ExactUTF8Identity.isExactlyEqual(textView.string, text),
                   !textView.hasMarkedText() else {
                 return
             }
 
             if !allowActiveEditorOverride,
                isActiveEditor(textView),
-               JSONExactTextIdentity.isExactlyEqual(textView.string, source) {
+               ExactUTF8Identity.isExactlyEqual(textView.string, source) {
                 return
             }
 
@@ -872,7 +872,7 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
             textView.setStringWithoutUndoRegistration(text)
 
             let textLength = (text as NSString).length
-            if !JSONExactTextIdentity.isExactlyEqual(text, source) {
+            if !ExactUTF8Identity.isExactlyEqual(text, source) {
                 // Canonical replacement (e.g. JSON formatting/sorting): the
                 // text structure has changed so old cursor offsets are
                 // meaningless — dock to the end.

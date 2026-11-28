@@ -40,7 +40,7 @@ public enum JSONStructuralDiff {
     private struct PreparedSide: Equatable, Sendable {
         let isEmpty: Bool
         let displayText: String?
-        let exactIdentity: JSONExactTextIdentity?
+        let exactIdentity: ExactUTF8Identity?
         let duplicateKeys: [String]
         let diagnostic: FormatDiagnostic?
     }

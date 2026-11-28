@@ -522,7 +522,7 @@ struct IndexTextAreaTemporaryHighlights: Equatable {
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.styledRanges == rhs.styledRanges && JSONExactTextIdentity.isExactlyEqual(lhs.sourceText, rhs.sourceText)
+        lhs.styledRanges == rhs.styledRanges && ExactUTF8Identity.isExactlyEqual(lhs.sourceText, rhs.sourceText)
     }
 }
 
@@ -541,7 +541,7 @@ enum IndexTextAreaTemporaryHighlightRenderer {
     static func apply(_ highlights: IndexTextAreaTemporaryHighlights?, to textView: NSTextView) -> Bool {
         clear(in: textView)
         guard let highlights,
-              JSONExactTextIdentity.isExactlyEqual(textView.string, highlights.sourceText),
+              ExactUTF8Identity.isExactlyEqual(textView.string, highlights.sourceText),
               !textView.hasMarkedText(),
               let layoutManager = textView.layoutManager else {
             return highlights == nil
@@ -639,7 +639,7 @@ struct IndexTextArea: View {
     @State private var isComposing = false
     @State private var measuredTextHeight: CGFloat = 0
 
-    private let exactTextIdentity: JSONExactTextIdentity
+    private let exactTextIdentity: ExactUTF8Identity
 
     init(
         placeholder: String,
@@ -679,7 +679,7 @@ struct IndexTextArea: View {
         self.lineNumbers = lineNumbers
         self.onFileDrop = onFileDrop
         self.droppedFile = droppedFile
-        self.exactTextIdentity = JSONExactTextIdentity(text.wrappedValue)
+        self.exactTextIdentity = ExactUTF8Identity(text.wrappedValue)
     }
 
     var growsWithContent: Bool {
@@ -814,7 +814,7 @@ struct IndexTextKit2ViewportTextView: NSViewRepresentable {
     @Environment(\.toolPageEntryGeneration) private var entryGeneration: Int
 
     @Binding var text: String
-    var exactTextIdentity: JSONExactTextIdentity? = nil
+    var exactTextIdentity: ExactUTF8Identity? = nil
     var lineBreakMode: NSLineBreakMode
     var autoFocus = false
     var caretPlacementRequestToken: Int? = nil
@@ -879,7 +879,7 @@ struct IndexTextKit2ViewportTextView: NSViewRepresentable {
         (textView as? IndexCaretTextView)?.sharedDroppedFile = droppedFile
 
         // Do not rewrite marked text during Chinese IME composition. The
-        if !JSONExactTextIdentity.isExactlyEqual(textView.string, text) && !textView.hasMarkedText() {
+        if !ExactUTF8Identity.isExactlyEqual(textView.string, text) && !textView.hasMarkedText() {
             (textView as? IndexCaretTextView)?.invalidateDroppedFile()
             let selectedRanges = textView.selectedRanges
             textView.setStringWithoutUndoRegistration(text)
@@ -991,7 +991,7 @@ struct IndexTextKit2ViewportTextView: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
-            if !JSONExactTextIdentity.isExactlyEqual(text.wrappedValue, textView.string) {
+            if !ExactUTF8Identity.isExactlyEqual(text.wrappedValue, textView.string) {
                 text.wrappedValue = textView.string
             }
             textView.scrollRangeToVisible(clampedSelectedRange(for: textView))
@@ -1028,7 +1028,7 @@ struct IndexUndoableTextView: NSViewRepresentable {
     @Environment(\.toolPageEntryGeneration) private var entryGeneration: Int
 
     @Binding var text: String
-    var exactTextIdentity: JSONExactTextIdentity? = nil
+    var exactTextIdentity: ExactUTF8Identity? = nil
     var growsWithContent: Bool
     var lineBreakMode: NSLineBreakMode
     @Binding var measuredHeight: CGFloat
@@ -1114,7 +1114,7 @@ struct IndexUndoableTextView: NSViewRepresentable {
 
         // `textView.string` already contains the marked (组字) text but `text`
         // back would wipe the marked text and abort the composition (Chinese
-        if !JSONExactTextIdentity.isExactlyEqual(textView.string, text) && !textView.hasMarkedText() {
+        if !ExactUTF8Identity.isExactlyEqual(textView.string, text) && !textView.hasMarkedText() {
             (textView as? IndexCaretTextView)?.invalidateDroppedFile()
             let selectedRanges = textView.selectedRanges
             context.coordinator.diagnosticController.clear(in: textView, gutter: context.coordinator.lineNumberGutter)
@@ -1232,7 +1232,7 @@ struct IndexUndoableTextView: NSViewRepresentable {
             if lastTemporaryHighlightApplyReachedTarget,
                highlights == lastAppliedTemporaryHighlights {
                 if let highlights {
-                    if JSONExactTextIdentity.isExactlyEqual(textView.string, highlights.sourceText) { return }
+                    if ExactUTF8Identity.isExactlyEqual(textView.string, highlights.sourceText) { return }
                 } else {
                     return
                 }
@@ -1314,7 +1314,7 @@ struct IndexUndoableTextView: NSViewRepresentable {
             IndexTextAreaTemporaryHighlightRenderer.clear(in: textView)
             diagnosticController.clear(in: textView, gutter: lineNumberGutter)
             refreshLineNumberGutter()
-            if !JSONExactTextIdentity.isExactlyEqual(text.wrappedValue, textView.string) {
+            if !ExactUTF8Identity.isExactlyEqual(text.wrappedValue, textView.string) {
                 text.wrappedValue = textView.string
             }
             measure(textView)

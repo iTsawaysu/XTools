@@ -10,8 +10,8 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
         let text = "![e\u{301}](https://example.com/image.png)"
         let result = try #require(await parser.parse(text))
         #expect(result.blocks == MarkdownDocument.parse(text))
-        #expect(result.identity == JSONExactTextIdentity(text))
-        #expect(result.identity != JSONExactTextIdentity("![é](https://example.com/image.png)"))
+        #expect(result.identity == ExactUTF8Identity(text))
+        #expect(result.identity != ExactUTF8Identity("![é](https://example.com/image.png)"))
         #expect(result.containsRemoteImages)
 
         let pending = Task { await parser.parse("obsolete") }

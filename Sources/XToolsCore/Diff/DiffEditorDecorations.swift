@@ -156,7 +156,7 @@ public enum DiffDecorationFreshness {
 
             let index = lineNumber - 1
             guard lines.indices.contains(index),
-                  JSONExactTextIdentity(lines[index]) == JSONExactTextIdentity(cell.text) else {
+                  ExactUTF8Identity(lines[index]) == ExactUTF8Identity(cell.text) else {
                 return false
             }
 

@@ -10,7 +10,7 @@ struct IndexMarkdownPreviewSurface: View {
     let text: String
     // SwiftUI must re-evaluate this view for NFC/NFD-only changes even when no
     // parent generation is supplied; String's canonical equality is too broad.
-    private let exactTextIdentity: JSONExactTextIdentity
+    private let exactTextIdentity: ExactUTF8Identity
     var placeholder: String = IndexEmptyStateCopy.outputWillShowHere
     var fillsHeight = false
     var remoteImagePolicy: MarkdownRemoteImagePolicy = .publicHTTPAndHTTPS
@@ -31,7 +31,7 @@ struct IndexMarkdownPreviewSurface: View {
         accessibilityTitle: String? = nil
     ) {
         self.text = text
-        self.exactTextIdentity = JSONExactTextIdentity(text)
+        self.exactTextIdentity = ExactUTF8Identity(text)
         self.placeholder = placeholder
         self.fillsHeight = fillsHeight
         self.remoteImagePolicy = remoteImagePolicy
@@ -191,7 +191,7 @@ struct IndexMarkdownPreviewSurface: View {
 }
 
 struct MarkdownPreviewParseResult: Sendable {
-    let identity: JSONExactTextIdentity
+    let identity: ExactUTF8Identity
     let blocks: [MarkdownBlock]
     let containsRemoteImages: Bool
 }
@@ -204,7 +204,7 @@ actor MarkdownPreviewParser {
         let blocks = MarkdownDocument.parse(text)
         guard !Task.isCancelled else { return nil }
         return MarkdownPreviewParseResult(
-            identity: JSONExactTextIdentity(text),
+            identity: ExactUTF8Identity(text),
             blocks: blocks,
             containsRemoteImages: MarkdownRemoteImageDetector.containsRemoteImage(in: text, cachedBlocks: blocks)
         )
