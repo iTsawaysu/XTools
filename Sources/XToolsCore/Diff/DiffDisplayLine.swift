@@ -182,7 +182,7 @@ public struct DiffAlignedRow: Identifiable, Equatable, Sendable {
 
     static func rows(
         from lines: [DiffDisplayLine],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> [DiffAlignedRow] {
         var rows: [DiffAlignedRow] = []
         var index = 0

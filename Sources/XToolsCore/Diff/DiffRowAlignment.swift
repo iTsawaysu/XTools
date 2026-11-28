@@ -16,7 +16,7 @@ extension DiffAlignedRow {
     static func pairedRows(
         removed: [DiffDisplayLine],
         added: [DiffDisplayLine],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> [DiffAlignedRow] {
         try cancellation.check()
         guard !removed.isEmpty else {
@@ -112,7 +112,7 @@ extension DiffAlignedRow {
     static func changedRow(
         leftLine: DiffDisplayLine,
         rightLine: DiffDisplayLine,
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> DiffAlignedRow {
         let segments = try inlineSegments(
             left: leftLine.text,
@@ -161,7 +161,7 @@ extension DiffAlignedRow {
     static func alignedChangeSteps(
         removed: [DiffDisplayLine],
         added: [DiffDisplayLine],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> [ChangeAlignmentStep] {
         try cancellation.check()
         var removedProfiles: [LinePairingProfile] = []
@@ -282,7 +282,7 @@ extension DiffAlignedRow {
     static func linePairSimilarity(
         left: LinePairingProfile,
         right: LinePairingProfile,
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> Double {
         try cancellation.check()
         guard JSONExactTextIdentity(left.source) != JSONExactTextIdentity(right.source) else {
@@ -347,7 +347,7 @@ extension DiffAlignedRow {
     static func anchoredLineSimilarity(
         left: [Character],
         right: [Character],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> Double {
         try cancellation.check()
         let totalCount = left.count + right.count
@@ -394,7 +394,7 @@ extension DiffAlignedRow {
     static func boundedLCSLineSimilarity(
         left: [Character],
         right: [Character],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> Double? {
         try cancellation.check()
         guard !left.isEmpty || !right.isEmpty else {

@@ -10,7 +10,7 @@ extension DiffAlignedRow {
     static func inlineSegments(
         left: String,
         right: String,
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> (left: [DiffTextSegment], right: [DiffTextSegment]) {
         try cancellation.check()
         guard JSONExactTextIdentity(left) != JSONExactTextIdentity(right) else {
@@ -88,7 +88,7 @@ extension DiffAlignedRow {
         right: [Unicode.Scalar],
         leftSegments: inout [DiffTextSegment],
         rightSegments: inout [DiffTextSegment],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws {
         try cancellation.check()
         guard !left.isEmpty else {
@@ -165,7 +165,7 @@ extension DiffAlignedRow {
     static func inlineLCSLengths<Element: Equatable>(
         left: [Element],
         right: [Element],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> [[Int]] {
         try cancellation.check()
         var table = Array(
@@ -205,7 +205,7 @@ extension DiffAlignedRow {
 
     static func cleanupInlineOperations(
         _ operations: [InlineDiffOperation],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> [InlineDiffOperation] {
         let minimumStableIslandLength = 5
         var cleaned: [InlineDiffOperation] = []

@@ -116,8 +116,6 @@ public enum LineDiffError: Error, Equatable, LocalizedError, Sendable {
     }
 }
 
-// DiffCancellationChecker 已沉淀为通用 CancellationChecker（见 XToolsCore/Utility/CancellationChecker.swift）。
-
 public struct TextDiffOptions: Equatable, Sendable {
     public var ignoreWhitespace: Bool
     public var ignoreCase: Bool
@@ -135,7 +133,7 @@ public enum LineDiffer {
     }
 
     static func withoutCancellation<T>(
-        _ operation: (DiffCancellationChecker) throws -> T
+        _ operation: (CancellationChecker) throws -> T
     ) -> T {
         do {
             return try operation(.disabled)
@@ -173,7 +171,7 @@ public enum LineDiffer {
         comparisonKeyCreated: (@Sendable () -> Void)?,
         lineCreated: (@Sendable () -> Void)? = nil
     ) throws -> [DiffAlignedRow] {
-        let cancellation = DiffCancellationChecker(shouldCancel: shouldCancel)
+        let cancellation = CancellationChecker(shouldCancel: shouldCancel)
         try cancellation.check()
 
         guard !left.isEmpty || !right.isEmpty else {
@@ -273,7 +271,7 @@ public enum LineDiffer {
         leftLines: [LineInput],
         rightLines: [LineInput],
         budget: LineDiffBudget,
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> [DiffDisplayLine] {
         guard !leftLines.isEmpty || !rightLines.isEmpty else {
             return []
@@ -426,7 +424,7 @@ public enum LineDiffer {
     private static func lcsLengths(
         leftLines: [LineInput],
         rightLines: [LineInput],
-        cancellation: DiffCancellationChecker
+        cancellation: CancellationChecker
     ) throws -> FlatLCSMatrix {
         try cancellation.check()
         let rows = leftLines.count
@@ -461,7 +459,7 @@ public enum LineDiffer {
     private static func prepareLines(
         _ lines: [String],
         options: TextDiffOptions,
-        cancellation: DiffCancellationChecker,
+        cancellation: CancellationChecker,
         comparisonKeyCreated: (@Sendable () -> Void)?
     ) throws -> [LineInput] {
         var prepared: [LineInput] = []
@@ -499,7 +497,7 @@ public enum LineDiffer {
         from text: String,
         maximumLineCount: Int,
         maximumLCSCells: Int,
-        cancellation: DiffCancellationChecker,
+        cancellation: CancellationChecker,
         lineCreated: (@Sendable () -> Void)?
     ) throws -> [String] {
         var lines: [String] = []

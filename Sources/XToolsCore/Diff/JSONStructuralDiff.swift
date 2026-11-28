@@ -75,7 +75,7 @@ public enum JSONStructuralDiff {
         shouldCancel: @escaping @Sendable () -> Bool = { Task.isCancelled },
         parserDidStart: (@Sendable () -> Void)?
     ) throws -> PreparedResult {
-        let cancellation = DiffCancellationChecker(shouldCancel: shouldCancel)
+        let cancellation = CancellationChecker(shouldCancel: shouldCancel)
         try cancellation.check()
 
         do {
@@ -165,7 +165,7 @@ public enum JSONStructuralDiff {
     private static func prepareSide(
         _ text: String,
         options: JSONDiffOptions,
-        cancellation: DiffCancellationChecker,
+        cancellation: CancellationChecker,
         parserDidStart: (@Sendable () -> Void)?
     ) throws -> PreparedSide {
         try cancellation.check()

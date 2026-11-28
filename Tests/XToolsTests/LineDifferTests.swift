@@ -567,7 +567,7 @@ struct LineDifferTests {
             _ = try DiffAlignedRow.pairedRows(
                 removed: removed,
                 added: added,
-                cancellation: DiffCancellationChecker(shouldCancel: probe.shouldCancel)
+                cancellation: CancellationChecker(shouldCancel: probe.shouldCancel)
             )
         }
         #expect(probe.checkCount >= 8)
@@ -582,7 +582,7 @@ struct LineDifferTests {
             _ = try DiffAlignedRow.inlineSegments(
                 left: left,
                 right: right,
-                cancellation: DiffCancellationChecker(shouldCancel: probe.shouldCancel)
+                cancellation: CancellationChecker(shouldCancel: probe.shouldCancel)
             )
         }
         #expect(probe.checkCount >= 8)
@@ -595,7 +595,7 @@ struct LineDifferTests {
             _ = try DiffAlignedRow.inlineLCSLengths(
                 left: ["a"],
                 right: Array(repeating: "b", count: 2_000),
-                cancellation: DiffCancellationChecker(shouldCancel: probe.shouldCancel)
+                cancellation: CancellationChecker(shouldCancel: probe.shouldCancel)
             )
         }
         #expect(probe.checkCount >= 4)

@@ -11,7 +11,7 @@ final class HTMLToMarkdownDOMRenderer {
     // ponytail: 64-level stack budget; use iterative rendering if deeper HTML is needed.
     private static let maximumRenderDepth = 64
     private let options: HTMLToMarkdownOptions
-    private let cancellation: DiffCancellationChecker
+    private let cancellation: CancellationChecker
     private var warnings: [HTMLToMarkdownWarning] = []
     private var renderedTableCellCount = 0
 
@@ -20,7 +20,7 @@ final class HTMLToMarkdownDOMRenderer {
         shouldCancel: @escaping @Sendable () -> Bool = { false }
     ) {
         self.options = options
-        self.cancellation = DiffCancellationChecker(shouldCancel: shouldCancel)
+        self.cancellation = CancellationChecker(shouldCancel: shouldCancel)
     }
 
     func convert(_ html: String) throws -> HTMLToMarkdownConversionResult {
