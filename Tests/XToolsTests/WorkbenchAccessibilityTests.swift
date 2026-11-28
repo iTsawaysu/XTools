@@ -49,17 +49,19 @@ struct WorkbenchAccessibilityTests {
         #expect(monitor.suggestion == nil)
     }
 
-    @Test(arguments: [false, true])
-    func actionHelpStaysWithItsButtonAndTracksCopyFeedback(_ dark: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func actionHelpStaysWithItsButtonAndTracksCopyFeedback(dark: Bool, converting: Bool) async throws {
         let model = AccessibilityWorkbenchModel()
         let payload = "SELECT 1;"
+        let buttonLabel = converting ? "转换（⌘↩）" : "格式化（⌘↩）"
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        let hosting = NSHostingView(rootView:
+        func content(isRunning: Bool = false, isOutputFresh: Bool = true) -> some View {
             VStack {
                 IndexFormatWorkbench(
                     inputTitle: "SQL 输入", outputTitle: "输出", input: .constant(payload), output: payload,
-                    autoFocus: false, onFormat: { model.formatCount += 1 }, onClear: {},
+                    action: converting ? .convert : .format, autoFocus: false,
+                    isRunning: isRunning, isOutputFresh: isOutputFresh, onFormat: { model.formatCount += 1 }, onClear: {},
                     showsOutputSave: true
                 )
                 ToolButton("生成", role: .primary, help: "生成 UUID（⌘↩）", keycap: "⌘↩",
@@ -71,7 +73,9 @@ struct WorkbenchAccessibilityTests {
             }
             .environment(\.accessibilityEnabled, true)
             .environment(\.toolPasteboard, pasteboard)
-            .environment(\.colorScheme, dark ? .dark : .light))
+            .environment(\.colorScheme, dark ? .dark : .light)
+        }
+        let hosting = NSHostingView(rootView: content())
         hosting.frame = NSRect(x: 0, y: 0, width: 1100, height: 600)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -86,7 +90,7 @@ struct WorkbenchAccessibilityTests {
             }, condition)
         }
         try await wait("toolbar help publication") {
-            findAction("格式化（⌘↩）", in: window)?.help == "格式化（⌘↩）"
+            findAction(buttonLabel, in: window)?.help == buttonLabel
                 && accessibleElements(in: window).contains {
                     $0.role == NSAccessibility.Role.button.rawValue && $0.label == "复制" && $0.help == "复制全部 (⇧⌘C)"
                 }
@@ -111,19 +115,31 @@ struct WorkbenchAccessibilityTests {
                 && findAction("已复制", in: window)?.help == "已复制"
         }
         #expect(model.formatCount == 0)
-        #expect(findAction("格式化（⌘↩）", in: window)?.help == "格式化（⌘↩）")
+        #expect(findAction(buttonLabel, in: window)?.help == buttonLabel)
         #expect(findAction("保存输出", in: window)?.help == "保存输出")
         try await wait("copy help restored after feedback") {
             accessibleElements(in: window).contains {
                 $0.role == NSAccessibility.Role.button.rawValue && $0.label == "复制" && $0.help == "复制全部 (⇧⌘C)"
             }
         }
-        let format = try #require(findAction("格式化（⌘↩）", in: window))
+        let format = try #require(findAction(buttonLabel, in: window))
         #expect(format.press())
         try await wait("format dispatch") { model.formatCount == 1 }
         #expect(accessibleElements(in: window).contains {
             $0.role == NSAccessibility.Role.button.rawValue && $0.label == "复制" && $0.help == "复制全部 (⇧⌘C)"
         })
+
+        let runningText = converting ? "正在转换…" : "正在格式化…"
+        hosting.rootView = content(isRunning: true)
+        try await wait("running status") {
+            accessibleText(in: window).contains { $0.contains(runningText) }
+        }
+
+        let staleText = converting ? "输入已更改，请重新转换。" : "输入已更改，请重新格式化。"
+        hosting.rootView = content(isOutputFresh: false)
+        try await wait("stale result status") {
+            accessibleText(in: window).contains { $0.contains(staleText) }
+        }
     }
 
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])

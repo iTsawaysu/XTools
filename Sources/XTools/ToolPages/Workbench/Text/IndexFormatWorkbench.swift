@@ -2,6 +2,20 @@ import SwiftUI
 import UniformTypeIdentifiers
 import XToolsCore
 
+enum IndexFormatWorkbenchAction {
+    case format
+    case convert
+
+    var labels: (title: String, running: String, stale: String) {
+        switch self {
+        case .format:
+            (title: "格式化", running: "正在格式化…", stale: "输入已更改，请重新格式化。")
+        case .convert:
+            (title: "转换", running: "正在转换…", stale: "输入已更改，请重新转换。")
+        }
+    }
+}
+
 /// Prototype v3 (Clay 收敛 + 轻量过渡) structured formatter workbench.
 ///
 /// One framed panel carries the whole editor-transform workspace: a single
@@ -40,7 +54,7 @@ struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputContr
     var inputCountPresentation: IndexInputCountPresentation? = nil
     var outputSyntax: IndexSyntaxKind? = nil
     var outputPlaceholder = IndexEmptyStateCopy.outputWillShowHere
-    var actionTitle = "格式化"
+    private let action: IndexFormatWorkbenchAction
     var actionHint = "⌘↩"
     var autoFocus = true
     var isRunning = false
@@ -90,7 +104,7 @@ struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputContr
         inputCountPresentation: IndexInputCountPresentation? = nil,
         outputSyntax: IndexSyntaxKind? = nil,
         outputPlaceholder: String = IndexEmptyStateCopy.outputWillShowHere,
-        actionTitle: String = "格式化",
+        action: IndexFormatWorkbenchAction = .format,
         actionHint: String = "⌘↩",
         autoFocus: Bool = true,
         isRunning: Bool = false,
@@ -122,7 +136,7 @@ struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputContr
         self.inputCountPresentation = inputCountPresentation
         self.outputSyntax = outputSyntax
         self.outputPlaceholder = outputPlaceholder
-        self.actionTitle = actionTitle
+        self.action = action
         self.actionHint = actionHint
         self.autoFocus = autoFocus
         self.isRunning = isRunning
@@ -150,14 +164,6 @@ struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputContr
 
     private var hasStaleResult: Bool {
         !isOutputFresh && (!output.isEmpty || diagnostic != nil)
-    }
-
-    private var runningStatusText: String {
-        actionTitle == "转换" ? "正在转换…" : "正在格式化…"
-    }
-
-    private var staleStatusText: String {
-        actionTitle == "转换" ? "输入已更改，请重新转换。" : "输入已更改，请重新格式化。"
     }
 
     var body: some View {
@@ -306,13 +312,13 @@ struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputContr
     private var inlineDiagnostic: some View {
         if isRunning {
             inlineDiagnosticContent(
-                message: runningStatusText,
+                message: action.labels.running,
                 tone: .info,
                 showsSpinner: true
             )
         } else if hasStaleResult {
             inlineDiagnosticContent(
-                message: staleStatusText,
+                message: action.labels.stale,
                 tone: .info,
                 showsSpinner: false
             )
@@ -353,14 +359,16 @@ struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputContr
     @ViewBuilder
     private var formatButton: some View {
         if let onFormat {
+            let title = action.labels.title
+            let commandLabel = "\(title)（⌘↩）"
             ToolButton(
-                actionTitle,
+                title,
                 role: .primary,
                 size: .cta32,
                 isEnabled: !isRunning && !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                help: "\(actionTitle)（⌘↩）",
+                help: commandLabel,
                 keycap: actionHint,
-                accessibilityLabel: "\(actionTitle)（⌘↩）",
+                accessibilityLabel: commandLabel,
                 action: onFormat
             )
             .keyboardShortcut(entryGeneration > 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
@@ -496,7 +504,7 @@ extension IndexFormatWorkbench where InputHeader == EmptyView, OutputControl == 
         inputCountPresentation: IndexInputCountPresentation? = nil,
         outputSyntax: IndexSyntaxKind? = nil,
         outputPlaceholder: String = IndexEmptyStateCopy.outputWillShowHere,
-        actionTitle: String = "格式化",
+        action: IndexFormatWorkbenchAction = .format,
         actionHint: String = "⌘↩",
         autoFocus: Bool = true,
         isRunning: Bool = false,
@@ -527,7 +535,7 @@ extension IndexFormatWorkbench where InputHeader == EmptyView, OutputControl == 
             inputCountPresentation: inputCountPresentation,
             outputSyntax: outputSyntax,
             outputPlaceholder: outputPlaceholder,
-            actionTitle: actionTitle,
+            action: action,
             actionHint: actionHint,
             autoFocus: autoFocus,
             isRunning: isRunning,
@@ -562,7 +570,7 @@ extension IndexFormatWorkbench where LeadingControl == EmptyView, InputHeader ==
         outputLineNumbers: Bool = true,
         outputSyntax: IndexSyntaxKind? = nil,
         outputPlaceholder: String = IndexEmptyStateCopy.outputWillShowHere,
-        actionTitle: String = "格式化",
+        action: IndexFormatWorkbenchAction = .format,
         actionHint: String = "⌘↩",
         autoFocus: Bool = true,
         isRunning: Bool = false,
@@ -589,7 +597,7 @@ extension IndexFormatWorkbench where LeadingControl == EmptyView, InputHeader ==
             outputLineNumbers: outputLineNumbers,
             outputSyntax: outputSyntax,
             outputPlaceholder: outputPlaceholder,
-            actionTitle: actionTitle,
+            action: action,
             actionHint: actionHint,
             autoFocus: autoFocus,
             isRunning: isRunning,

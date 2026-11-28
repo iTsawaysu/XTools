@@ -84,7 +84,7 @@ struct IndexDockerWorkspaceContent: View {
                 diagnosticDetail: execution.diagnostic,
                 outputLineNumbers: true,
                 outputSyntax: workspace.direction == .runToCompose ? .yaml : nil,
-                actionTitle: "转换",
+                action: .convert,
                 isRunning: execution.isRunning,
                 isOutputFresh: execution.isOutputFresh,
                 clearDisabled: workspace.input.isEmpty && !execution.hasClearableContent,
