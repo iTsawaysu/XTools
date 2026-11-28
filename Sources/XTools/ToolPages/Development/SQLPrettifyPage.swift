@@ -7,8 +7,6 @@ final class SQLPrettifyToolWorkspaceModel: ObservableObject {
         SQLPrettifyToolWorkspaceModel(preferences: preferences)
     }
 
-    typealias FormatMode = FormatterIndentMode
-
     @Published var input = "" {
         didSet {
             guard !JSONExactTextIdentity.isExactlyEqual(input, oldValue) else { return }
@@ -22,11 +20,11 @@ final class SQLPrettifyToolWorkspaceModel: ObservableObject {
             preferences.set(keywordCase, for: TextDevelopmentToolPreferenceKeys.sqlKeywordCase)
         }
     }
-    @Published var formatMode: FormatMode {
+    @Published var formatMode: FormatterIndentMode {
         didSet {
             guard formatMode != oldValue else { return }
             execution.sourceDidChange()
-            preferences.set(formatMode.id, for: TextDevelopmentToolPreferenceKeys.sqlIndent)
+            preferences.set(formatMode, for: TextDevelopmentToolPreferenceKeys.sqlIndent)
         }
     }
 
@@ -40,8 +38,7 @@ final class SQLPrettifyToolWorkspaceModel: ObservableObject {
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences
         keywordCase = preferences.value(for: TextDevelopmentToolPreferenceKeys.sqlKeywordCase)
-        let savedIndent = preferences.value(for: TextDevelopmentToolPreferenceKeys.sqlIndent)
-        formatMode = FormatMode(rawValue: savedIndent) ?? .two
+        formatMode = preferences.value(for: TextDevelopmentToolPreferenceKeys.sqlIndent)
     }
 
     func clear() {
@@ -89,7 +86,7 @@ private struct IndexSQLPrettifyWorkspaceContent: View {
             leadingControl: {
                 HStack(spacing: 6) {
                     IndexSegmentedControl(
-                        items: SQLPrettifyToolWorkspaceModel.FormatMode.allCases.map { ($0.id, $0.label) },
+                        items: FormatterIndentMode.allCases.map { ($0.id, $0.label) },
                         selection: formatModeSelection,
                         density: .compact
                     )
@@ -119,7 +116,7 @@ private struct IndexSQLPrettifyWorkspaceContent: View {
         Binding(
             get: { workspace.formatMode.id },
             set: { value in
-                guard let newMode = SQLPrettifyToolWorkspaceModel.FormatMode(rawValue: value) else { return }
+                guard let newMode = FormatterIndentMode(rawValue: value) else { return }
                 workspace.formatMode = newMode
                 if !execution.binding.output.isEmpty {
                     format()

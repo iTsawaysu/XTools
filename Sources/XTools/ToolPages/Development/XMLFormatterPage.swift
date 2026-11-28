@@ -7,19 +7,17 @@ final class XMLFormatterToolWorkspaceModel: ObservableObject {
         XMLFormatterToolWorkspaceModel(preferences: preferences)
     }
 
-    typealias FormatMode = FormatterIndentMode
-
     @Published var input = "" {
         didSet {
             guard !JSONExactTextIdentity.isExactlyEqual(input, oldValue) else { return }
             execution.sourceDidChange()
         }
     }
-    @Published var formatMode: FormatMode {
+    @Published var formatMode: FormatterIndentMode {
         didSet {
             guard formatMode != oldValue else { return }
             execution.sourceDidChange()
-            preferences.set(formatMode.id, for: TextDevelopmentToolPreferenceKeys.xmlIndent)
+            preferences.set(formatMode, for: TextDevelopmentToolPreferenceKeys.xmlIndent)
         }
     }
 
@@ -32,8 +30,7 @@ final class XMLFormatterToolWorkspaceModel: ObservableObject {
 
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences
-        let saved = preferences.value(for: TextDevelopmentToolPreferenceKeys.xmlIndent)
-        formatMode = FormatMode(rawValue: saved) ?? .two
+        formatMode = preferences.value(for: TextDevelopmentToolPreferenceKeys.xmlIndent)
     }
 
     func clear() {
@@ -79,7 +76,7 @@ private struct IndexXMLFormatWorkspaceContent: View {
             onClear: workspace.clear,
             leadingControl: {
                 IndexSegmentedControl(
-                    items: XMLFormatterToolWorkspaceModel.FormatMode.allCases.map { ($0.id, $0.label) },
+                    items: FormatterIndentMode.allCases.map { ($0.id, $0.label) },
                     selection: formatModeSelection,
                     density: .compact
                 )
@@ -91,7 +88,7 @@ private struct IndexXMLFormatWorkspaceContent: View {
         Binding(
             get: { workspace.formatMode.id },
             set: { value in
-                guard let newMode = XMLFormatterToolWorkspaceModel.FormatMode(rawValue: value) else { return }
+                guard let newMode = FormatterIndentMode(rawValue: value) else { return }
                 workspace.formatMode = newMode
                 if !execution.binding.output.isEmpty {
                     format()

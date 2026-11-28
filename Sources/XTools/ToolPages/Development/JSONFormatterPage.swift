@@ -7,8 +7,6 @@ final class JSONFormatterToolWorkspaceModel: ObservableObject {
         JSONFormatterToolWorkspaceModel(preferences: preferences)
     }
 
-    typealias FormatMode = FormatterIndentMode
-
     @Published var input = "" {
         didSet {
             guard !JSONExactTextIdentity.isExactlyEqual(input, oldValue) else { return }
@@ -31,11 +29,11 @@ final class JSONFormatterToolWorkspaceModel: ObservableObject {
             preferences.set(unescape, for: TextDevelopmentToolPreferenceKeys.jsonUnescape)
         }
     }
-    @Published var formatMode: FormatMode {
+    @Published var formatMode: FormatterIndentMode {
         didSet {
             guard formatMode != oldValue else { return }
             execution.sourceDidChange()
-            preferences.set(formatMode.id, for: TextDevelopmentToolPreferenceKeys.jsonIndent)
+            preferences.set(formatMode, for: TextDevelopmentToolPreferenceKeys.jsonIndent)
         }
     }
     @Published var sortKeys: Bool = false {
@@ -55,8 +53,7 @@ final class JSONFormatterToolWorkspaceModel: ObservableObject {
 
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences
-        let saved = preferences.value(for: TextDevelopmentToolPreferenceKeys.jsonIndent)
-        formatMode = FormatMode(rawValue: saved) ?? .four
+        formatMode = preferences.value(for: TextDevelopmentToolPreferenceKeys.jsonIndent)
         unescape = preferences.value(for: TextDevelopmentToolPreferenceKeys.jsonUnescape)
         escape = preferences.value(for: TextDevelopmentToolPreferenceKeys.jsonEscape)
         sortKeys = preferences.value(for: TextDevelopmentToolPreferenceKeys.jsonSortKeys)
@@ -89,7 +86,7 @@ struct IndexJSONFormatterSegment: View {
 private struct IndexJSONFormatterWorkspaceContent: View {
     private struct Snapshot: Sendable {
         let input: String
-        let mode: JSONFormatterToolWorkspaceModel.FormatMode
+        let mode: FormatterIndentMode
         let sortKeys: Bool
         let unescape: Bool
         let escape: Bool
@@ -122,7 +119,7 @@ private struct IndexJSONFormatterWorkspaceContent: View {
                         .font(ToolTypography.caption)
                         .foregroundStyle(ToolTheme.textSecondary)
                     IndexSegmentedControl(
-                        items: JSONFormatterToolWorkspaceModel.FormatMode.allCases.map { ($0.id, $0.label) },
+                        items: FormatterIndentMode.allCases.map { ($0.id, $0.label) },
                         selection: formatModeSelection,
                         density: .compact
                     )
@@ -178,7 +175,7 @@ private struct IndexJSONFormatterWorkspaceContent: View {
         Binding(
             get: { workspace.formatMode.id },
             set: { value in
-                guard let newMode = JSONFormatterToolWorkspaceModel.FormatMode(rawValue: value) else { return }
+                guard let newMode = FormatterIndentMode(rawValue: value) else { return }
                 workspace.formatMode = newMode
                 if !execution.binding.output.isEmpty {
                     format()

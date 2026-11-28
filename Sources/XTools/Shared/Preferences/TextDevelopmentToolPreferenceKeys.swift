@@ -1,6 +1,23 @@
 import Foundation
 import XToolsCore
 
+/// JSON/XML/SQL 格式化分段共用的缩进模式分段：2 空格 | 4 空格 | 压缩。
+/// rawValue 即偏好存储键值与 IndexSegmentedControl 的 item id。
+enum FormatterIndentMode: String, CaseIterable, Sendable {
+    case two = "2"
+    case four = "4"
+    case compact = "compact"
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .two: return "2"
+        case .four: return "4"
+        case .compact: return "压缩"
+        }
+    }
+}
+
 @MainActor
 enum TextDevelopmentToolPreferenceKeys {
     /// 「格式化」Hub 上次使用的分段（json/xml/yaml/sql），重启后恢复。
@@ -38,10 +55,9 @@ enum TextDevelopmentToolPreferenceKeys {
         default: "10",
         allowedValues: ["2", "8", "10", "16"]
     )
-    static let jsonIndent = ToolPreferenceKey<String>.string(
+    static let jsonIndent = ToolPreferenceKey<FormatterIndentMode>.rawRepresentable(
         "tools.jsonFormatter.indent.v1",
-        default: "4",
-        allowedValues: ["2", "4", "compact"]
+        default: .four
     )
     static let jsonUnescape = ToolPreferenceKey<Bool>.bool(
         "tools.jsonFormatter.unescape.v1",
@@ -68,19 +84,17 @@ enum TextDevelopmentToolPreferenceKeys {
         "tools.sqlFormatter.keywordCase.v1",
         default: .upper
     )
-    static let sqlIndent = ToolPreferenceKey<String>.string(
+    static let sqlIndent = ToolPreferenceKey<FormatterIndentMode>.rawRepresentable(
         "tools.sqlFormatter.indent.v2",
-        default: "2",
-        allowedValues: ["2", "4", "compact"]
+        default: .two
     )
     static let yamlSortKeys = ToolPreferenceKey<Bool>.bool(
         "tools.yamlFormatter.sortKeys.v1",
         default: false
     )
-    static let xmlIndent = ToolPreferenceKey<String>.string(
+    static let xmlIndent = ToolPreferenceKey<FormatterIndentMode>.rawRepresentable(
         "tools.xmlFormatter.indent.v1",
-        default: "2",
-        allowedValues: ["2", "4", "compact"]
+        default: .two
     )
     static let emojiToneIndex = ToolPreferenceKey<Int>.integer(
         "tools.emoji.toneIndex.v1",

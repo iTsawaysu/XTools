@@ -58,11 +58,15 @@ struct TextDevelopmentWorkspaceRetentionTests {
     }
 
     @MainActor
-    @Test func jsonFormatterUsesFourSpaceProductDefaultWithoutOverwritingSavedIndent() {
+    @Test func formatterWorkspacesUseTheirProductDefaultsWithoutOverwritingSavedIndent() {
         let productDefaults = Self.defaults()
-        let defaultWorkspace = ToolWorkspaceRepository(defaults: productDefaults)
-            .model(for: JSONFormatterToolWorkspaceModel.key)
-        #expect(defaultWorkspace.formatMode == .four)
+        let repository = ToolWorkspaceRepository(defaults: productDefaults)
+        #expect(repository.model(for: JSONFormatterToolWorkspaceModel.key).formatMode == .four)
+        #expect(repository.model(for: XMLFormatterToolWorkspaceModel.key).formatMode == .two)
+        #expect(repository.model(for: SQLPrettifyToolWorkspaceModel.key).formatMode == .two)
+        #expect(productDefaults.object(forKey: "tools.jsonFormatter.indent.v1") == nil)
+        #expect(productDefaults.object(forKey: "tools.xmlFormatter.indent.v1") == nil)
+        #expect(productDefaults.object(forKey: "tools.sqlFormatter.indent.v2") == nil)
 
         let savedDefaults = Self.defaults()
         savedDefaults.set("2", forKey: TextDevelopmentToolPreferenceKeys.jsonIndent.rawKey)
@@ -72,9 +76,50 @@ struct TextDevelopmentWorkspaceRetentionTests {
     }
 
     @MainActor
+    @Test func formatterIndentModesRoundTripExistingStoredValues() {
+        let keys = [
+            "tools.jsonFormatter.indent.v1",
+            "tools.xmlFormatter.indent.v1",
+            "tools.sqlFormatter.indent.v2"
+        ]
+        let transitions: [(stored: String, current: FormatterIndentMode, updated: String, next: FormatterIndentMode)] = [
+            ("2", .two, "4", .four),
+            ("4", .four, "compact", .compact),
+            ("compact", .compact, "2", .two)
+        ]
+        for transition in transitions {
+            let defaults = Self.defaults()
+            for key in keys {
+                defaults.set(transition.stored, forKey: key)
+            }
+            let repository = ToolWorkspaceRepository(defaults: defaults)
+            let json = repository.model(for: JSONFormatterToolWorkspaceModel.key)
+            let xml = repository.model(for: XMLFormatterToolWorkspaceModel.key)
+            let sql = repository.model(for: SQLPrettifyToolWorkspaceModel.key)
+            #expect(json.formatMode == transition.current)
+            #expect(xml.formatMode == transition.current)
+            #expect(sql.formatMode == transition.current)
+
+            json.formatMode = transition.next
+            xml.formatMode = transition.next
+            sql.formatMode = transition.next
+            for key in keys {
+                #expect(defaults.object(forKey: key) as? String == transition.updated)
+            }
+
+            let reloaded = ToolWorkspaceRepository(defaults: defaults)
+            #expect(reloaded.model(for: JSONFormatterToolWorkspaceModel.key).formatMode == transition.next)
+            #expect(reloaded.model(for: XMLFormatterToolWorkspaceModel.key).formatMode == transition.next)
+            #expect(reloaded.model(for: SQLPrettifyToolWorkspaceModel.key).formatMode == transition.next)
+        }
+    }
+
+    @MainActor
     @Test func invalidPreferencesUseProductDefaultsAndIgnoreLegacyWorkbenchLayout() {
         let defaults = Self.defaults()
         defaults.set("3", forKey: TextDevelopmentToolPreferenceKeys.jsonIndent.rawKey)
+        defaults.set("3", forKey: "tools.xmlFormatter.indent.v1")
+        defaults.set("3", forKey: "tools.sqlFormatter.indent.v2")
         defaults.set("future", forKey: TextDevelopmentToolPreferenceKeys.sqlKeywordCase.rawKey)
         defaults.set("32", forKey: TextDevelopmentToolPreferenceKeys.integerBase.rawKey)
         defaults.set(99, forKey: TextDevelopmentToolPreferenceKeys.emojiToneIndex.rawKey)
@@ -82,6 +127,8 @@ struct TextDevelopmentWorkspaceRetentionTests {
 
         let repository = ToolWorkspaceRepository(defaults: defaults)
         #expect(repository.model(for: JSONFormatterToolWorkspaceModel.key).formatMode == .four)
+        #expect(repository.model(for: XMLFormatterToolWorkspaceModel.key).formatMode == .two)
+        #expect(repository.model(for: SQLPrettifyToolWorkspaceModel.key).formatMode == .two)
         #expect(repository.model(for: SQLPrettifyToolWorkspaceModel.key).keywordCase == .upper)
         #expect(repository.model(for: IntegerBaseToolWorkspaceModel.key).base == "10")
         #expect(repository.model(for: EmojiToolWorkspaceModel.key).toneIndex == 0)

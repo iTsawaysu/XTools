@@ -1,22 +1,5 @@
 import SwiftUI
 
-/// JSON/XML/SQL 格式化分段共用的缩进模式分段：2 空格 | 4 空格 | 压缩。
-/// rawValue 即偏好存储键值与 IndexSegmentedControl 的 item id。
-enum FormatterIndentMode: String, CaseIterable, Sendable {
-    case two = "2"
-    case four = "4"
-    case compact = "compact"
-
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .two: return "2"
-        case .four: return "4"
-        case .compact: return "压缩"
-        }
-    }
-}
-
 @MainActor
 final class FormatterHubWorkspaceModel: ObservableObject {
     static let key = ToolWorkspaceKey<FormatterHubWorkspaceModel>(toolID: "formatter") { preferences in
