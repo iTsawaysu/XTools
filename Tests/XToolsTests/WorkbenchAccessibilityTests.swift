@@ -7,6 +7,95 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct WorkbenchAccessibilityTests {
+    @Test(arguments: [false, true])
+    func regexWindowHighlightsLocatesAndClearsResults(_ reduceMotion: Bool) async throws {
+        let suite = "RegexWindow.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let workspace = repository.model(for: RegexToolWorkspaceModel.key)
+        let viewModel = RootViewModel()
+        viewModel.autoResumeLastTool = true
+        viewModel.selectedToolID = "regex-tester"
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        let hosting = NSHostingView(rootView: RootView(
+            viewModel: viewModel, defaults: defaults, workspaceRepository: repository
+        )
+        .environment(\.accessibilityEnabled, true)
+        .environment(\._accessibilityReduceMotion, reduceMotion)
+        .environment(\.toolPasteboard, pasteboard))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+
+        func match(_ ordinal: Int) -> AccessibilityTestElement? {
+            guard let row = accessibleElements(in: window).first(where: {
+                $0.label?.hasPrefix("匹配 \(ordinal)，范围") == true
+            }) else { return nil }
+            if row.role == NSAccessibility.Role.button.rawValue { return row }
+            return row.children.first { $0.role == NSAccessibility.Role.button.rawValue }
+        }
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "editorUTF16=\(findEditor(hosting)?.string.utf16.count ?? -1) AX=\(accessibleElements(in: window).compactMap(\.label).map { String($0.prefix(100)) }.prefix(40))"
+            }, condition)
+        }
+
+        try await wait("Regex native editor") { findEditor(hosting) != nil }
+        try await activateSwiftUIAccessibilityClient()
+        let editor = try #require(findEditor(hosting))
+        let scrollView = try #require(editor.enclosingScrollView)
+        let source = "first\n" + String(repeating: "unmatched text\n", count: 200) + "👩‍💻 e\u{301} tail\n"
+        let accent = (source as NSString).range(of: "\u{301}", options: .literal)
+        try #require(accent.location != NSNotFound)
+        workspace.text = source
+        workspace.pattern = #"first|\u0301"#
+        try await wait("rendered matches and exact UTF-16 highlights") {
+            editor.string.utf16.elementsEqual(source.utf16)
+                && match(1) != nil && match(2) != nil
+                && editor.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: 0, effectiveRange: nil) != nil
+                && editor.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: accent.location, effectiveRange: nil) != nil
+        }
+        let manager = try #require(editor.layoutManager)
+        #expect(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: accent.location - 1, effectiveRange: nil) == nil)
+        #expect(manager.temporaryAttribute(.underlineStyle, atCharacterIndex: accent.location, effectiveRange: nil) == nil)
+
+        editor.scrollRangeToVisible(NSRange(location: 0, length: 1))
+        let startY = scrollView.contentView.bounds.minY
+        let second = try #require(match(2))
+        try #require(second.press())
+        try await wait("row press scrolls and underlines its exact range") {
+            scrollView.contentView.bounds.minY > startY + scrollView.contentView.bounds.height
+                && manager.temporaryAttribute(.underlineStyle, atCharacterIndex: accent.location, effectiveRange: nil) != nil
+        }
+        #expect(manager.temporaryAttribute(.underlineStyle, atCharacterIndex: accent.location - 1, effectiveRange: nil) == nil)
+        let selected = try #require(match(2))
+        try #require(selected.press())
+        try await wait("second press removes active underline but keeps matches") {
+            manager.temporaryAttribute(.underlineStyle, atCharacterIndex: accent.location, effectiveRange: nil) == nil
+                && manager.temporaryAttribute(.backgroundColor, atCharacterIndex: accent.location, effectiveRange: nil) != nil
+        }
+
+        let clear = try #require(findAction("清空工作区", in: window))
+        try #require(clear.press())
+        try await wait("clear removes matches and editor text") {
+            editor.string.isEmpty && match(1) == nil && match(2) == nil
+                && accessibleText(in: window).contains("输入正则表达式后显示匹配。")
+        }
+        workspace.text = "unmatched text"
+        workspace.pattern = "absent"
+        try await wait("new unmatched text has no retained highlight or rows") {
+            editor.string == "unmatched text" && match(1) == nil
+                && accessibleText(in: window).contains("未找到匹配。")
+        }
+        #expect(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: 0, effectiveRange: nil) == nil)
+    }
+
     @Test func detailClipboardBannerUpdatesInTheHostedWindow() async throws {
         let monitor = SmartPasteMonitor()
         let repository = ToolWorkspaceRepository()
@@ -190,9 +279,8 @@ struct WorkbenchAccessibilityTests {
         let preferences = AccessibilityPreferences(flags: flags)
         let model = AccessibilityWorkbenchModel()
         let hosting = NSHostingView(rootView: AccessibilityWorkbenchProbe(model: model)
-            // Swift Testing has no assistive-technology client to activate the
-            // SwiftUI semantic tree. Enable it through the public environment
-            // value for this fixture only; never toggle global VoiceOver.
+            // This fixture explicitly enables the SwiftUI semantic tree through
+            // the public environment, independently of an external AX client.
             .environment(\.accessibilityEnabled, true)
             .environment(\.colorScheme, preferences.dark ? .dark : .light)
             .environment(\._colorSchemeContrast, preferences.increasedContrast ? .increased : .standard)
@@ -289,8 +377,53 @@ struct WorkbenchAccessibilityTests {
         #expect(editor.string.utf8.elementsEqual(originalText.utf8))
     }
 
+    private static let accessibilityApplicationReady: Void = {
+        NSApplication.shared.finishLaunching()
+    }()
+
+    private func activateSwiftUIAccessibilityClient() async throws {
+        _ = Self.accessibilityApplicationReady
+        // A real AX client query initializes SwiftUI scroll-area providers.
+        let script = #"""
+        ObjC.import('ApplicationServices');
+        function run(argv) {
+            const pid = Number(argv[0]);
+            const app = $.AXUIElementCreateApplication(pid);
+            $.AXUIElementSetMessagingTimeout(app, 2);
+            const value = Ref();
+            const code = Number($.AXUIElementCopyAttributeValue(app, $('AXWindows'), value));
+            if (code !== 0) throw new Error('AXWindows query failed ' + code);
+            return JSON.stringify({pid: pid, code: code});
+        }
+        """#
+        let process = Process()
+        let output = Pipe()
+        let errors = Pipe()
+        let pid = ProcessInfo.processInfo.processIdentifier
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-l", "JavaScript", "-e", script, String(pid)]
+        process.standardOutput = output
+        process.standardError = errors
+        let status: Int32 = try await withCheckedThrowingContinuation { continuation in
+            process.terminationHandler = { child in
+                continuation.resume(returning: child.terminationStatus)
+            }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                continuation.resume(throwing: error)
+            }
+        }
+        let diagnostic = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        try #require(status == 0, Comment(rawValue: diagnostic))
+        let result = try JSONSerialization.jsonObject(with: output.fileHandleForReading.readDataToEndOfFile()) as? [String: Int]
+        #expect(result?["pid"] == Int(pid))
+        #expect(result?["code"] == 0)
+    }
+
     private func findEditor(_ root: NSView) -> NSTextView? {
-        if let editor = root as? NSTextView, editor.isEditable { return editor }
+        if let editor = root as? NSTextView, editor.isEditable, !editor.isFieldEditor { return editor }
         return root.subviews.lazy.compactMap { findEditor($0) }.first
     }
 

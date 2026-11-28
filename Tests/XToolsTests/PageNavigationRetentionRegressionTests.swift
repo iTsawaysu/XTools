@@ -75,7 +75,7 @@ struct PageNavigationRetentionRegressionTests {
         regex.pattern = "[a-z]"
         regex.text = "abc"
         regex.execution.run(pattern: regex.pattern, text: regex.text, flags: regex.flags)
-        try await waitUntil { !diff.diffRows.isEmpty && regex.execution.report != nil }
+        try await waitUntil { !diff.diffRows.isEmpty && regex.execution.state.result?.report != nil }
 
         let (events, continuation) = AsyncStream<Void>.makeStream()
         let host = NSHostingView(rootView: ToolPageStage(target: .tool("diff"), workspaceRepository: repository,
@@ -90,7 +90,7 @@ struct PageNavigationRetentionRegressionTests {
 
         let displayedRows = diff.diffRows
         continuation.yield(())
-        try await waitUntil { regex.execution.report == nil }
+        try await waitUntil { regex.execution.state.result?.report == nil }
         #expect(diff.diffRows == displayedRows)
         #expect(regex.pattern == "[a-z]")
         #expect(regex.text == "abc")

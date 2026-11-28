@@ -46,11 +46,11 @@ struct WorkspacePayloadEvictionTests {
         regex.execution.run(pattern: "[a-z]", text: "abc", flags: "g")
         diff.left = "alpha\nbeta\n"
         diff.right = "alpha\ngamma\n"
-        try await waitForPayload { regex.execution.report != nil && !diff.diffRows.isEmpty }
+        try await waitForPayload { regex.execution.state.result?.report != nil && !diff.diffRows.isEmpty }
 
         repository.evictHeavyPayloads { $0 == IndexTextDiffSegment.key.toolID }
         #expect(diff.diffRows.isEmpty)
-        #expect(regex.execution.report?.matches.count == 3)
+        #expect(regex.execution.state.result?.report.matches.count == 3)
     }
 
     @Test func imageConverterKeepsAcceptedFileAndSpooledOutputDuringEviction() async throws {
@@ -169,22 +169,20 @@ struct WorkspacePayloadEvictionTests {
         // 页面经由 debouncer 触发执行；测试直接执行同一入口即可拿到报告。
         workspace.execution.run(pattern: workspace.pattern, text: workspace.text, flags: workspace.flags)
         let deadline = Date().addingTimeInterval(5)
-        while workspace.execution.report == nil, Date() < deadline {
+        while workspace.execution.state.result?.report == nil, Date() < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
-        #expect(workspace.execution.report != nil)
+        #expect(workspace.execution.state.result?.report != nil)
 
         workspace.evictHeavyPayloads()
-        #expect(workspace.execution.report == nil)
-        #expect(workspace.execution.reportSourceText == nil)
-        #expect(workspace.execution.isRunning == false)
+        #expect(workspace.execution.state == .idle)
         #expect(workspace.pattern == "a+")
         #expect(workspace.text == "aaa bb aaa")
 
         workspace.text = "aaaa bb"
         workspace.restoreResultIfNeeded()
-        try await waitForPayload { workspace.execution.report != nil }
-        #expect(workspace.execution.report?.matches.count == 1)
-        #expect(workspace.execution.reportSourceText == "aaaa bb")
+        try await waitForPayload { workspace.execution.state.result?.report != nil }
+        #expect(workspace.execution.state.result?.report.matches.count == 1)
+        #expect(workspace.execution.state.result?.sourceText == "aaaa bb")
     }
 }

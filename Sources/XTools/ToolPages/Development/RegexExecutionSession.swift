@@ -10,19 +10,41 @@ typealias RegexMatchOperation = @Sendable (
 
 @MainActor
 final class RegexExecutionSession: ObservableObject {
-    @Published private(set) var report: RegexMatcher.Report?
-    @Published private(set) var reportSourceText: String?
-    @Published private(set) var error: String?
-    @Published private(set) var isRunning = false
+    struct MatchOutput: Equatable {
+        let report: RegexMatcher.Report
+        let sourceText: String
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            ExactUTF8Identity.isExactlyEqual(lhs.sourceText, rhs.sourceText)
+                && ExactUTF8Identity.isExactlyEqual(lhs.report.pattern, rhs.report.pattern)
+                && lhs.report == rhs.report
+        }
+    }
+
+    enum State: Equatable {
+        case idle
+        case running
+        case succeeded(MatchOutput)
+        case failed(String)
+
+        var result: MatchOutput? {
+            guard case .succeeded(let result) = self else { return nil }
+            return result
+        }
+
+        var error: String? {
+            guard case .failed(let message) = self else { return nil }
+            return message
+        }
+    }
+
+    @Published private(set) var state: State = .idle
 
     private let workGate = AsyncWorkGate()
 
     func invalidate() {
         workGate.invalidate()
-        report = nil
-        reportSourceText = nil
-        error = nil
-        isRunning = false
+        state = .idle
     }
 
     func run(
@@ -31,11 +53,13 @@ final class RegexExecutionSession: ObservableObject {
         flags: String,
         operation: @escaping RegexMatchOperation = RegexExecutionSession.defaultOperation
     ) {
-        invalidate()
-        guard !pattern.isEmpty else { return }
+        let token = workGate.invalidate()
+        guard !pattern.isEmpty else {
+            state = .idle
+            return
+        }
 
-        isRunning = true
-        let token = workGate.token
+        state = .running
         workGate.runDetached { [operation] in
             do {
                 return Outcome.success(try operation(pattern, text, flags))
@@ -49,22 +73,15 @@ final class RegexExecutionSession: ObservableObject {
             }
         } publish: { [weak self] outcome in
             guard let self, self.workGate.isCurrent(token) else { return }
-            self.isRunning = false
             switch outcome {
             case .cancelled:
-                break
+                self.state = .idle
             case .success(let report):
-                self.reportSourceText = text
-                self.report = report
-                self.error = nil
+                self.state = .succeeded(MatchOutput(report: report, sourceText: text))
             case .failure(let error):
-                self.report = nil
-                self.reportSourceText = nil
-                self.error = error.errorDescription ?? "正则匹配失败。"
+                self.state = .failed(error.errorDescription ?? "正则匹配失败。")
             case .unknownFailure:
-                self.report = nil
-                self.reportSourceText = nil
-                self.error = "正则匹配失败。"
+                self.state = .failed("正则匹配失败。")
             }
         }
     }

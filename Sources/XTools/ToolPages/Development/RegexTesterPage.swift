@@ -18,9 +18,7 @@ final class RegexToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvict
         !pattern.isEmpty
             || flags != "g"
             || !text.isEmpty
-            || execution.report != nil
-            || execution.error != nil
-            || execution.isRunning
+            || execution.state != .idle
     }
 
     var activePreset: RegexMatcher.Preset? {
@@ -51,7 +49,7 @@ final class RegexToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvict
     }
 
     func evictHeavyPayloads() {
-        guard !execution.isRunning, execution.report != nil else { return }
+        guard case .succeeded = execution.state else { return }
         needsResultRestore = true
         execution.invalidate()
     }
@@ -243,22 +241,19 @@ private struct IndexRegexWorkspaceContent: View {
         .onChange(of: workspaceInput) { _, input in
             handleWorkspaceInputChange(input)
         }
-        .onChange(of: execution.report) { _, report in
-            present(report)
+        .onChange(of: execution.state.result) { _, result in
+            present(result?.report)
         }
     }
 
     /// 正文高亮：整匹配铺底色，被选中的匹配加强底色并加下划线；
     /// 捕获组按组序在调色板中循环取色（与匹配列表前景同色）。
     private var temporaryHighlights: IndexTextAreaTemporaryHighlights? {
-        guard let report,
-              let sourceText = execution.reportSourceText else {
-            return nil
-        }
+        guard let result = matchingResult else { return nil }
 
         return RegexHighlightProjection.make(
-            report: report,
-            sourceText: sourceText,
+            report: result.report,
+            sourceText: result.sourceText,
             selectedMatchIndex: selectedMatchIndex
         )
     }
@@ -329,8 +324,8 @@ private struct IndexRegexWorkspaceContent: View {
     /// 点击匹配行：在正文中定位该匹配（再次点击取消）。滚动经一次性
     /// token 请求下发给 AppKit 文本视图，避免在 onChange 里持续滚动。
     private func selectMatch(_ index: Int) {
-        guard let report,
-              report.matches.indices.contains(index) else {
+        guard let result = matchingResult,
+              result.report.matches.indices.contains(index) else {
             return
         }
 
@@ -340,12 +335,12 @@ private struct IndexRegexWorkspaceContent: View {
         }
 
         selectedMatchIndex = index
-        let match = report.matches[index]
+        let match = result.report.matches[index]
         let range = RegexHighlightProjection.range(
             exact: match.utf16Range,
             start: match.index,
             end: match.end,
-            in: execution.reportSourceText ?? ""
+            in: result.sourceText
         )
         guard let range, range.length > 0 else { return }
         scrollRequestToken &+= 1
@@ -468,19 +463,22 @@ private struct IndexRegexWorkspaceContent: View {
         return summary
     }
 
-    private var report: RegexMatcher.Report? {
-        guard let report = execution.report,
-              let sourceText = execution.reportSourceText,
-              ExactUTF8Identity.isExactlyEqual(sourceText, workspace.text),
-              ExactUTF8Identity.isExactlyEqual(report.pattern, workspace.pattern),
-              report.flags == workspace.flags else {
+    private var matchingResult: RegexExecutionSession.MatchOutput? {
+        guard let result = execution.state.result,
+              ExactUTF8Identity.isExactlyEqual(result.sourceText, workspace.text),
+              ExactUTF8Identity.isExactlyEqual(result.report.pattern, workspace.pattern),
+              result.report.flags == workspace.flags else {
             return nil
         }
-        return report
+        return result
+    }
+
+    private var report: RegexMatcher.Report? {
+        matchingResult?.report
     }
 
     private var error: String? {
-        execution.error
+        execution.state.error
     }
 }
 
