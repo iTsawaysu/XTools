@@ -210,19 +210,8 @@ public struct ControlledDateInput: Equatable, Sendable {
     }
 
     public static func lastDay(year: Int, month: Int) -> Int {
-        let clampedMonth = FieldState.clamp(month, to: 1...12)
-        switch clampedMonth {
-        case 1, 3, 5, 7, 8, 10, 12:
-            return 31
-        case 4, 6, 9, 11:
-            return 30
-        case 2:
-            let clampedYear = FieldState.clamp(year, to: 1...9999)
-            let isLeap = (clampedYear % 4 == 0 && clampedYear % 100 != 0) || (clampedYear % 400 == 0)
-            return isLeap ? 29 : 28
-        default:
-            return 31
-        }
+        let year = FieldState.clamp(year, to: 1...9999)
+        return GregorianMonth.dayCount(year: year, month: month)
     }
 
     private static func components(from date: Date, timeZone: TimeZone) -> DateOnlyComponents {

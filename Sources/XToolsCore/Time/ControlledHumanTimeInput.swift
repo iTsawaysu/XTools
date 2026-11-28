@@ -264,15 +264,8 @@ public struct ControlledHumanTimeInput: Equatable, Sendable {
     }
 
     public static func lastDay(year: Int, month: Int) -> Int {
-        switch FieldState.clamp(month, to: 1...12) {
-        case 2:
-            let year = FieldState.clamp(year, to: 0...10000)
-            return year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400)) ? 29 : 28
-        case 4, 6, 9, 11:
-            return 30
-        default:
-            return 31
-        }
+        let year = FieldState.clamp(year, to: 0...10000)
+        return GregorianMonth.dayCount(year: year, month: month)
     }
 
     private mutating func ensureComponentsForEditing(timeZone: TimeZone, editingSeed: Date) {

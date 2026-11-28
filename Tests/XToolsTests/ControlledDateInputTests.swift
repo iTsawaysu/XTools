@@ -3,6 +3,18 @@ import Foundation
 import Testing
 
 struct ControlledDateInputTests {
+    @Test(arguments: [
+        (1900, 2, 28, 28), (2000, 2, 29, 29), (2023, 2, 28, 28), (2024, 2, 29, 29),
+        (0, 2, 28, 29), (10_000, 2, 28, 29), (Int.min, 2, 28, 29), (Int.max, 2, 28, 29),
+        (2024, 4, 30, 30), (2024, 12, 31, 31), (2024, Int.min, 31, 31), (2024, Int.max, 31, 31)
+    ])
+    func monthLengthUsesGregorianRulesAndPreservesEachInputRange(
+        year: Int, month: Int, dateOnly: Int, humanTime: Int
+    ) {
+        #expect(ControlledDateInput.lastDay(year: year, month: month) == dateOnly)
+        #expect(ControlledHumanTimeInput.lastDay(year: year, month: month) == humanTime)
+    }
+
     @Test func acceptsFullFormattedTypingWithoutSkippingSegments() {
         let utc = TimeZone(secondsFromGMT: 0)!
         var input = ControlledDateInput(components: DateOnlyComponents(year: 2026, month: 7, day: 6))
