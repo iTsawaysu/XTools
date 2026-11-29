@@ -2,7 +2,7 @@ import SwiftUI
 
 @MainActor
 struct DashboardView: View {
-    @ObservedObject private var store: DashboardStore
+    @ObservedObject private var store: ToolLaunchHistoryStore
     @ObservedObject private var favorites: FavoritesStore
     private let registry: ToolRegistry
     private let routing: any DetailActionRouting
@@ -17,7 +17,7 @@ struct DashboardView: View {
     @State private var showsAllFavorites = false
 
     init(
-        store: DashboardStore,
+        store: ToolLaunchHistoryStore,
         registry: ToolRegistry,
         favorites: FavoritesStore,
         routing: any DetailActionRouting,

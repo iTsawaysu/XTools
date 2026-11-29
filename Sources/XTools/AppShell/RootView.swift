@@ -9,7 +9,7 @@ struct RootView: View {
     @StateObject private var favorites = FavoritesStore()
     @StateObject private var sidebarSections: SidebarSectionExpansionStore
     @StateObject private var workspaceRepository: ToolWorkspaceRepository
-    @StateObject private var dashboardStore: DashboardStore
+    @StateObject private var launchHistory: ToolLaunchHistoryStore
     @State private var smartPaste = SmartPasteMonitor()
     @StateObject private var hubSegmentEntryHint = HubSegmentEntryHint()
     @StateObject private var systemAppearanceSource: SystemAppearanceSource
@@ -19,11 +19,6 @@ struct RootView: View {
     @State private var sidebarProjectionCache = SidebarProjectionCache()
     // detail 列的动作路由盒：见 DetailActionRouting 协议注释。
     @State private var detailRouting = DetailActionRoutingBox()
-    // ⌘K frecency: palette launches feed the recents landing section and
-    // within-tier ranking refinement. Deliberately NOT observed: recording
-    // a launch must not invalidate the app shell (the palette reads it
-    // synchronously when composing snapshots).
-    private let paletteRecents: PaletteRecentsStore
     @AppStorage("dt.theme") private var themeName = AppThemePreference.system.preferenceValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -44,7 +39,6 @@ struct RootView: View {
         )
         let preferences = ToolPreferenceStore(defaults: defaults)
         _viewModel = StateObject(wrappedValue: viewModel ?? RootViewModel(preferences: preferences))
-        self.paletteRecents = PaletteRecentsStore(preferences: preferences)
         let validToolIDs = Set(
             ToolRegistry.default.categoryGroups().flatMap { $0.tools.map(\.id) }
         )
@@ -55,7 +49,7 @@ struct RootView: View {
         _workspaceRepository = StateObject(
             wrappedValue: workspaceRepository ?? ToolWorkspaceRepository(preferences: preferences)
         )
-        _dashboardStore = StateObject(wrappedValue: DashboardStore(defaults: defaults))
+        _launchHistory = StateObject(wrappedValue: ToolLaunchHistoryStore(defaults: defaults))
         _systemAppearanceSource = StateObject(
             wrappedValue: systemAppearanceSource ?? SystemAppearanceSource()
         )
@@ -110,7 +104,7 @@ struct RootView: View {
                 registry: registry,
                 baseActions: commandBaseActions,
                 reduceMotion: reduceMotion,
-                usage: paletteRecents,
+                usage: launchHistory,
                 onSelectTool: launchFromPalette,
                 onRunCommand: runPaletteCommand,
                 onRequestFocus: viewModel.focusCommandPalette,
@@ -199,7 +193,7 @@ struct RootView: View {
         return ToolDetailHostView(
             registry: registry,
             selectedToolID: viewModel.selectedToolID,
-            dashboardStore: dashboardStore,
+            launchHistory: launchHistory,
             workspaceRepository: workspaceRepository,
             favorites: favorites,
             routing: detailRouting,
@@ -221,8 +215,7 @@ struct RootView: View {
             viewModel: viewModel,
             favorites: favorites,
             sidebarSections: sidebarSections,
-            dashboardStore: dashboardStore,
-            onToolSelected: { [paletteRecents] in paletteRecents.recordLaunch($0) }
+            launchHistory: launchHistory
         )
     }
 

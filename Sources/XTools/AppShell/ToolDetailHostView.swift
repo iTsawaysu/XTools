@@ -15,7 +15,7 @@ protocol DetailActionRouting: AnyObject, Sendable {
 struct ToolDetailHostView: View {
     let registry: ToolRegistry
     let selectedToolID: ToolID?
-    let dashboardStore: DashboardStore?
+    let launchHistory: ToolLaunchHistoryStore?
     let workspaceRepository: ToolWorkspaceRepository
     let favorites: FavoritesStore
     let routing: any DetailActionRouting
@@ -30,7 +30,7 @@ struct ToolDetailHostView: View {
                 ToolPageHostedItem(
                     key: key,
                     registry: registry,
-                    dashboardStore: dashboardStore,
+                    launchHistory: launchHistory,
                     favorites: favorites,
                     routing: routing,
                     clipboardSuggestion: suggestion,
@@ -66,7 +66,7 @@ struct ToolDetailHostView: View {
            let tool = registry.tool(for: selectedToolID) {
             return .tool(tool.id)
         }
-        return dashboardStore != nil ? .dashboard : .emptySelection
+        return launchHistory != nil ? .dashboard : .emptySelection
     }
 
     #if DEBUG
@@ -82,7 +82,7 @@ struct ToolDetailHostView: View {
 private struct ToolPageHostedItem: View, Equatable {
     let key: ToolPageKey
     let registry: ToolRegistry
-    let dashboardStore: DashboardStore?
+    let launchHistory: ToolLaunchHistoryStore?
     let favorites: FavoritesStore
     let routing: any DetailActionRouting
     let clipboardSuggestion: SmartPasteMonitor.Suggestion?
@@ -92,7 +92,7 @@ private struct ToolPageHostedItem: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         guard lhs.key == rhs.key else { return false }
         guard lhs.key == .dashboard else { return true }
-        return lhs.dashboardStore === rhs.dashboardStore
+        return lhs.launchHistory === rhs.launchHistory
             && lhs.favorites === rhs.favorites
             && lhs.clipboardSuggestion == rhs.clipboardSuggestion
             && lhs.routing === rhs.routing
@@ -114,9 +114,9 @@ private struct ToolPageHostedItem: View, Equatable {
                 #endif
             }
         case .dashboard:
-            if let dashboardStore {
+            if let launchHistory {
                 DashboardView(
-                    store: dashboardStore,
+                    store: launchHistory,
                     registry: registry,
                     favorites: favorites,
                     routing: routing,

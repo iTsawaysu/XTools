@@ -3,7 +3,7 @@ import Foundation
 /// Shell-owned commands the palette can run besides tool navigation.
 ///
 /// The set is deliberately bounded (v3 decision: a command system, not a
-/// script host). Adding an entry means teaching `RootView.runPaletteAction`
+/// script host). Adding an entry means teaching `RootView.runPaletteCommand`
 /// how to execute it; there is deliberately no closure payload so the list
 /// stays hashable, testable, and free of shell references.
 enum CommandActionID: String, CaseIterable, Hashable {

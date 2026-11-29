@@ -10,8 +10,8 @@ struct PaletteRecentsStoreTests {
         UserDefaults(suiteName: "PaletteRecentsStoreTests.\(UUID().uuidString)")!
     }
 
-    private static func store() -> PaletteRecentsStore {
-        PaletteRecentsStore(preferences: ToolPreferenceStore(defaults: makeDefaults()))
+    private static func store() -> ToolLaunchHistoryStore {
+        ToolLaunchHistoryStore(defaults: makeDefaults())
     }
 
     private static func daysAgo(_ days: Double, from now: Date) -> Date {
@@ -24,8 +24,8 @@ struct PaletteRecentsStoreTests {
         let store = Self.store()
         let now = Date()
 
-        store.recordLaunch(.json, at: now)
-        store.recordLaunch(.regex, at: Self.daysAgo(7, from: now))
+        store.recordLaunch(toolID: .json, at: now)
+        store.recordLaunch(toolID: .regex, at: Self.daysAgo(7, from: now))
 
         let fresh = store.frecencyScore(for: .json, now: now)
         let weekOld = store.frecencyScore(for: .regex, now: now)
@@ -40,7 +40,7 @@ struct PaletteRecentsStoreTests {
         let now = Date()
 
         for _ in 0..<3 {
-            store.recordLaunch(.json, at: Self.daysAgo(1, from: now))
+            store.recordLaunch(toolID: .json, at: Self.daysAgo(1, from: now))
         }
 
         let score = store.frecencyScore(for: .json, now: now)
@@ -52,8 +52,8 @@ struct PaletteRecentsStoreTests {
         let store = Self.store()
         let now = Date()
 
-        store.recordLaunch(.json, at: now)
-        store.recordLaunch(.json, at: now)
+        store.recordLaunch(toolID: .json, at: now)
+        store.recordLaunch(toolID: .json, at: now)
 
         #expect(store.recentToolIDs(limit: 5, now: now) == [.json])
         #expect(store.frecencyScore(for: .json, now: now) == 2)
@@ -63,10 +63,10 @@ struct PaletteRecentsStoreTests {
         let store = Self.store()
         let now = Date()
 
-        store.recordLaunch(.json, at: Self.daysAgo(3, from: now))
-        store.recordLaunch(.regex, at: Self.daysAgo(1, from: now))
-        store.recordLaunch(.jwt, at: now)
-        store.recordLaunch(.cafe, at: Self.daysAgo(2, from: now))
+        store.recordLaunch(toolID: .json, at: Self.daysAgo(3, from: now))
+        store.recordLaunch(toolID: .regex, at: Self.daysAgo(1, from: now))
+        store.recordLaunch(toolID: .jwt, at: now)
+        store.recordLaunch(toolID: .cafe, at: Self.daysAgo(2, from: now))
 
         #expect(store.recentToolIDs(limit: 3, now: now) == [.jwt, .regex, .cafe])
         #expect(store.recentToolIDs(limit: 1, now: now) == [.jwt])
@@ -77,9 +77,9 @@ struct PaletteRecentsStoreTests {
         let store = Self.store()
         let now = Date()
 
-        store.recordLaunch(.regex, at: Self.daysAgo(3, from: now))
-        store.recordLaunch(.jwt, at: Self.daysAgo(2, from: now))
-        store.recordLaunch(.regex, at: now)
+        store.recordLaunch(toolID: .regex, at: Self.daysAgo(3, from: now))
+        store.recordLaunch(toolID: .jwt, at: Self.daysAgo(2, from: now))
+        store.recordLaunch(toolID: .regex, at: now)
 
         #expect(store.recentToolIDs(limit: 3, now: now) == [.regex, .jwt])
     }
@@ -89,7 +89,7 @@ struct PaletteRecentsStoreTests {
         let now = Date()
 
         for index in 0..<(96 + 10) {
-            store.recordLaunch(
+            store.recordLaunch(toolID:
                 ToolID(rawValue: "tool-\(index)"),
                 at: Self.daysAgo(Double(200 - index), from: now)
             )
@@ -104,31 +104,30 @@ struct PaletteRecentsStoreTests {
 
     @Test func launchesPersistAcrossStoreInstances() throws {
         let defaults = Self.makeDefaults()
-        let preferences = ToolPreferenceStore(defaults: defaults)
         let now = Date()
 
-        let first = PaletteRecentsStore(preferences: preferences)
-        first.recordLaunch(.json, at: now)
-        first.recordLaunch(.regex, at: Self.daysAgo(1, from: now))
+        let first = ToolLaunchHistoryStore(defaults: defaults)
+        first.recordLaunch(toolID: .json, at: now)
+        first.recordLaunch(toolID: .regex, at: Self.daysAgo(1, from: now))
 
-        let restored = PaletteRecentsStore(preferences: preferences)
+        first.flush()
+        let restored = ToolLaunchHistoryStore(defaults: defaults)
         #expect(restored.recentToolIDs(limit: 5, now: now) == [.json, .regex])
         #expect(restored.frecencyScore(for: .json, now: now) == 1)
     }
 
     @Test func corruptedStorageFallsBackToEmpty() {
         let defaults = Self.makeDefaults()
-        defaults.set("not-json", forKey: AppShellPreferenceKeys.paletteRecents.rawKey)
-        let preferences = ToolPreferenceStore(defaults: defaults)
+        defaults.set("not-json", forKey: "tools.palette.recents.v1")
 
-        let store = PaletteRecentsStore(preferences: preferences)
+        let store = ToolLaunchHistoryStore(defaults: defaults)
 
         #expect(store.recentToolIDs(limit: 5, now: Date()).isEmpty)
     }
 
     @Test func missingPreferencesKeepTheStoreInMemoryOnly() {
-        let store = PaletteRecentsStore(preferences: nil)
-        store.recordLaunch(.json)
+        let store = ToolLaunchHistoryStore(defaults: nil)
+        store.recordLaunch(toolID: .json)
 
         #expect(store.recentToolIDs(limit: 5, now: Date()) == [.json])
     }

@@ -6,18 +6,15 @@ struct ToolNavigationActions {
     let viewModel: RootViewModel
     let favorites: FavoritesStore
     let sidebarSections: SidebarSectionExpansionStore
-    let dashboardStore: DashboardStore?
-    let onToolSelected: ((ToolID) -> Void)?
+    let launchHistory: ToolLaunchHistoryStore?
 
     init(registry: ToolRegistry, viewModel: RootViewModel, favorites: FavoritesStore,
-         sidebarSections: SidebarSectionExpansionStore, dashboardStore: DashboardStore? = nil,
-         onToolSelected: ((ToolID) -> Void)? = nil) {
+         sidebarSections: SidebarSectionExpansionStore, launchHistory: ToolLaunchHistoryStore? = nil) {
         self.registry = registry
         self.viewModel = viewModel
         self.favorites = favorites
         self.sidebarSections = sidebarSections
-        self.dashboardStore = dashboardStore
-        self.onToolSelected = onToolSelected
+        self.launchHistory = launchHistory
     }
 
     func selectDefaultToolIfNeeded(_ defaultToolID: ToolID?) {
@@ -62,8 +59,7 @@ struct ToolNavigationActions {
     }
 
     private func recordToolOpened(_ toolID: ToolID) {
-        dashboardStore?.recordLaunch(toolID: toolID)
-        onToolSelected?(toolID)
+        launchHistory?.recordLaunch(toolID: toolID)
     }
 
     @discardableResult

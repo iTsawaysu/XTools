@@ -1077,6 +1077,103 @@ struct WorkbenchAccessibilityTests {
         #expect(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: 0, effectiveRange: nil) == nil)
     }
 
+    @Test func rootDashboardAndPaletteShareOneLaunchHistory() async throws {
+        let suite = "SharedLaunchHistoryWindow.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewModel = RootViewModel()
+        let toolID = HashTextToolWorkspaceModel.toolID
+        viewModel.autoResumeLastTool = true
+        viewModel.selectedToolID = toolID
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        let hosting = NSHostingView(rootView: RootView(viewModel: viewModel, defaults: defaults)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.toolPasteboard, pasteboard))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await activateSwiftUIAccessibilityClient()
+
+        let diagnostics: () -> String = {
+            "selected=\(viewModel.selectedToolID?.rawValue ?? "nil") palette=\(viewModel.showsCommandPalette) "
+                + accessibleText(in: window).joined(separator: " | ")
+        }
+        func persistedEvents() throws -> [[String: Any]] {
+            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+            let data = try #require(defaults.data(forKey: "tools.launchHistory.v1"))
+            let payload = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(payload["version"] as? Int == 1)
+            return try #require(payload["events"] as? [[String: Any]])
+        }
+        func dashboardCard() -> AccessibilityTestElement? {
+            guard let element = accessibleElements(in: window).first(where: {
+                $0.identifier == "dashboard.recent.\(toolID.rawValue)"
+            }) else { return nil }
+            return element.role == NSAccessibility.Role.button.rawValue ? element
+                : element.children.first { $0.role == NSAccessibility.Role.button.rawValue }
+        }
+        func paletteField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField,
+               field.accessibilityIdentifier() == "command-palette.search" { return field }
+            return view.subviews.lazy.compactMap { paletteField(in: $0) }.first
+        }
+
+        try await waitUntil(hosting, stage: "startup resumes Hash once", diagnostics: diagnostics) {
+            viewModel.hasHandledInitialToolSelection && findEditor(hosting) != nil
+        }
+        #expect(try persistedEvents().count == 1)
+
+        viewModel.selectedToolID = nil
+        try await waitUntil(hosting, stage: "Dashboard reads shared recent card", diagnostics: diagnostics) {
+            dashboardCard() != nil
+        }
+        let card = try #require(dashboardCard())
+        try #require(card.isEnabled && !card.frame.isEmpty)
+        try #require(card.press())
+        try await waitUntil(hosting, stage: "Dashboard recent card reopens Hash", diagnostics: diagnostics) {
+            viewModel.selectedToolID == toolID
+        }
+        #expect(try persistedEvents().count == 2)
+
+        viewModel.selectedToolID = nil
+        try await waitUntil(hosting, stage: "Dashboard search entry", diagnostics: diagnostics) {
+            findAction("搜索工具、命令或操作", in: window) != nil
+        }
+        let search = try #require(findAction("搜索工具、命令或操作", in: window))
+        try #require(search.press())
+        try await waitUntil(hosting, stage: "palette recent history and actual search focus", diagnostics: diagnostics) {
+            guard viewModel.showsCommandPalette, let field = paletteField(in: hosting),
+                  let editor = field.currentEditor() else { return false }
+            return window.firstResponder === editor
+                && !viewModel.commandPalettePresentation.isWaitingForOpeningKeys
+        }
+        let enter = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+        NSApp.sendEvent(enter)
+        try await waitUntil(hosting, stage: "blank palette activates shared most recent tool", diagnostics: diagnostics) {
+            !viewModel.showsCommandPalette && viewModel.selectedToolID == toolID
+        }
+        let events = try persistedEvents()
+        #expect(events.count == 3)
+        #expect(Set(events.compactMap { $0["id"] as? String }).count == 3)
+        #expect(events.allSatisfy { $0["toolID"] as? String == toolID.rawValue })
+        #expect(defaults.object(forKey: "tools.dashboard.preferences.v1") == nil)
+        #expect(defaults.object(forKey: "tools.palette.recents.v1") == nil)
+        let reloaded = ToolLaunchHistoryStore(defaults: defaults)
+        #expect(reloaded.recentTools.map(\.toolID) == [toolID])
+        #expect(reloaded.recentToolIDs(limit: 5, now: Date()) == [toolID])
+        #expect(reloaded.frecencyScore(for: toolID, now: Date()) > 2.99)
+    }
+
     @Test func clipboardSuggestionOpensRegisteredXMLWorkspaceSegment() async throws {
         try await assertRegisteredXMLClipboardRoute(returningToDashboard: false)
     }
@@ -1154,7 +1251,7 @@ struct WorkbenchAccessibilityTests {
         defer { pasteboard.releaseGlobally() }
         var opened: SmartPasteMonitor.Suggestion?
         let hosting = NSHostingView(rootView: ToolDetailHostView(
-            registry: registry, selectedToolID: "http-status-codes", dashboardStore: nil,
+            registry: registry, selectedToolID: "http-status-codes", launchHistory: nil,
             workspaceRepository: repository, favorites: FavoritesStore(), routing: DetailClipboardTestRouting(),
             smartPaste: monitor, onOpenClipboardSuggestion: { opened = $0 }
         )
@@ -1731,6 +1828,8 @@ private struct AccessibilityTestElement {
         let children = dynamic.accessibilityChildren?() ?? attribute("AXChildren") as? [Any] ?? []
         return children.compactMap { ($0 as? NSObject).map(AccessibilityTestElement.init) }
     }
+
+    var identifier: String? { dynamic.accessibilityIdentifier?() }
 
     var valueDescription: String? { dynamic.accessibilityValueDescription?() }
 

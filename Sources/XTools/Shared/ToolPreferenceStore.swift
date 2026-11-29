@@ -170,11 +170,6 @@ enum AppShellPreferenceKeys {
         default: ""
     )
 
-    /// JSON-encoded palette launch ring (`PaletteRecentsStore`).
-    static let paletteRecents = ToolPreferenceKey<String>.string(
-        "tools.palette.recents.v1",
-        default: "[]"
-    )
 }
 
 // 跨工具偏好键按域拆分在 Shared/Preferences/ 下：

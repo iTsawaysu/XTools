@@ -107,15 +107,18 @@ struct ToolNavigationActionsTests {
     }
 
     @MainActor
-    @Test func toolSelectionCallbackOnlyFiresWhenSelectionChanges() {
-        let recorder = ToolSelectionRecorder()
-        let fixture = Self.fixture(onToolSelected: recorder.record)
+    @Test func toolLaunchHistoryOnlyRecordsChangedSelection() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let history = ToolLaunchHistoryStore(defaults: nil, now: { now })
+        let fixture = Self.fixture(launchHistory: history)
 
         #expect(fixture.actions.selectTool(.json))
         #expect(fixture.actions.selectTool(.json))
         #expect(fixture.actions.selectTool(.jwt))
 
-        #expect(recorder.selections == [.json, .jwt])
+        #expect(history.frecencyScore(for: .json, now: now) == 1)
+        #expect(history.frecencyScore(for: .jwt, now: now) == 1)
+        #expect(Set(history.recentToolIDs(limit: 5, now: now)) == Set([.json, .jwt]))
     }
 
     @MainActor
@@ -137,14 +140,9 @@ struct ToolNavigationActionsTests {
 
     @MainActor
     @Test func startupResumeRecordsToolInBothRecentSurfaces() {
-        let recorder = ToolSelectionRecorder()
-        let dashboardStore = DashboardStore(defaults: Self.defaults()) {
-            Date(timeIntervalSince1970: 1_000)
-        }
-        let fixture = Self.fixture(
-            onToolSelected: recorder.record,
-            dashboardStore: dashboardStore
-        )
+        let now = Date(timeIntervalSince1970: 1_000)
+        let history = ToolLaunchHistoryStore(defaults: Self.defaults(), now: { now })
+        let fixture = Self.fixture(launchHistory: history)
         fixture.viewModel.selectedToolID = .json
         fixture.viewModel.autoResumeLastTool = true
 
@@ -152,43 +150,41 @@ struct ToolNavigationActionsTests {
         fixture.actions.selectDefaultToolIfNeeded(.json)
 
         #expect(fixture.viewModel.selectedToolID == .json)
-        #expect(recorder.selections == [.json])
-        #expect(dashboardStore.recentTools.map(\.toolID) == [.json])
-        #expect(dashboardStore.preferences.activity.count == 1)
+        #expect(history.recentTools.map(\.toolID) == [.json])
+        #expect(history.frecencyScore(for: .json, now: now) == 1)
     }
 
     @MainActor
-    @Test func startupResumeRecordsIntoPaletteRecentsStore() {
-        let paletteRecents = PaletteRecentsStore(preferences: ToolPreferenceStore(defaults: Self.defaults()))
-        let fixture = Self.fixture(onToolSelected: {
-            paletteRecents.recordLaunch($0)
-        })
+    @Test func startupResumeUpdatesHistoryScoringInMemory() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let history = ToolLaunchHistoryStore(defaults: nil, now: { now })
+        let fixture = Self.fixture(launchHistory: history)
         fixture.viewModel.selectedToolID = .json
         fixture.viewModel.autoResumeLastTool = true
 
         fixture.actions.selectDefaultToolIfNeeded(.json)
         fixture.actions.selectDefaultToolIfNeeded(.json)
 
-        #expect(paletteRecents.recentToolIDs(limit: 5, now: Date()) == [.json])
+        #expect(history.recentToolIDs(limit: 5, now: now) == [.json])
+        #expect(history.frecencyScore(for: .json, now: now) == 1)
     }
 
     @MainActor
     @Test func reopeningFromDashboardUpdatesBothRecentSurfaces() {
         let start = Date()
         var now = start
-        let dashboardStore = DashboardStore(defaults: Self.defaults(), now: { now })
-        let paletteRecents = PaletteRecentsStore(preferences: nil)
-        let fixture = Self.fixture(onToolSelected: { paletteRecents.recordLaunch($0, at: now) }, dashboardStore: dashboardStore)
+        let history = ToolLaunchHistoryStore(defaults: nil, now: { now })
+        let fixture = Self.fixture(launchHistory: history)
 
         #expect(fixture.actions.selectTool(.json))
         let reopened = start.addingTimeInterval(91 * 86_400)
         now = reopened
         #expect(fixture.actions.selectTool(.json))
-        #expect(dashboardStore.recentTools.first?.lastOpenedAt == start)
+        #expect(history.recentTools.first?.lastOpenedAt == start)
         fixture.actions.openDashboard()
         #expect(fixture.actions.selectTool(.json))
-        #expect(dashboardStore.recentTools.first?.lastOpenedAt == reopened)
-        #expect(paletteRecents.frecencyScore(for: .json, now: reopened) > 1)
+        #expect(history.recentTools.first?.lastOpenedAt == reopened)
+        #expect(history.frecencyScore(for: .json, now: reopened) > 1)
     }
 
     @MainActor
@@ -277,8 +273,7 @@ struct ToolNavigationActionsTests {
 
     @MainActor
     private static func fixture(
-        onToolSelected: ((ToolID) -> Void)? = nil,
-        dashboardStore: DashboardStore? = nil
+        launchHistory: ToolLaunchHistoryStore? = nil
     ) -> Fixture {
         let registry = ToolRegistry(
             categories: [
@@ -304,8 +299,7 @@ struct ToolNavigationActionsTests {
                 viewModel: viewModel,
                 favorites: favorites,
                 sidebarSections: sidebarSections,
-                dashboardStore: dashboardStore,
-                onToolSelected: onToolSelected
+                launchHistory: launchHistory
             )
         )
     }
@@ -340,15 +334,6 @@ struct ToolNavigationActionsTests {
         let favorites: FavoritesStore
         let sidebarSections: SidebarSectionExpansionStore
         let actions: ToolNavigationActions
-    }
-}
-
-@MainActor
-private final class ToolSelectionRecorder {
-    private(set) var selections: [ToolID] = []
-
-    func record(_ toolID: ToolID) {
-        selections.append(toolID)
     }
 }
 

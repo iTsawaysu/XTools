@@ -15,7 +15,7 @@ final class DashboardStoreTests: XCTestCase {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let base = Date(timeIntervalSince1970: 1_700_000_000)
-        let store = DashboardStore(defaults: makeDefaults(), calendar: calendar, now: { base })
+        let store = ToolLaunchHistoryStore(defaults: makeDefaults(), calendar: calendar, now: { base })
         store.recordLaunch(toolID: "json", at: base)
         store.recordLaunch(toolID: "json", at: calendar.date(byAdding: .hour, value: 1, to: base)!)
         store.recordLaunch(toolID: "jwt", at: calendar.date(byAdding: .day, value: -89, to: base)!)
@@ -28,7 +28,7 @@ final class DashboardStoreTests: XCTestCase {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let base = Date(timeIntervalSince1970: 1_700_000_000)
-        let store = DashboardStore(defaults: makeDefaults(), calendar: calendar, now: { base })
+        let store = ToolLaunchHistoryStore(defaults: makeDefaults(), calendar: calendar, now: { base })
         store.recordLaunch(toolID: "json", at: base)
         store.recordLaunch(toolID: "gone", at: base.addingTimeInterval(1))
         store.recordLaunch(toolID: "json", at: base.addingTimeInterval(2))
@@ -37,7 +37,7 @@ final class DashboardStoreTests: XCTestCase {
     }
 
     func testConsecutiveOpensUpdateOneRecentRow() {
-        let store = DashboardStore(defaults: makeDefaults())
+        let store = ToolLaunchHistoryStore(defaults: makeDefaults())
         let date = Date()
         store.recordLaunch(toolID: "json", at: date)
         store.recordLaunch(toolID: "json", at: date.addingTimeInterval(1))
@@ -47,22 +47,24 @@ final class DashboardStoreTests: XCTestCase {
 
     func testBackgroundWritesPreserveEveryAcceptedLaunchOnRelease() throws {
         let defaults = DashboardRecordingDefaults(suiteName: "DashboardStoreTests.\(UUID())")!
-        var store: DashboardStore? = DashboardStore(defaults: defaults)
+        var store: ToolLaunchHistoryStore? = ToolLaunchHistoryStore(defaults: defaults)
         for index in 0..<200 {
             store?.recordLaunch(toolID: ToolID(rawValue: "tool-\(index)"))
         }
         // Releasing the owner drains the latest coalesced snapshot before returning.
         store = nil
-        let data = try XCTUnwrap(defaults.data(forKey: DashboardStore.persistenceKey))
-        let saved = try JSONDecoder().decode(DashboardPreferences.self, from: data)
-        XCTAssertEqual(saved.activity.map(\.toolID.rawValue), (0..<200).map { "tool-\($0)" })
+        let data = try XCTUnwrap(defaults.data(forKey: ToolLaunchHistoryStore.persistenceKey))
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let events = try XCTUnwrap(saved["events"] as? [[String: Any]])
+        XCTAssertEqual(events.count, 200)
+        XCTAssertEqual(events.compactMap { $0["toolID"] as? String }, (0..<200).map { "tool-\($0)" })
         XCTAssertFalse(defaults.writeThreads.isEmpty)
         XCTAssertTrue(defaults.writeThreads.allSatisfy { !$0 }, "History writes must leave the main thread")
     }
 
     func testApplicationTerminationFlushesLatestHistoryAndLaunchPublishesOnce() throws {
         let defaults = makeDefaults()
-        let store = DashboardStore(defaults: defaults)
+        let store = ToolLaunchHistoryStore(defaults: defaults)
         var publications = 0
         let observer = store.objectWillChange.sink { publications += 1 }
         for index in 0..<25 {
@@ -70,9 +72,10 @@ final class DashboardStoreTests: XCTestCase {
         }
         XCTAssertEqual(publications, 25)
         NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
-        let data = try XCTUnwrap(defaults.data(forKey: DashboardStore.persistenceKey))
-        let saved = try JSONDecoder().decode(DashboardPreferences.self, from: data)
-        XCTAssertEqual(saved.activity.map(\.toolID.rawValue), (0..<25).map { "tool-\($0)" })
+        let data = try XCTUnwrap(defaults.data(forKey: ToolLaunchHistoryStore.persistenceKey))
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let events = try XCTUnwrap(saved["events"] as? [[String: Any]])
+        XCTAssertEqual(events.compactMap { $0["toolID"] as? String }, (0..<25).map { "tool-\($0)" })
         withExtendedLifetime(observer) {}
     }
 
