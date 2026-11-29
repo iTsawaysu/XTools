@@ -700,6 +700,127 @@ struct TextDevelopmentWorkspaceRetentionTests {
         #expect((reloadedValues as NSDictionary).isEqual(to: expectedValues))
     }
 
+    @MainActor
+    @Test func integerBaseCanonicalPreferencesRoundTripWithoutPersistingContent() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.integerBase.inputBase.v1"
+        let sentinelKey = "integer-input-audit.sentinel"
+        defaults.set("keep-canonical-sentinel", forKey: sentinelKey)
+        let pristine = ToolWorkspaceRepository(defaults: defaults).model(for: IntegerBaseToolWorkspaceModel.key)
+        #expect(pristine.base == "10")
+        #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: [
+            sentinelKey: "keep-canonical-sentinel"
+        ]))
+
+        for raw in ["2", "8", "10", "16"] {
+            defaults.set(raw, forKey: rawKey)
+            let expected: [String: Any] = [rawKey: raw, sentinelKey: "keep-canonical-sentinel"]
+            let freshDefaults = try #require(UserDefaults(suiteName: suiteName))
+            let loaded = ToolWorkspaceRepository(defaults: freshDefaults).model(for: IntegerBaseToolWorkspaceModel.key)
+            #expect(loaded.base == raw)
+            #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+
+            loaded.input = "10"
+            #expect(loaded.conversions != nil)
+            #expect(loaded.error == nil)
+            let alternate = raw == "2" ? "16" : "2"
+            loaded.base = alternate
+            #expect(freshDefaults.object(forKey: rawKey) as? String == alternate)
+            #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: [
+                rawKey: alternate, sentinelKey: "keep-canonical-sentinel"
+            ]))
+            loaded.base = raw
+            #expect(loaded.base == raw)
+            #expect(loaded.conversions != nil)
+            #expect(loaded.error == nil)
+            #expect(freshDefaults.object(forKey: rawKey) as? String == raw)
+            #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+
+            let reloadedDefaults = try #require(UserDefaults(suiteName: suiteName))
+            let reloaded = ToolWorkspaceRepository(defaults: reloadedDefaults).model(for: IntegerBaseToolWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.base == raw)
+            #expect(reloaded.input.isEmpty)
+            #expect(reloaded.conversions == nil)
+            #expect(reloaded.error == nil)
+            #expect(((reloadedDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+        }
+    }
+
+    @MainActor
+    @Test func integerBaseUnknownPreferencesDefaultWithoutWritingOnRead() throws {
+        let rawKey = "tools.integerBase.inputBase.v1"
+        let storedValues: [String?] = [nil, "", "32", "future-base", "02"]
+        for raw in storedValues {
+            let (defaults, suiteName) = Self.defaultsWithSuiteName()
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            var expected: [String: Any] = [:]
+            if let raw {
+                expected[rawKey] = raw
+                expected["integer-input-audit.sentinel"] = "keep-read-sentinel"
+            }
+            defaults.setPersistentDomain(expected, forName: suiteName)
+            let loaded = ToolWorkspaceRepository(defaults: defaults).model(for: IntegerBaseToolWorkspaceModel.key)
+            #expect(loaded.base == "10")
+            #expect(loaded.input.isEmpty)
+            #expect(loaded.conversions == nil)
+            #expect(loaded.error == nil)
+            #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+
+            let freshDefaults = try #require(UserDefaults(suiteName: suiteName))
+            let reloaded = ToolWorkspaceRepository(defaults: freshDefaults).model(for: IntegerBaseToolWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.base == "10")
+            #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+        }
+    }
+
+    @MainActor
+    @Test func integerBaseLiveNoncanonicalValuesNormalizeOnlyPersistence() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.integerBase.inputBase.v1"
+        let sentinelKey = "integer-input-audit.sentinel"
+        defaults.set("keep-live-sentinel", forKey: sentinelKey)
+        let model = ToolWorkspaceRepository(defaults: defaults).model(for: IntegerBaseToolWorkspaceModel.key)
+        let unsupported = "只支持二进制、八进制、十进制和十六进制。"
+        let examples: [(raw: String, output: IntegerBaseConverter.Conversions?, error: String?)] = [
+            ("02", .init(binary: "10", octal: "2", decimal: "2", hex: "2"), nil),
+            ("3", nil, unsupported),
+            ("nonnumeric", nil, unsupported)
+        ]
+        let expectedDomain: [String: Any] = [rawKey: "10", sentinelKey: "keep-live-sentinel"]
+
+        for example in examples {
+            model.input = "10"
+            model.base = example.raw
+            #expect(model.base == example.raw)
+            #expect(model.conversions == example.output)
+            #expect(model.error == example.error)
+            #expect(!model.isProcessing)
+            #expect(defaults.object(forKey: rawKey) as? String == "10")
+            #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+
+            let freshDefaults = try #require(UserDefaults(suiteName: suiteName))
+            let reloaded = ToolWorkspaceRepository(defaults: freshDefaults).model(for: IntegerBaseToolWorkspaceModel.key)
+            #expect(reloaded !== model)
+            #expect(reloaded.base == "10")
+            #expect(reloaded.input.isEmpty)
+            #expect(reloaded.conversions == nil)
+            #expect(reloaded.error == nil)
+            #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+            #expect(model.base == example.raw)
+
+            model.input = " \n\t "
+            #expect(model.base == example.raw)
+            #expect(model.conversions == nil)
+            #expect(model.error == nil)
+            #expect(!model.isProcessing)
+            #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+        }
+    }
+
     private static func defaults() -> UserDefaults {
         defaultsWithSuiteName().0
     }

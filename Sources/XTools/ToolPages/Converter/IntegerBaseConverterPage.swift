@@ -124,6 +124,19 @@ struct IndexBaseConverterPage: View {
 private struct IndexBaseConverterWorkspaceContent: View {
     @ObservedObject var workspace: IntegerBaseToolWorkspaceModel
 
+    private var inputBaseItems: [(String, String)] {
+        IntegerBaseConverter.InputBase.allCases.map { base in
+            let label: String
+            switch base {
+            case .binary: label = "二进制"
+            case .octal: label = "八进制"
+            case .decimal: label = "十进制"
+            case .hexadecimal: label = "十六进制"
+            }
+            return (String(base.rawValue), label)
+        }
+    }
+
     private var rows: [(String, String, Color?)] {
         guard let result = workspace.conversions else { return [] }
         return [
@@ -140,7 +153,7 @@ private struct IndexBaseConverterWorkspaceContent: View {
                 HStack(spacing: ToolMetrics.Spacing.sm) {
                     IndexOptionLabel("输入进制")
                     IndexSegmentedControl(
-                        items: [("2", "二进制"), ("8", "八进制"), ("10", "十进制"), ("16", "十六进制")],
+                        items: inputBaseItems,
                         selection: $workspace.base,
                         selectionStyle: .filled
                     )

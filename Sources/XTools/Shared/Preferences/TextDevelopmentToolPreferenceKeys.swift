@@ -23,7 +23,7 @@ enum TextDevelopmentToolPreferenceKeys {
     static let integerBase = ToolPreferenceKey<String>.string(
         "tools.integerBase.inputBase.v1",
         default: "10",
-        allowedValues: ["2", "8", "10", "16"]
+        allowedValues: Set(IntegerBaseConverter.InputBase.allCases.map { String($0.rawValue) })
     )
     static let jsonIndent = ToolPreferenceKey<FormatterIndentMode>.rawRepresentable(
         "tools.jsonFormatter.indent.v1",

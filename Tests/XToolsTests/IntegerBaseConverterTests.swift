@@ -2,6 +2,14 @@ import XToolsCore
 import Testing
 
 struct IntegerBaseConverterTests {
+    @Test(arguments: [3, Int.min, Int.max], ["", " \n\t ", "+", "-"])
+    func unsupportedSourceBasePrecedesEmptyAndSignValidation(_ base: Int, _ input: String) {
+        #expect(throws: IntegerBaseConverter.ValidationIssue.unsupportedBase) {
+            try IntegerBaseConverter.prepare(input: input, fromBase: base)
+        }
+        #expect(IntegerBaseConverter.conversions(input: input, fromBase: base) == nil)
+    }
+
     // MARK: - Successful conversions
 
     @Test func convertsDecimalToAllBases() {

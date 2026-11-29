@@ -3,6 +3,13 @@ import Foundation
 public enum IntegerBaseConverter {
     public static let maximumInputDigitCount = 4_096
 
+    public enum InputBase: Int, CaseIterable, Sendable {
+        case binary = 2
+        case octal = 8
+        case decimal = 10
+        case hexadecimal = 16
+    }
+
     public struct Conversions: Equatable, Sendable {
         public let binary: String
         public let octal: String
@@ -78,7 +85,7 @@ public enum IntegerBaseConverter {
         input: String,
         fromBase: Int
     ) throws -> PreparedInput {
-        guard [2, 8, 10, 16].contains(fromBase) else {
+        guard InputBase(rawValue: fromBase) != nil else {
             throw ValidationIssue.unsupportedBase
         }
 

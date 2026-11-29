@@ -382,6 +382,88 @@ struct WorkbenchAccessibilityTests {
         return pixels
     }
 
+    @Test func integerBaseWindowRestoresAndPressesEveryInputBase() async throws {
+        let suite = "IntegerInputBaseWindow.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rawKey = "tools.integerBase.inputBase.v1"
+        let sentinelKey = "integer-input-window.sentinel"
+        defaults.set("16", forKey: rawKey)
+        defaults.set("keep-window-sentinel", forKey: sentinelKey)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let workspace = repository.model(for: IntegerBaseToolWorkspaceModel.key)
+        #expect(workspace.base == "16")
+        workspace.input = "10"
+
+        let hosting = NSHostingView(rootView: IndexBaseConverterPage()
+            .environmentObject(repository)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.pageAvailableHeight, 1000))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 1000)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await activateSwiftUIAccessibilityClient()
+
+        let examples: [(label: String, raw: String, output: IntegerBaseConverter.Conversions)] = [
+            ("二进制", "2", .init(binary: "10", octal: "2", decimal: "2", hex: "2")),
+            ("八进制", "8", .init(binary: "1000", octal: "10", decimal: "8", hex: "8")),
+            ("十进制", "10", .init(binary: "1010", octal: "12", decimal: "10", hex: "A")),
+            ("十六进制", "16", .init(binary: "10000", octal: "20", decimal: "16", hex: "10"))
+        ]
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "base=\(workspace.base) output=\(String(describing: workspace.conversions)) error=\(workspace.error ?? "nil") AX=\(accessibleText(in: window))"
+            }, condition)
+        }
+        func renders(_ output: IntegerBaseConverter.Conversions) -> Bool {
+            let texts = accessibleText(in: window)
+            return ["二进制 (2)", "八进制 (8)", "十进制 (10)", "十六进制 (16)",
+                    output.binary, output.octal, output.decimal, output.hex].allSatisfy { texts.contains($0) }
+        }
+        try await wait("restored hexadecimal page and all four controls") {
+            examples.allSatisfy { findAction($0.label, in: window) != nil }
+                && renders(examples[3].output)
+        }
+        let buttons = try examples.map { try #require(findAction($0.label, in: window)) }
+        for button in buttons {
+            #expect(button.isEnabled)
+            #expect(!button.frame.isEmpty)
+        }
+        for pair in zip(buttons, buttons.dropFirst()) {
+            #expect(pair.0.frame.midX < pair.1.frame.midX)
+        }
+        #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: [
+            rawKey: "16", sentinelKey: "keep-window-sentinel"
+        ]))
+
+        for example in examples {
+            let button = try #require(findAction(example.label, in: window))
+            try #require(button.press())
+            try await wait("actual \(example.label) selection and conversion") {
+                workspace.base == example.raw
+                    && workspace.conversions == example.output
+                    && workspace.error == nil
+                    && renders(example.output)
+            }
+            #expect(defaults.object(forKey: rawKey) as? String == example.raw)
+            let expected: [String: Any] = [rawKey: example.raw, sentinelKey: "keep-window-sentinel"]
+            #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+        }
+        let freshDefaults = try #require(UserDefaults(suiteName: suite))
+        let restored = ToolWorkspaceRepository(defaults: freshDefaults).model(for: IntegerBaseToolWorkspaceModel.key)
+        #expect(restored !== workspace)
+        #expect(restored.base == "16")
+        #expect(restored.input.isEmpty)
+        #expect(restored.conversions == nil)
+        #expect(((freshDefaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: [
+            rawKey: "16", sentinelKey: "keep-window-sentinel"
+        ]))
+    }
+
     @Test func dateWindowRestoresAndSwitchesBothModes() async throws {
         let suite = "DateModeWindow.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
