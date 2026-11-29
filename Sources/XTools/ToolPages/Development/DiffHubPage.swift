@@ -8,6 +8,11 @@ final class DiffHubWorkspaceModel: ObservableObject {
         DiffHubWorkspaceModel(preferences: preferences)
     }
 
+    private static let segmentPreference = ToolPreferenceKey<Segment>.rawRepresentable(
+        "tools.diff.segment.v1",
+        default: .json
+    )
+
     /// Hub 分段：rawValue 即 IndexSegmentedControl 的 item id，
     /// 顺序 JSON | 文本（用户原始表述顺序，亦为合并前注册表顺序）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
@@ -34,7 +39,7 @@ final class DiffHubWorkspaceModel: ObservableObject {
     @Published var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
-            preferences.set(segment.rawValue, for: TextDevelopmentToolPreferenceKeys.diffSegment)
+            preferences.set(segment, for: Self.segmentPreference)
         }
     }
 
@@ -42,7 +47,7 @@ final class DiffHubWorkspaceModel: ObservableObject {
 
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences
-        segment = Segment(rawValue: preferences.value(for: TextDevelopmentToolPreferenceKeys.diffSegment)) ?? .json
+        segment = preferences.value(for: Self.segmentPreference)
     }
 }
 

@@ -296,34 +296,419 @@ struct TextDevelopmentWorkspaceRetentionTests {
     }
 
     @MainActor
-    @Test func preferenceKeySurfaceExcludesContentAndWorkbenchLayout() {
-        let expectedKeys = Set([
-            "tools.integerBase.inputBase.v1",
-            "tools.jsonFormatter.indent.v1",
-            "tools.jsonFormatter.unescape.v1",
-            "tools.sqlFormatter.indent.v2",
-            "tools.sqlFormatter.keywordCase.v1",
-            "tools.emoji.toneIndex.v1"
-        ])
-        let keys = Set(TextDevelopmentToolPreferenceKeys.allRawKeys)
-        #expect(keys == expectedKeys)
+    @Test func formatterHubPreservesEveryRawSegmentAndDoesNotWriteOnRead() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.formatter.segment.v1"
+        let pristine = ToolWorkspaceRepository(defaults: defaults).model(for: FormatterHubWorkspaceModel.key)
+        #expect(pristine.segment == .json)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
 
-        for key in keys {
-            let normalized = key.lowercased()
-            #expect(!normalized.contains("inputtext"))
-            #expect(!normalized.contains("output"))
-            #expect(!normalized.contains("error"))
-            #expect(!normalized.contains("urltext"))
-            #expect(!normalized.contains("pattern"))
-            #expect(!normalized.contains("expression"))
+        defaults.set("future-segment", forKey: rawKey)
+        let future = ToolWorkspaceRepository(defaults: defaults).model(for: FormatterHubWorkspaceModel.key)
+        #expect(future.segment == .json)
+        let persistedFuture = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((persistedFuture as NSDictionary).isEqual(to: [rawKey: "future-segment"]))
+
+        let examples: [(raw: String, segment: FormatterHubWorkspaceModel.Segment)] = [
+            ("json", .json),
+            ("xml", .xml),
+            ("yaml", .yaml),
+            ("sql", .sql)
+        ]
+        #expect(FormatterHubWorkspaceModel.Segment.allCases == examples.map(\.segment))
+        for example in examples {
+            defaults.set(example.raw, forKey: rawKey)
+            let loaded = ToolWorkspaceRepository(defaults: defaults).model(for: FormatterHubWorkspaceModel.key)
+            #expect(loaded.segment == example.segment)
+            let persistedOnRead = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnRead as NSDictionary).isEqual(to: [rawKey: example.raw]))
+
+            let other = try #require(examples.first { $0.segment != example.segment })
+            loaded.segment = other.segment
+            #expect(defaults.string(forKey: rawKey) == other.raw)
+            loaded.segment = example.segment
+            #expect(defaults.string(forKey: rawKey) == example.raw)
+
+            let reloaded = ToolWorkspaceRepository(defaults: defaults).model(for: FormatterHubWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.segment == example.segment)
+            let persistedOnReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnReload as NSDictionary).isEqual(to: [rawKey: example.raw]))
         }
     }
 
+    @MainActor
+    @Test func diffHubPreservesEveryRawSegmentAndDoesNotWriteOnRead() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.diff.segment.v1"
+        let pristine = ToolWorkspaceRepository(defaults: defaults).model(for: DiffHubWorkspaceModel.key)
+        #expect(pristine.segment == .json)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
+
+        defaults.set("future-segment", forKey: rawKey)
+        let future = ToolWorkspaceRepository(defaults: defaults).model(for: DiffHubWorkspaceModel.key)
+        #expect(future.segment == .json)
+        let persistedFuture = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((persistedFuture as NSDictionary).isEqual(to: [rawKey: "future-segment"]))
+
+        let examples: [(raw: String, segment: DiffHubWorkspaceModel.Segment)] = [
+            ("json", .json),
+            ("text", .text)
+        ]
+        #expect(DiffHubWorkspaceModel.Segment.allCases == examples.map(\.segment))
+        for example in examples {
+            defaults.set(example.raw, forKey: rawKey)
+            let loaded = ToolWorkspaceRepository(defaults: defaults).model(for: DiffHubWorkspaceModel.key)
+            #expect(loaded.segment == example.segment)
+            let persistedOnRead = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnRead as NSDictionary).isEqual(to: [rawKey: example.raw]))
+
+            let other = try #require(examples.first { $0.segment != example.segment })
+            loaded.segment = other.segment
+            #expect(defaults.string(forKey: rawKey) == other.raw)
+            loaded.segment = example.segment
+            #expect(defaults.string(forKey: rawKey) == example.raw)
+
+            let reloaded = ToolWorkspaceRepository(defaults: defaults).model(for: DiffHubWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.segment == example.segment)
+            let persistedOnReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnReload as NSDictionary).isEqual(to: [rawKey: example.raw]))
+        }
+    }
+
+    @MainActor
+    @Test func generatorHubPreservesEveryRawSegmentAndDoesNotWriteOnRead() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.generator.segment.v1"
+        let pristine = ToolWorkspaceRepository(defaults: defaults).model(for: GeneratorHubWorkspaceModel.key)
+        #expect(pristine.segment == .token)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
+
+        defaults.set("future-segment", forKey: rawKey)
+        let future = ToolWorkspaceRepository(defaults: defaults).model(for: GeneratorHubWorkspaceModel.key)
+        #expect(future.segment == .token)
+        let persistedFuture = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((persistedFuture as NSDictionary).isEqual(to: [rawKey: "future-segment"]))
+
+        let examples: [(raw: String, segment: GeneratorHubWorkspaceModel.Segment)] = [
+            ("token", .token),
+            ("uuid", .uuid),
+            ("password", .password)
+        ]
+        #expect(GeneratorHubWorkspaceModel.Segment.allCases == examples.map(\.segment))
+        for example in examples {
+            defaults.set(example.raw, forKey: rawKey)
+            let loaded = ToolWorkspaceRepository(defaults: defaults).model(for: GeneratorHubWorkspaceModel.key)
+            #expect(loaded.segment == example.segment)
+            let persistedOnRead = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnRead as NSDictionary).isEqual(to: [rawKey: example.raw]))
+
+            let other = try #require(examples.first { $0.segment != example.segment })
+            loaded.segment = other.segment
+            #expect(defaults.string(forKey: rawKey) == other.raw)
+            loaded.segment = example.segment
+            #expect(defaults.string(forKey: rawKey) == example.raw)
+
+            let reloaded = ToolWorkspaceRepository(defaults: defaults).model(for: GeneratorHubWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.segment == example.segment)
+            let persistedOnReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnReload as NSDictionary).isEqual(to: [rawKey: example.raw]))
+        }
+    }
+
+    @MainActor
+    @Test func encodingHubPreservesEveryRawSegmentAndDoesNotWriteOnRead() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.encoding.segment.v1"
+        let pristine = ToolWorkspaceRepository(defaults: defaults).model(for: EncodingHubWorkspaceModel.key)
+        #expect(pristine.segment == .base64)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
+
+        defaults.set("future-segment", forKey: rawKey)
+        let future = ToolWorkspaceRepository(defaults: defaults).model(for: EncodingHubWorkspaceModel.key)
+        #expect(future.segment == .base64)
+        let persistedFuture = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((persistedFuture as NSDictionary).isEqual(to: [rawKey: "future-segment"]))
+
+        let examples: [(raw: String, segment: EncodingHubWorkspaceModel.Segment)] = [
+            ("base64", .base64),
+            ("url", .url),
+            ("ascii", .ascii),
+            ("unicode", .unicode)
+        ]
+        #expect(EncodingHubWorkspaceModel.Segment.allCases == examples.map(\.segment))
+        for example in examples {
+            defaults.set(example.raw, forKey: rawKey)
+            let loaded = ToolWorkspaceRepository(defaults: defaults).model(for: EncodingHubWorkspaceModel.key)
+            #expect(loaded.segment == example.segment)
+            let persistedOnRead = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnRead as NSDictionary).isEqual(to: [rawKey: example.raw]))
+
+            let other = try #require(examples.first { $0.segment != example.segment })
+            loaded.segment = other.segment
+            #expect(defaults.string(forKey: rawKey) == other.raw)
+            loaded.segment = example.segment
+            #expect(defaults.string(forKey: rawKey) == example.raw)
+
+            let reloaded = ToolWorkspaceRepository(defaults: defaults).model(for: EncodingHubWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.segment == example.segment)
+            let persistedOnReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnReload as NSDictionary).isEqual(to: [rawKey: example.raw]))
+        }
+    }
+
+    @MainActor
+    @Test func dateCalcPreservesEveryRawModeAndDoesNotWriteOnRead() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.dateCalc.mode.v1"
+        let pristine = ToolWorkspaceRepository(defaults: defaults).model(for: DateCalcToolWorkspaceModel.key)
+        #expect(pristine.mode == .interval)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
+
+        defaults.set("future-mode", forKey: rawKey)
+        let future = ToolWorkspaceRepository(defaults: defaults).model(for: DateCalcToolWorkspaceModel.key)
+        #expect(future.mode == .interval)
+        let persistedFuture = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((persistedFuture as NSDictionary).isEqual(to: [rawKey: "future-mode"]))
+
+        let examples: [(raw: String, mode: DateCalcToolWorkspaceModel.Mode)] = [
+            ("interval", .interval),
+            ("offset", .offset)
+        ]
+        #expect(DateCalcToolWorkspaceModel.Mode.allCases == examples.map(\.mode))
+        for example in examples {
+            defaults.set(example.raw, forKey: rawKey)
+            let loaded = ToolWorkspaceRepository(defaults: defaults).model(for: DateCalcToolWorkspaceModel.key)
+            #expect(loaded.mode == example.mode)
+            let persistedOnRead = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnRead as NSDictionary).isEqual(to: [rawKey: example.raw]))
+
+            let other = try #require(examples.first { $0.mode != example.mode })
+            loaded.mode = other.mode
+            #expect(defaults.string(forKey: rawKey) == other.raw)
+            loaded.mode = example.mode
+            #expect(defaults.string(forKey: rawKey) == example.raw)
+
+            let reloaded = ToolWorkspaceRepository(defaults: defaults).model(for: DateCalcToolWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.mode == example.mode)
+            let persistedOnReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnReload as NSDictionary).isEqual(to: [rawKey: example.raw]))
+        }
+    }
+
+    @MainActor
+    @Test func dockerPreservesEveryRawDirectionAndDoesNotWriteOnRead() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.dockerConversion.direction.v1"
+        let pristine = ToolWorkspaceRepository(defaults: defaults).model(for: DockerConversionToolWorkspaceModel.key)
+        #expect(pristine.direction == .runToCompose)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
+
+        defaults.set("future-direction", forKey: rawKey)
+        let future = ToolWorkspaceRepository(defaults: defaults).model(for: DockerConversionToolWorkspaceModel.key)
+        #expect(future.direction == .runToCompose)
+        let persistedFuture = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((persistedFuture as NSDictionary).isEqual(to: [rawKey: "future-direction"]))
+
+        let examples: [(raw: String, direction: DockerConversionToolWorkspaceModel.Direction)] = [
+            ("run-to-compose", .runToCompose),
+            ("compose-to-run", .composeToRun)
+        ]
+        #expect(DockerConversionToolWorkspaceModel.Direction.allCases == examples.map(\.direction))
+        for example in examples {
+            defaults.set(example.raw, forKey: rawKey)
+            let loaded = ToolWorkspaceRepository(defaults: defaults).model(for: DockerConversionToolWorkspaceModel.key)
+            #expect(loaded.direction == example.direction)
+            let persistedOnRead = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnRead as NSDictionary).isEqual(to: [rawKey: example.raw]))
+
+            let other = try #require(examples.first { $0.direction != example.direction })
+            loaded.direction = other.direction
+            #expect(defaults.string(forKey: rawKey) == other.raw)
+            loaded.direction = example.direction
+            #expect(defaults.string(forKey: rawKey) == example.raw)
+
+            let reloaded = ToolWorkspaceRepository(defaults: defaults).model(for: DockerConversionToolWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.direction == example.direction)
+            let persistedOnReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((persistedOnReload as NSDictionary).isEqual(to: [rawKey: example.raw]))
+        }
+    }
+
+    @MainActor
+    @Test func preferenceKeySurfaceExcludesContentAndWorkbenchLayout() {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let formatter = repository.model(for: FormatterHubWorkspaceModel.key)
+        let diffHub = repository.model(for: DiffHubWorkspaceModel.key)
+        let generator = repository.model(for: GeneratorHubWorkspaceModel.key)
+        let encoding = repository.model(for: EncodingHubWorkspaceModel.key)
+        let dateCalc = repository.model(for: DateCalcToolWorkspaceModel.key)
+        let integer = repository.model(for: IntegerBaseToolWorkspaceModel.key)
+        let json = repository.model(for: JSONFormatterToolWorkspaceModel.key)
+        let sql = repository.model(for: SQLPrettifyToolWorkspaceModel.key)
+        let yaml = repository.model(for: YAMLPrettifyToolWorkspaceModel.key)
+        let xml = repository.model(for: XMLFormatterToolWorkspaceModel.key)
+        let html = repository.model(for: HTMLToMarkdownToolWorkspaceModel.key)
+        let docker = repository.model(for: DockerConversionToolWorkspaceModel.key)
+        let emoji = repository.model(for: EmojiToolWorkspaceModel.key)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
+
+        formatter.segment = .sql
+        diffHub.segment = .text
+        generator.segment = .password
+        encoding.segment = .unicode
+        dateCalc.mode = .offset
+        integer.base = "16"
+        json.formatMode = .two
+        json.escape = true
+        json.unescape = true
+        json.sortKeys = true
+        sql.keywordCase = .lower
+        sql.formatMode = .four
+        yaml.sortKeys = true
+        xml.formatMode = .four
+        html.showsRenderedPreview = false
+        docker.direction = .composeToRun
+        emoji.toneIndex = 3
+
+        let privateInput = "draft-never-persist"
+        let privateOutput = "output-never-persist"
+        let privateError = "error-never-persist"
+        let privateURL = "https://url-never-persist.invalid/private"
+        let privatePattern = "pattern-never-persist"
+        let privateQuery = "query-never-persist"
+        json.input = privateInput
+        json.execution.invalidate(resetTo: FormatBinding(output: privateOutput))
+        sql.input = privateInput
+        sql.execution.invalidate(resetTo: FormatBinding(error: privateError))
+        yaml.input = privateInput
+        xml.input = privateInput
+        docker.input = privateInput
+        integer.input = privateInput
+        html.session.urlText = privateURL
+        emoji.query = privateQuery
+        let regex = repository.model(for: RegexToolWorkspaceModel.key)
+        regex.pattern = privatePattern
+        regex.text = privateInput
+        regex.flags = "im"
+        let diff = repository.model(for: IndexTextDiffSegment.key)
+        diff.left = privateInput
+        diff.right = privateOutput
+        diff.execution.invalidate()
+        #expect([json.input, sql.input, yaml.input, xml.input, docker.input, integer.input, regex.text, diff.left]
+            .allSatisfy { $0 == privateInput })
+        #expect(json.output == privateOutput)
+        #expect(sql.error == privateError)
+        #expect(html.session.urlText == privateURL)
+        #expect(regex.pattern == privatePattern)
+        #expect(emoji.query == privateQuery)
+        #expect(diff.right == privateOutput)
+
+        let expectedValues: [String: Any] = [
+            "tools.formatter.segment.v1": "sql",
+            "tools.diff.segment.v1": "text",
+            "tools.generator.segment.v1": "password",
+            "tools.encoding.segment.v1": "unicode",
+            "tools.dateCalc.mode.v1": "offset",
+            "tools.integerBase.inputBase.v1": "16",
+            "tools.jsonFormatter.indent.v1": "2",
+            "tools.jsonFormatter.unescape.v1": true,
+            "tools.jsonFormatter.escape.v1": false,
+            "tools.jsonFormatter.sortKeys.v1": true,
+            "tools.htmlToMarkdown.renderedPreview.v1": false,
+            "tools.dockerConversion.direction.v1": "compose-to-run",
+            "tools.sqlFormatter.keywordCase.v1": "lower",
+            "tools.sqlFormatter.indent.v2": "4",
+            "tools.yamlFormatter.sortKeys.v1": true,
+            "tools.xmlFormatter.indent.v1": "4",
+            "tools.emoji.toneIndex.v1": 3
+        ]
+        let persisted = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect(Set(persisted.keys) == Set(expectedValues.keys))
+        #expect((persisted as NSDictionary).isEqual(to: expectedValues))
+        for value in persisted.values {
+            let description = String(describing: value)
+            for forbidden in [privateInput, privateOutput, privateError, privateURL, privatePattern, privateQuery] {
+                #expect(!description.contains(forbidden))
+            }
+        }
+
+        let relaunched = ToolWorkspaceRepository(defaults: defaults)
+        #expect(relaunched.model(for: FormatterHubWorkspaceModel.key).segment == .sql)
+        #expect(relaunched.model(for: DiffHubWorkspaceModel.key).segment == .text)
+        #expect(relaunched.model(for: GeneratorHubWorkspaceModel.key).segment == .password)
+        #expect(relaunched.model(for: EncodingHubWorkspaceModel.key).segment == .unicode)
+        #expect(relaunched.model(for: DateCalcToolWorkspaceModel.key).mode == .offset)
+        let relaunchedInteger = relaunched.model(for: IntegerBaseToolWorkspaceModel.key)
+        #expect(relaunchedInteger.base == "16")
+        #expect(relaunchedInteger.input.isEmpty)
+        #expect(relaunchedInteger.conversions == nil)
+        #expect(relaunchedInteger.error == nil)
+        let relaunchedJSON = relaunched.model(for: JSONFormatterToolWorkspaceModel.key)
+        #expect(relaunchedJSON.formatMode == .two)
+        #expect(!relaunchedJSON.escape)
+        #expect(relaunchedJSON.unescape)
+        #expect(relaunchedJSON.sortKeys)
+        #expect(relaunchedJSON.input.isEmpty)
+        #expect(relaunchedJSON.output.isEmpty)
+        #expect(relaunchedJSON.error == nil)
+        let relaunchedSQL = relaunched.model(for: SQLPrettifyToolWorkspaceModel.key)
+        #expect(relaunchedSQL.keywordCase == .lower)
+        #expect(relaunchedSQL.formatMode == .four)
+        #expect(relaunchedSQL.input.isEmpty)
+        #expect(relaunchedSQL.output.isEmpty)
+        #expect(relaunchedSQL.error == nil)
+        let relaunchedYAML = relaunched.model(for: YAMLPrettifyToolWorkspaceModel.key)
+        #expect(relaunchedYAML.sortKeys)
+        #expect(relaunchedYAML.input.isEmpty)
+        let relaunchedXML = relaunched.model(for: XMLFormatterToolWorkspaceModel.key)
+        #expect(relaunchedXML.formatMode == .four)
+        #expect(relaunchedXML.input.isEmpty)
+        let relaunchedHTML = relaunched.model(for: HTMLToMarkdownToolWorkspaceModel.key)
+        #expect(!relaunchedHTML.showsRenderedPreview)
+        #expect(relaunchedHTML.session.urlText.isEmpty)
+        #expect(relaunchedHTML.session.inputHTML.isEmpty)
+        #expect(relaunchedHTML.session.markdown.isEmpty)
+        let relaunchedDocker = relaunched.model(for: DockerConversionToolWorkspaceModel.key)
+        #expect(relaunchedDocker.direction == .composeToRun)
+        #expect(relaunchedDocker.input.isEmpty)
+        let relaunchedEmoji = relaunched.model(for: EmojiToolWorkspaceModel.key)
+        #expect(relaunchedEmoji.toneIndex == 3)
+        #expect(relaunchedEmoji.query.isEmpty)
+        let relaunchedRegex = relaunched.model(for: RegexToolWorkspaceModel.key)
+        #expect(relaunchedRegex.pattern.isEmpty)
+        #expect(relaunchedRegex.text.isEmpty)
+        #expect(relaunchedRegex.flags == "g")
+        let relaunchedDiff = relaunched.model(for: IndexTextDiffSegment.key)
+        #expect(relaunchedDiff.left.isEmpty)
+        #expect(relaunchedDiff.right.isEmpty)
+        #expect(relaunchedDiff.diffRows.isEmpty)
+        let reloadedValues = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((reloadedValues as NSDictionary).isEqual(to: expectedValues))
+    }
+
     private static func defaults() -> UserDefaults {
+        defaultsWithSuiteName().0
+    }
+
+    private static func defaultsWithSuiteName() -> (UserDefaults, String) {
         let suiteName = "TextDevelopmentWorkspaceRetentionTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
-        return defaults
+        return (defaults, suiteName)
     }
 }
 

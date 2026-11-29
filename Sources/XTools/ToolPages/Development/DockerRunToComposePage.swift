@@ -7,6 +7,11 @@ final class DockerConversionToolWorkspaceModel: ObservableObject {
         DockerConversionToolWorkspaceModel(preferences: preferences)
     }
 
+    private static let directionPreference = ToolPreferenceKey<Direction>.rawRepresentable(
+        "tools.dockerConversion.direction.v1",
+        default: .runToCompose
+    )
+
     enum Direction: String, CaseIterable, Sendable {
         case runToCompose = "run-to-compose"
         case composeToRun = "compose-to-run"
@@ -32,7 +37,7 @@ final class DockerConversionToolWorkspaceModel: ObservableObject {
         didSet {
             guard direction != oldValue else { return }
             execution.sourceDidChange()
-            preferences.set(direction.rawValue, for: TextDevelopmentToolPreferenceKeys.dockerConversionDirection)
+            preferences.set(direction, for: Self.directionPreference)
         }
     }
 
@@ -45,7 +50,7 @@ final class DockerConversionToolWorkspaceModel: ObservableObject {
 
     init(preferences: ToolPreferenceStore = ToolPreferenceStore(defaults: .standard)) {
         self.preferences = preferences
-        direction = Direction(rawValue: preferences.value(for: TextDevelopmentToolPreferenceKeys.dockerConversionDirection)) ?? .runToCompose
+        direction = preferences.value(for: Self.directionPreference)
     }
 
     func clear() {

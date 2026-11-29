@@ -6,6 +6,11 @@ final class EncodingHubWorkspaceModel: ObservableObject {
         EncodingHubWorkspaceModel(preferences: preferences)
     }
 
+    private static let segmentPreference = ToolPreferenceKey<Segment>.rawRepresentable(
+        "tools.encoding.segment.v1",
+        default: .base64
+    )
+
     /// Hub 分段：rawValue 即 IndexSegmentedControl 的 item id，
     /// 顺序 Base64 | URL | ASCII/二进制 | Unicode（合并前注册表顺序）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
@@ -38,7 +43,7 @@ final class EncodingHubWorkspaceModel: ObservableObject {
     @Published var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
-            preferences.set(segment.rawValue, for: TextDevelopmentToolPreferenceKeys.encodingSegment)
+            preferences.set(segment, for: Self.segmentPreference)
         }
     }
 
@@ -46,7 +51,7 @@ final class EncodingHubWorkspaceModel: ObservableObject {
 
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences
-        segment = Segment(rawValue: preferences.value(for: TextDevelopmentToolPreferenceKeys.encodingSegment)) ?? .base64
+        segment = preferences.value(for: Self.segmentPreference)
     }
 }
 

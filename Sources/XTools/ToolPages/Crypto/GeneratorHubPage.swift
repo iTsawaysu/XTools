@@ -6,6 +6,11 @@ final class GeneratorHubWorkspaceModel: ObservableObject {
         GeneratorHubWorkspaceModel(preferences: preferences)
     }
 
+    private static let segmentPreference = ToolPreferenceKey<Segment>.rawRepresentable(
+        "tools.generator.segment.v1",
+        default: .token
+    )
+
     /// Hub 分段：rawValue 即 IndexSegmentedControl 的 item id，
     /// 顺序 Token | UUID | 密码（用户确认顺序，亦为合并前注册表顺序）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
@@ -35,7 +40,7 @@ final class GeneratorHubWorkspaceModel: ObservableObject {
     @Published var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
-            preferences.set(segment.rawValue, for: TextDevelopmentToolPreferenceKeys.generatorSegment)
+            preferences.set(segment, for: Self.segmentPreference)
         }
     }
 
@@ -43,7 +48,7 @@ final class GeneratorHubWorkspaceModel: ObservableObject {
 
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences
-        segment = Segment(rawValue: preferences.value(for: TextDevelopmentToolPreferenceKeys.generatorSegment)) ?? .token
+        segment = preferences.value(for: Self.segmentPreference)
     }
 }
 

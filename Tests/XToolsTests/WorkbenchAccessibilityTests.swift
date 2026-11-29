@@ -7,6 +7,127 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct WorkbenchAccessibilityTests {
+    @Test func dateWindowRestoresAndSwitchesBothModes() async throws {
+        let suite = "DateModeWindow.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rawKey = "tools.dateCalc.mode.v1"
+        defaults.set("offset", forKey: rawKey)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let workspace = repository.model(for: DateCalcToolWorkspaceModel.key)
+        let calendar = Calendar(identifier: .gregorian)
+        let start = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+        let end = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 10)))
+        workspace.session = DateCalcWorkspace(referenceDate: start)
+        workspace.session.setDiffRange(start: start, end: end)
+        #expect(workspace.mode == .offset)
+        #expect(workspace.session.resultDateText == "2026-01-31")
+        #expect(workspace.session.totalDaysText == "9 天")
+
+        let hosting = NSHostingView(rootView: IndexDateCalcPage()
+            .environmentObject(repository)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.pageAvailableHeight, 1100))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1400, height: 1100)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await activateSwiftUIAccessibilityClient()
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "mode=\(workspace.mode.rawValue) AX=\(accessibleText(in: window))"
+            }, condition)
+        }
+        try await wait("restored date offset panel") {
+            accessibleText(in: window).contains("2026-01-31")
+                && findAction("日期间隔", in: window) != nil
+        }
+        try #require(findAction("日期间隔", in: window)?.press() == true)
+        try await wait("interval mode and result") {
+            workspace.mode == .interval
+                && defaults.string(forKey: rawKey) == "interval"
+                && accessibleText(in: window).contains("9 天")
+        }
+        try #require(findAction("日期加减", in: window)?.press() == true)
+        try await wait("offset mode and result") {
+            workspace.mode == .offset
+                && defaults.string(forKey: rawKey) == "offset"
+                && accessibleText(in: window).contains("2026-01-31")
+        }
+        let restored = ToolWorkspaceRepository(defaults: defaults).model(for: DateCalcToolWorkspaceModel.key)
+        #expect(restored !== workspace)
+        #expect(restored.mode == .offset)
+        #expect((defaults.persistentDomain(forName: suite) ?? [:] as [String: Any]).keys.sorted() == [rawKey])
+    }
+
+    @Test func dockerWindowConvertsAndSwitchesPersistedDirection() async throws {
+        let suite = "DockerDirectionWindow.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rawKey = "tools.dockerConversion.direction.v1"
+        defaults.set("run-to-compose", forKey: rawKey)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let workspace = repository.model(for: DockerConversionToolWorkspaceModel.key)
+        #expect(workspace.direction == .runToCompose)
+        let hosting = NSHostingView(rootView: IndexDockerPage()
+            .environmentObject(repository)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.pageAvailableHeight, 1100))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1400, height: 1100)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "direction=\(workspace.direction.rawValue) output=\(workspace.output) error=\(workspace.error ?? "") AX=\(accessibleText(in: window))"
+            }, condition)
+        }
+        try await wait("Docker native editor") { findEditor(hosting)?.enclosingScrollView != nil }
+        try await activateSwiftUIAccessibilityClient()
+        let editor = try #require(findEditor(hosting))
+        try #require(window.makeFirstResponder(editor))
+        let command = "docker run -d --name web nginx:latest"
+        editor.insertText(command, replacementRange: NSRange(location: 0, length: 0))
+        try await wait("run command and conversion action") {
+            workspace.input == command && findAction("转换（⌘↩）", in: window)?.isEnabled == true
+        }
+        try #require(findAction("转换（⌘↩）", in: window)?.press() == true)
+        try await wait("run produces Compose service") {
+            workspace.execution.isOutputFresh && !workspace.execution.isRunning
+                && workspace.output.contains("services:")
+                && workspace.output.contains("image: \"nginx:latest\"")
+                && workspace.output.contains("container_name: web")
+        }
+        #expect(workspace.error == nil)
+        #expect(workspace.warning == nil)
+        let yaml = workspace.output
+        editor.insertText(yaml, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+        try await wait("source edit keeps stale output") {
+            workspace.input == yaml && workspace.output == yaml && !workspace.execution.isOutputFresh
+        }
+        try #require(findAction("Compose → Run", in: window)?.press() == true)
+        try await wait("direction binding automatically converts existing output") {
+            workspace.direction == .composeToRun
+                && defaults.string(forKey: rawKey) == "compose-to-run"
+                && workspace.execution.isOutputFresh && !workspace.execution.isRunning
+                && workspace.output == "# 服务命令\ndocker run -d --name web nginx:latest"
+        }
+        #expect(workspace.error == nil)
+        #expect(workspace.warning == nil)
+        let restored = ToolWorkspaceRepository(defaults: defaults).model(for: DockerConversionToolWorkspaceModel.key)
+        #expect(restored !== workspace)
+        #expect(restored.direction == .composeToRun)
+        #expect(restored.input.isEmpty)
+        #expect(restored.output.isEmpty)
+        #expect((defaults.persistentDomain(forName: suite) ?? [:] as [String: Any]).keys.sorted() == [rawKey])
+    }
+
     @Test func hashWindowSwitchesEveryEncodingAndCopiesAllDigests() async throws {
         let suite = "HashEncodingWindow.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

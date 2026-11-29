@@ -199,10 +199,10 @@ extension ToolRegistry {
                 systemImage: "text.quote",
                 keywords: ["encode", "decode", "text", "convert"],
                 aliases: [
-                    ToolAlias("Base64", matching: ["base64"], segment: EncodingHubWorkspaceModel.Segment.base64.rawValue),
-                    ToolAlias("URL", matching: ["url", "percent"], segment: EncodingHubWorkspaceModel.Segment.url.rawValue),
-                    ToolAlias("ASCII/二进制", matching: ["ascii", "binary", "二进制"], segment: "ascii"),
-                    ToolAlias("Unicode", matching: ["unicode", "escape"], segment: "unicode")
+                    ToolAlias(EncodingHubWorkspaceModel.Segment.base64.label, matching: ["base64"], segment: EncodingHubWorkspaceModel.Segment.base64.rawValue),
+                    ToolAlias(EncodingHubWorkspaceModel.Segment.url.label, matching: ["url", "percent"], segment: EncodingHubWorkspaceModel.Segment.url.rawValue),
+                    ToolAlias(EncodingHubWorkspaceModel.Segment.ascii.label, matching: ["ascii", "binary", "二进制"], segment: EncodingHubWorkspaceModel.Segment.ascii.rawValue),
+                    ToolAlias(EncodingHubWorkspaceModel.Segment.unicode.label, matching: ["unicode", "escape"], segment: EncodingHubWorkspaceModel.Segment.unicode.rawValue)
                 ],
                 pasteRoutes: [
                     .init(kind: .urlEncoded, message: "剪贴板里是 URL 编码文本", hubSegment: EncodingHubWorkspaceModel.Segment.url.rawValue),
@@ -297,9 +297,9 @@ extension ToolRegistry {
                 systemImage: "shuffle",
                 keywords: ["random", "secret", "generate", "unique", "identifier", "随机", "生成", "强度"],
                 aliases: [
-                    ToolAlias("Token", matching: ["token"], segment: "token"),
-                    ToolAlias("UUID", matching: ["uuid", "guid"], segment: "uuid"),
-                    ToolAlias("密码", matching: ["password"], segment: "password")
+                    ToolAlias(GeneratorHubWorkspaceModel.Segment.token.label, matching: ["token"], segment: GeneratorHubWorkspaceModel.Segment.token.rawValue),
+                    ToolAlias(GeneratorHubWorkspaceModel.Segment.uuid.label, matching: ["uuid", "guid"], segment: GeneratorHubWorkspaceModel.Segment.uuid.rawValue),
+                    ToolAlias(GeneratorHubWorkspaceModel.Segment.password.label, matching: ["password"], segment: GeneratorHubWorkspaceModel.Segment.password.rawValue)
                 ]
             ) {
                 IndexGeneratorHubPage()
@@ -313,10 +313,10 @@ extension ToolRegistry {
                 systemImage: "curlybraces.square",
                 keywords: ["format", "prettify", "beautify", "minify", "compress", "格式化", "美化", "压缩"],
                 aliases: [
-                    ToolAlias("JSON", matching: ["json"], segment: FormatterHubWorkspaceModel.Segment.json.rawValue),
-                    ToolAlias("XML", matching: ["xml"], segment: FormatterHubWorkspaceModel.Segment.xml.rawValue),
-                    ToolAlias("YAML", matching: ["yaml", "yml"], segment: "yaml"),
-                    ToolAlias("SQL", matching: ["sql"], segment: "sql")
+                    ToolAlias(FormatterHubWorkspaceModel.Segment.json.label, matching: ["json"], segment: FormatterHubWorkspaceModel.Segment.json.rawValue),
+                    ToolAlias(FormatterHubWorkspaceModel.Segment.xml.label, matching: ["xml"], segment: FormatterHubWorkspaceModel.Segment.xml.rawValue),
+                    ToolAlias(FormatterHubWorkspaceModel.Segment.yaml.label, matching: ["yaml", "yml"], segment: FormatterHubWorkspaceModel.Segment.yaml.rawValue),
+                    ToolAlias(FormatterHubWorkspaceModel.Segment.sql.label, matching: ["sql"], segment: FormatterHubWorkspaceModel.Segment.sql.rawValue)
                 ],
                 pasteRoutes: [
                     .init(kind: .json, message: "剪贴板里是 JSON", hubSegment: FormatterHubWorkspaceModel.Segment.json.rawValue),
@@ -332,8 +332,8 @@ extension ToolRegistry {
                 systemImage: "square.split.2x1",
                 keywords: ["diff", "compare", "difference", "对比"],
                 aliases: [
-                    ToolAlias("JSON", matching: ["json"], segment: "json"),
-                    ToolAlias("文本", matching: ["text"], segment: "text")
+                    ToolAlias(DiffHubWorkspaceModel.Segment.json.label, matching: ["json"], segment: DiffHubWorkspaceModel.Segment.json.rawValue),
+                    ToolAlias(DiffHubWorkspaceModel.Segment.text.label, matching: ["text"], segment: DiffHubWorkspaceModel.Segment.text.rawValue)
                 ]
             ) {
                 IndexDiffHubPage()
@@ -453,11 +453,11 @@ extension ToolRegistry {
                     "generate", "生成", "水印"
                 ],
                 aliases: [
-                    ToolAlias("格式转换", matching: ["convert", "format", "转换", "png", "jpg", "webp"], segment: "convert"),
-                    ToolAlias("压缩", matching: ["compress", "optimize", "压缩"], segment: "compress"),
-                    ToolAlias("灰度", matching: ["grayscale", "filter", "灰度"], segment: "grayscale"),
-                    ToolAlias("水印", matching: ["watermark", "水印"], segment: "watermark"),
-                    ToolAlias("Favicon", matching: ["favicon", "icon", "图标"], segment: "favicon")
+                    ToolAlias(ImageHubWorkspaceModel.Segment.convert.label, matching: ["convert", "format", "转换", "png", "jpg", "webp"], segment: ImageHubWorkspaceModel.Segment.convert.rawValue),
+                    ToolAlias(ImageHubWorkspaceModel.Segment.compress.label, matching: ["compress", "optimize", "压缩"], segment: ImageHubWorkspaceModel.Segment.compress.rawValue),
+                    ToolAlias(ImageHubWorkspaceModel.Segment.grayscale.label, matching: ["grayscale", "filter", "灰度"], segment: ImageHubWorkspaceModel.Segment.grayscale.rawValue),
+                    ToolAlias(ImageHubWorkspaceModel.Segment.watermark.label, matching: ["watermark", "水印"], segment: ImageHubWorkspaceModel.Segment.watermark.rawValue),
+                    ToolAlias(ImageHubWorkspaceModel.Segment.favicon.label, matching: ["favicon", "icon", "图标"], segment: ImageHubWorkspaceModel.Segment.favicon.rawValue)
                 ]
             ) {
                 IndexImageHubPage()

@@ -7,6 +7,11 @@ final class DateCalcToolWorkspaceModel: ObservableObject {
         DateCalcToolWorkspaceModel(preferences: preferences)
     }
 
+    private static let modePreference = ToolPreferenceKey<Mode>.rawRepresentable(
+        "tools.dateCalc.mode.v1",
+        default: .interval
+    )
+
     enum Mode: String, CaseIterable, Sendable {
         case interval
         case offset
@@ -30,7 +35,7 @@ final class DateCalcToolWorkspaceModel: ObservableObject {
     @Published var mode: Mode {
         didSet {
             guard mode != oldValue else { return }
-            preferences.set(mode.rawValue, for: TextDevelopmentToolPreferenceKeys.dateCalcMode)
+            preferences.set(mode, for: Self.modePreference)
         }
     }
 
@@ -40,7 +45,7 @@ final class DateCalcToolWorkspaceModel: ObservableObject {
 
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences
-        mode = Mode(rawValue: preferences.value(for: TextDevelopmentToolPreferenceKeys.dateCalcMode)) ?? .interval
+        mode = preferences.value(for: Self.modePreference)
     }
 }
 
