@@ -67,15 +67,7 @@ enum AppThemePreference: String, CaseIterable {
     }
 }
 
-enum SidebarVisibility: Equatable {
+enum SidebarVisibility: String, Equatable {
     case visible
     case hidden
-
-    init(preferenceValue: String) {
-        self = preferenceValue == "hidden" ? .hidden : .visible
-    }
-
-    var preferenceValue: String {
-        self == .hidden ? "hidden" : "visible"
-    }
 }

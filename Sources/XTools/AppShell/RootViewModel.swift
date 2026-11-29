@@ -20,7 +20,7 @@ final class RootViewModel: ObservableObject {
     @Published var sidebarVisibility: SidebarVisibility {
         didSet {
             guard oldValue != sidebarVisibility else { return }
-            preferences?.set(sidebarVisibility.preferenceValue, for: AppShellPreferenceKeys.sidebarVisibility)
+            preferences?.set(sidebarVisibility, for: Self.sidebarVisibilityPreference)
         }
     }
     @Published private(set) var searchFocusToken = 0
@@ -34,6 +34,11 @@ final class RootViewModel: ObservableObject {
     var commandPaletteFocusToken: Int { commandPalettePresentation.focusToken }
     var commandPalettePresentationSession: Int { commandPalettePresentation.session }
 
+    private static let sidebarVisibilityPreference = ToolPreferenceKey<SidebarVisibility>.rawRepresentable(
+        "tools.shell.sidebarVisibility.v1",
+        default: .visible
+    )
+
     private let preferences: ToolPreferenceStore?
 
     init(preferences: ToolPreferenceStore? = nil) {
@@ -41,8 +46,8 @@ final class RootViewModel: ObservableObject {
         let startup = Self.startupSelection(preferences: preferences)
         self.selectedToolID = startup.toolID
         self.autoResumeLastTool = startup.autoResume
-        let sidebarPreference = preferences?.value(for: AppShellPreferenceKeys.sidebarVisibility) ?? "visible"
-        self.sidebarVisibility = SidebarVisibility(preferenceValue: sidebarPreference)
+        self.sidebarVisibility = preferences?.value(for: Self.sidebarVisibilityPreference)
+            ?? Self.sidebarVisibilityPreference.defaultValue
     }
 
     static func startupSelection(preferences: ToolPreferenceStore?) -> (autoResume: Bool, toolID: ToolID?) {

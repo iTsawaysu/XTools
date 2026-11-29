@@ -170,12 +170,6 @@ enum AppShellPreferenceKeys {
         default: ""
     )
 
-    static let sidebarVisibility = ToolPreferenceKey<String>.string(
-        "tools.shell.sidebarVisibility.v1",
-        default: "visible",
-        allowedValues: ["visible", "hidden"]
-    )
-
     /// JSON-encoded palette launch ring (`PaletteRecentsStore`).
     static let paletteRecents = ToolPreferenceKey<String>.string(
         "tools.palette.recents.v1",
