@@ -382,6 +382,151 @@ struct WorkbenchAccessibilityTests {
         return pixels
     }
 
+    @Test func sensitiveRangeObfuscatorNumberInputsClampIndependently() async throws {
+        let suite = "SensitiveRangeObfuscator.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let firstKey = "tools.stringObfuscator.keepFirst.v1"
+        let lastKey = "tools.stringObfuscator.keepLast.v1"
+        let sentinelKey = "sensitive-range-window.sentinel"
+        defaults.setPersistentDomain([firstKey: 2, lastKey: 7, sentinelKey: "keep-obfuscator"], forName: suite)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let model = repository.model(for: StringObfuscatorToolWorkspaceModel.key)
+        try await sensitiveRangeHost(IndexStringObfuscatorPage().environmentObject(repository)) { hosting, window in
+            try await waitUntil(hosting, stage: "Obfuscator numeric fields", diagnostics: {
+                "first=\(model.keepFirst) last=\(model.keepLast) AX=\(accessibleText(in: window))"
+            }) {
+                sensitiveRangeFields(in: hosting, window: window).filter { $0.placeholderString == "0" }.count == 2
+            }
+            let fields = sensitiveRangeFields(in: hosting, window: window)
+                .filter { $0.placeholderString == "0" }
+                .sorted { $0.convert($0.bounds, to: hosting).minX < $1.convert($1.bounds, to: hosting).minX }
+            try #require(fields.count == 2)
+            #expect(fields[0].stringValue == "2")
+            #expect(fields[1].stringValue == "7")
+            #expect(model.keepFirst == 2 && model.keepLast == 7)
+
+            for (index, key) in [(0, firstKey), (1, lastKey)] {
+                let other = index == 0 ? model.keepLast : model.keepFirst
+                for (text, expected) in [("0", 0), ("999", 20)] {
+                    try await sensitiveRangeReplaceNumber(text, in: fields[index], hosting: hosting, window: window)
+                    try await waitUntil(hosting, stage: "Obfuscator \(key) commits \(expected)", diagnostics: {
+                        "fields=\(fields.map(\.stringValue)) first=\(model.keepFirst) last=\(model.keepLast)"
+                    }) {
+                        (index == 0 ? model.keepFirst : model.keepLast) == expected
+                            && fields[index].stringValue == String(expected)
+                    }
+                    #expect((index == 0 ? model.keepLast : model.keepFirst) == other)
+                    #expect(defaults.object(forKey: key) as? Int == expected)
+                    let expectedDomain: [String: Any] = [
+                        firstKey: model.keepFirst, lastKey: model.keepLast, sentinelKey: "keep-obfuscator"
+                    ]
+                    #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+                }
+            }
+        }
+    }
+
+    @Test func sensitiveRangeTokenLengthAndQuantityControlsClamp() async throws {
+        let suite = "SensitiveRangeToken.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let lengthKey = "tools.tokenGenerator.length.v1"
+        let quantityKey = "tools.tokenGenerator.quantity.v1"
+        let sentinelKey = "sensitive-range-window.sentinel"
+        defaults.setPersistentDomain([lengthKey: 32, quantityKey: 1, sentinelKey: "keep-token"], forName: suite)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let model = repository.model(for: TokenGeneratorToolWorkspaceModel.key)
+        try await sensitiveRangeHost(IndexTokenGeneratorSegment().environmentObject(repository)) { hosting, window in
+            try await waitUntil(hosting, stage: "Token length field", diagnostics: {
+                "length=\(model.length) quantity=\(model.quantity) error=\(model.error ?? "nil")"
+            }) {
+                sensitiveRangeFields(in: hosting, window: window).filter { $0.placeholderString == "1" }.count == 1
+                    && model.tokens.count == 1
+            }
+            let field = try #require(sensitiveRangeFields(in: hosting, window: window).first { $0.placeholderString == "1" })
+            #expect(field.stringValue == "32")
+            for (text, expected) in [("0", 1), ("999", 512)] {
+                try await sensitiveRangeReplaceNumber(text, in: field, hosting: hosting, window: window)
+                try await waitUntil(hosting, stage: "Token length \(expected)", diagnostics: {
+                    "field=\(field.stringValue) length=\(model.length) lengths=\(model.tokens.map(\.count)) error=\(model.error ?? "nil")"
+                }) {
+                    model.length == expected && field.stringValue == String(expected)
+                        && model.tokens.count == model.quantity
+                        && model.tokens.allSatisfy { $0.count == expected } && model.error == nil
+                }
+                #expect(defaults.object(forKey: lengthKey) as? Int == expected)
+            }
+            try await sensitiveRangeQuantityBounds(
+                hosting: hosting, window: window, defaults: defaults, key: quantityKey, maximum: 20,
+                quantity: { model.quantity }, generatedCount: { model.tokens.count }, error: { model.error }
+            )
+            #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: [
+                lengthKey: 512, quantityKey: 20, sentinelKey: "keep-token"
+            ]))
+        }
+    }
+
+    @Test func sensitiveRangePasswordLengthAndQuantityControlsClamp() async throws {
+        let suite = "SensitiveRangePassword.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let lengthKey = "tools.passwordGenerator.length.v1"
+        let quantityKey = "tools.passwordGenerator.quantity.v1"
+        let sentinelKey = "sensitive-range-window.sentinel"
+        defaults.setPersistentDomain([lengthKey: 16, quantityKey: 5, sentinelKey: "keep-password"], forName: suite)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let model = repository.model(for: PasswordGeneratorToolWorkspaceModel.key)
+        try await sensitiveRangeHost(IndexPasswordGeneratorSegment().environmentObject(repository)) { hosting, window in
+            try await waitUntil(hosting, stage: "Password length field", diagnostics: {
+                "length=\(model.length) quantity=\(model.quantity) error=\(model.error ?? "nil")"
+            }) {
+                sensitiveRangeFields(in: hosting, window: window).filter { $0.placeholderString == "8" }.count == 1
+                    && model.passwords.count == 5
+            }
+            let field = try #require(sensitiveRangeFields(in: hosting, window: window).first { $0.placeholderString == "8" })
+            #expect(field.stringValue == "16")
+            for (text, expected) in [("0", 8), ("999", 128)] {
+                try await sensitiveRangeReplaceNumber(text, in: field, hosting: hosting, window: window)
+                try await waitUntil(hosting, stage: "Password length \(expected)", diagnostics: {
+                    "field=\(field.stringValue) length=\(model.length) lengths=\(model.passwords.map { $0.value.count }) error=\(model.error ?? "nil")"
+                }) {
+                    model.length == expected && field.stringValue == String(expected)
+                        && model.passwords.count == model.quantity
+                        && model.passwords.allSatisfy { $0.value.count == expected } && model.error == nil
+                }
+                #expect(defaults.object(forKey: lengthKey) as? Int == expected)
+            }
+            try await sensitiveRangeQuantityBounds(
+                hosting: hosting, window: window, defaults: defaults, key: quantityKey, maximum: 20,
+                quantity: { model.quantity }, generatedCount: { model.passwords.count }, error: { model.error }
+            )
+            #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: [
+                lengthKey: 128, quantityKey: 20, sentinelKey: "keep-password"
+            ]))
+        }
+    }
+
+    @Test func sensitiveRangeUUIDQuantityControlClamps() async throws {
+        let suite = "SensitiveRangeUUID.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let quantityKey = "tools.uuidGenerator.quantity.v1"
+        let sentinelKey = "sensitive-range-window.sentinel"
+        defaults.setPersistentDomain([quantityKey: 8, sentinelKey: "keep-uuid"], forName: suite)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let model = repository.model(for: UUIDGeneratorToolWorkspaceModel.key)
+        try await sensitiveRangeHost(IndexUUIDGeneratorSegment().environmentObject(repository)) { hosting, window in
+            try await sensitiveRangeQuantityBounds(
+                hosting: hosting, window: window, defaults: defaults, key: quantityKey, maximum: 32,
+                quantity: { model.quantity }, generatedCount: { model.values.count }, error: { model.error }
+            )
+            #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: [
+                quantityKey: 32, sentinelKey: "keep-uuid"
+            ]))
+        }
+    }
+
     @Test func integerBaseWindowRestoresAndPressesEveryInputBase() async throws {
         let suite = "IntegerInputBaseWindow.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -1143,6 +1288,106 @@ struct WorkbenchAccessibilityTests {
         #expect(findEditor(hosting) === editor)
         #expect(scrollView.convert(scrollView.bounds, to: hosting) == originalFrame)
         #expect(editor.string.utf8.elementsEqual(originalText.utf8))
+    }
+
+    private func sensitiveRangeHost<Content: View>(
+        _ content: Content,
+        exercise: @MainActor (NSView, NSWindow) async throws -> Void
+    ) async throws {
+        let hosting = NSHostingView(rootView: content
+            .environment(\.toolPageEntryGeneration, 1)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.pageAvailableHeight, 1000))
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(x: 0, y: 0, width: 1400, height: 1000)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await activateSwiftUIAccessibilityClient()
+        try await exercise(hosting, window)
+    }
+
+    private func sensitiveRangeFields(in view: NSView, window: NSWindow) -> [IndexCaretTextField] {
+        var fields: [IndexCaretTextField] = []
+        if let field = view as? IndexCaretTextField, field.window === window, field.isEditable,
+           !field.isHiddenOrHasHiddenAncestor, !field.visibleRect.isEmpty {
+            fields.append(field)
+        }
+        for child in view.subviews {
+            fields.append(contentsOf: sensitiveRangeFields(in: child, window: window))
+        }
+        return fields
+    }
+
+    private func sensitiveRangeReplaceNumber(
+        _ text: String, in field: IndexCaretTextField, hosting: NSView, window: NSWindow
+    ) async throws {
+        try #require(window.makeFirstResponder(field))
+        field.selectText(nil)
+        try await waitUntil(hosting, stage: "numeric field editor owns focus", diagnostics: {
+            "field=\(field.stringValue) currentEditor=\(String(describing: field.currentEditor())) first=\(String(describing: window.firstResponder))"
+        }) {
+            guard let editor = field.currentEditor() else { return false }
+            return window.firstResponder === editor
+        }
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+        field.validateEditing()
+        let delegate = try #require(field.delegate)
+        delegate.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+        try #require(delegate.control?(
+            field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))
+        ) == true)
+    }
+
+    private func sensitiveRangeQuantityBounds(
+        hosting: NSView, window: NSWindow, defaults: UserDefaults, key: String, maximum: Int,
+        quantity: @MainActor () -> Int,
+        generatedCount: @MainActor () -> Int,
+        error: @MainActor () -> String?
+    ) async throws {
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "quantity=\(quantity()) generated=\(generatedCount()) error=\(error() ?? "nil") AX=\(accessibleText(in: window))"
+            }, condition)
+        }
+        try await wait("quantity controls and initial generation") {
+            findAction("减少", in: window) != nil && findAction("增加", in: window) != nil
+                && generatedCount() == quantity() && error() == nil
+        }
+        func press(_ label: String, expecting target: Int) async throws {
+            let button = try #require(findAction(label, in: window))
+            try #require(button.isEnabled)
+            try #require(button.press())
+            try await wait("quantity \(target)") {
+                quantity() == target && generatedCount() == target && error() == nil
+            }
+            #expect(defaults.object(forKey: key) as? Int == target)
+        }
+        while quantity() > 1 {
+            try await press("减少", expecting: quantity() - 1)
+        }
+        try await wait("lower quantity endpoint disables decrement") {
+            findAction("减少", in: window)?.isEnabled == false
+                && findAction("增加", in: window)?.isEnabled == true
+        }
+        #expect(quantity() == 1)
+        #expect(defaults.object(forKey: key) as? Int == 1)
+        try await press("增加", expecting: 2)
+        while quantity() < maximum {
+            try await press("增加", expecting: quantity() + 1)
+        }
+        try await wait("upper quantity endpoint disables increment") {
+            findAction("增加", in: window)?.isEnabled == false
+                && findAction("减少", in: window)?.isEnabled == true
+        }
+        #expect(quantity() == maximum)
+        #expect(defaults.object(forKey: key) as? Int == maximum)
+        try await press("减少", expecting: maximum - 1)
+        try await press("增加", expecting: maximum)
     }
 
     private static let accessibilityApplicationReady: Void = {

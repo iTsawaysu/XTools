@@ -56,8 +56,6 @@ struct IndexUUIDGeneratorSegment: View {
 /// the staggered row pop-in.
 private struct IndexUUIDWorkspaceContent: View {
     @Environment(\.toolPageEntryGeneration) private var entryGeneration
-    /// Prototype v3 parameter bounds (stepper clamps 1…32).
-    private static let quantityRange = 1...32
 
     @ObservedObject var workspace: UUIDGeneratorToolWorkspaceModel
     @State private var motionGeneration = 0
@@ -90,7 +88,7 @@ private struct IndexUUIDWorkspaceContent: View {
     private var parameterBar: some View {
         HStack(spacing: 10) {
             IndexOptionLabel("数量")
-            IndexStepperInput(value: $workspace.quantity, range: Self.quantityRange)
+            IndexStepperInput(value: $workspace.quantity, range: SensitiveToolPreferenceKeys.uuidQuantityRange)
                 .onChange(of: workspace.quantity) { _, _ in generate() }
 
             IndexOptionLabel("版本")

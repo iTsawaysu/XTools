@@ -130,7 +130,7 @@ struct SensitiveValueSessionRetentionTests {
         forbiddenValues.append(obfuscator.output)
 
         let domain = defaults.persistentDomain(forName: suiteName) ?? [:]
-        #expect(Set(domain.keys).isSubset(of: Set(SensitiveToolPreferenceKeys.allRawKeys)))
+        #expect(domain.isEmpty)
         for value in domain.values {
             let description = String(describing: value)
             for forbidden in forbiddenValues {
@@ -294,33 +294,108 @@ struct CryptoTransformWorkspaceRetentionTests {
     }
 
     @MainActor
-    @Test func sensitivePreferenceEnumerationContainsOnlyApprovedRecipeKeys() {
-        let expected = Set([
-            "tools.hashText.digestEncoding.v1",
-            "tools.stringObfuscator.keepFirst.v1",
-            "tools.stringObfuscator.keepLast.v1",
-            "tools.stringObfuscator.keepSpaces.v1",
-            "tools.stringObfuscator.replacementCharacter.v1",
-            "tools.tokenGenerator.mode.v1",
-            "tools.tokenGenerator.length.v1",
-            "tools.tokenGenerator.quantity.v1",
-            "tools.tokenGenerator.lowercaseEnabled.v1",
-            "tools.tokenGenerator.uppercaseEnabled.v1",
-            "tools.tokenGenerator.numbersEnabled.v1",
-            "tools.tokenGenerator.symbolsEnabled.v1",
-            "tools.uuidGenerator.quantity.v1",
-            "tools.uuidGenerator.version.v1",
-            "tools.passwordGenerator.length.v1",
-            "tools.passwordGenerator.quantity.v1",
-            "tools.passwordGenerator.lowercaseEnabled.v1",
-            "tools.passwordGenerator.uppercaseEnabled.v1",
-            "tools.passwordGenerator.numbersEnabled.v1",
-            "tools.passwordGenerator.symbolsEnabled.v1",
-            "tools.passwordGenerator.excludeAmbiguous.v1"
-        ])
+    @Test func sensitiveRecipesPersistExactApprovedValuesWithoutSensitiveContent() async throws {
+        let suiteName = "SensitiveRecipePersistenceAudit.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let hash = repository.model(for: HashTextToolWorkspaceModel.key)
+        let obfuscator = repository.model(for: StringObfuscatorToolWorkspaceModel.key)
+        let token = repository.model(for: TokenGeneratorToolWorkspaceModel.key)
+        let uuid = repository.model(for: UUIDGeneratorToolWorkspaceModel.key)
+        let password = repository.model(for: PasswordGeneratorToolWorkspaceModel.key)
+        let jwt = repository.model(for: JWTToolWorkspaceModel.key)
+        let basicAuth = repository.model(for: BasicAuthToolWorkspaceModel.key)
+        let encryption = repository.model(for: TextEncryptionToolWorkspaceModel.key)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
 
-        #expect(Set(SensitiveToolPreferenceKeys.allRawKeys) == expected)
-        for rawKey in SensitiveToolPreferenceKeys.allRawKeys {
+        hash.encoding = .base64url
+        obfuscator.keepFirst = 2
+        obfuscator.keepLast = 1
+        obfuscator.keepSpaces = false
+        obfuscator.setReplacementCharacter("#")
+        token.mode = .hex
+        token.length = 24
+        token.quantity = 2
+        token.lower = false
+        token.upper = false
+        token.numbers = false
+        token.symbols = true
+        uuid.version = .v7
+        uuid.quantity = 3
+        password.length = 20
+        password.quantity = 2
+        password.lower = false
+        password.upper = false
+        password.numbers = false
+        password.symbols = true
+        password.excludeAmbiguous = false
+
+        hash.input = "hash-input-never-persist"
+        obfuscator.input = "obfuscator-input-never-persist"
+        jwt.session.generateSecret = "0123456789abcdef0123456789abcdef"
+        jwt.session.generatePayload = #"{"sub":"jwt-payload-never-persist"}"#
+        jwt.session.refreshGeneration()
+        jwt.session.parseInput = jwt.session.generatedToken
+        jwt.session.parseSecret = jwt.session.generateSecret
+        jwt.session.parse()
+        basicAuth.session.username = "basic-user-never-persist"
+        basicAuth.session.password = "basic-password-never-persist"
+        basicAuth.session.parseInput = basicAuth.session.output
+        basicAuth.session.parse()
+        encryption.input = "plaintext-never-persist"
+        encryption.password = "encryption-key-never-persist"
+        encryption.run()
+        token.generate()
+        password.generate()
+        uuid.generate()
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(5))
+        while (hash.isComputing || encryption.output.isEmpty) && clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(!hash.isComputing)
+        try #require(!hash.digests.isEmpty)
+        try #require(!obfuscator.output.isEmpty)
+        try #require(!jwt.session.generatedToken.isEmpty)
+        try #require(!jwt.session.parsedPayload.isEmpty)
+        try #require(jwt.session.verificationResult?.signatureStatus == .verified)
+        try #require(!basicAuth.session.output.isEmpty)
+        try #require(basicAuth.session.parsedCredentials != nil)
+        try #require(!encryption.output.isEmpty)
+        try #require(token.tokens.count == 2)
+        try #require(password.passwords.count == 2)
+        try #require(uuid.values.count == 3)
+
+        let expectedValues: [String: Any] = [
+            "tools.hashText.digestEncoding.v1": "base64url",
+            "tools.stringObfuscator.keepFirst.v1": 2,
+            "tools.stringObfuscator.keepLast.v1": 1,
+            "tools.stringObfuscator.keepSpaces.v1": false,
+            "tools.stringObfuscator.replacementCharacter.v1": "#",
+            "tools.tokenGenerator.mode.v1": "hex",
+            "tools.tokenGenerator.length.v1": 24,
+            "tools.tokenGenerator.quantity.v1": 2,
+            "tools.tokenGenerator.lowercaseEnabled.v1": false,
+            "tools.tokenGenerator.uppercaseEnabled.v1": false,
+            "tools.tokenGenerator.numbersEnabled.v1": false,
+            "tools.tokenGenerator.symbolsEnabled.v1": true,
+            "tools.uuidGenerator.quantity.v1": 3,
+            "tools.uuidGenerator.version.v1": "v7",
+            "tools.passwordGenerator.length.v1": 20,
+            "tools.passwordGenerator.quantity.v1": 2,
+            "tools.passwordGenerator.lowercaseEnabled.v1": false,
+            "tools.passwordGenerator.uppercaseEnabled.v1": false,
+            "tools.passwordGenerator.numbersEnabled.v1": false,
+            "tools.passwordGenerator.symbolsEnabled.v1": true,
+            "tools.passwordGenerator.excludeAmbiguous.v1": false
+        ]
+        let persisted = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect(Set(persisted.keys) == Set(expectedValues.keys))
+        #expect((persisted as NSDictionary).isEqual(to: expectedValues))
+        for rawKey in persisted.keys {
             let normalized = rawKey.lowercased()
             #expect(!normalized.contains(".secret"))
             #expect(!normalized.contains(".input"))
@@ -330,6 +405,183 @@ struct CryptoTransformWorkspaceRetentionTests {
             #expect(!normalized.contains(".tokens"))
             #expect(!normalized.contains(".passwords"))
             #expect(!normalized.contains(".verification"))
+        }
+        let forbiddenValues = [
+            hash.input, obfuscator.input, obfuscator.output,
+            jwt.session.generateSecret, jwt.session.generatePayload, jwt.session.generatedToken,
+            jwt.session.parseInput, jwt.session.parseSecret,
+            jwt.session.parsedHeader, jwt.session.parsedPayload,
+            basicAuth.session.username, basicAuth.session.password,
+            basicAuth.session.output, basicAuth.session.parseInput,
+            encryption.input, encryption.password, encryption.output
+        ] + hash.digests.map { DigestEncoding.format($0.bytes, mode: .base64url) }
+            + token.tokens + password.passwords.map(\.value) + uuid.values
+        #expect(forbiddenValues.allSatisfy { !$0.isEmpty })
+        for value in persisted.values {
+            let description = String(describing: value)
+            for forbidden in forbiddenValues {
+                #expect(!description.contains(forbidden))
+            }
+        }
+
+        let relaunched = ToolWorkspaceRepository(defaults: defaults)
+        let restoredHash = relaunched.model(for: HashTextToolWorkspaceModel.key)
+        let restoredObfuscator = relaunched.model(for: StringObfuscatorToolWorkspaceModel.key)
+        let restoredToken = relaunched.model(for: TokenGeneratorToolWorkspaceModel.key)
+        let restoredUUID = relaunched.model(for: UUIDGeneratorToolWorkspaceModel.key)
+        let restoredPassword = relaunched.model(for: PasswordGeneratorToolWorkspaceModel.key)
+        #expect(restoredHash !== hash)
+        #expect(restoredHash.encoding == .base64url)
+        #expect(restoredHash.input.isEmpty)
+        #expect(restoredHash.digests.isEmpty)
+        #expect(!restoredHash.isComputing)
+        #expect(restoredObfuscator !== obfuscator)
+        #expect(restoredObfuscator.keepFirst == 2)
+        #expect(restoredObfuscator.keepLast == 1)
+        #expect(!restoredObfuscator.keepSpaces)
+        #expect(restoredObfuscator.replacementChar == "#")
+        #expect(restoredObfuscator.input.isEmpty)
+        #expect(restoredObfuscator.output.isEmpty)
+        #expect(restoredToken !== token)
+        #expect(restoredToken.mode == .hex)
+        #expect(restoredToken.length == 24)
+        #expect(restoredToken.quantity == 2)
+        #expect(!restoredToken.lower)
+        #expect(!restoredToken.upper)
+        #expect(!restoredToken.numbers)
+        #expect(restoredToken.symbols)
+        #expect(restoredToken.tokens.isEmpty)
+        #expect(restoredToken.error == nil)
+        #expect(!restoredToken.hasAttemptedGeneration)
+        #expect(restoredUUID !== uuid)
+        #expect(restoredUUID.version == .v7)
+        #expect(restoredUUID.quantity == 3)
+        #expect(restoredUUID.values.isEmpty)
+        #expect(restoredUUID.error == nil)
+        #expect(restoredUUID.lastGeneratedAt == nil)
+        #expect(restoredPassword !== password)
+        #expect(restoredPassword.length == 20)
+        #expect(restoredPassword.quantity == 2)
+        #expect(!restoredPassword.lower)
+        #expect(!restoredPassword.upper)
+        #expect(!restoredPassword.numbers)
+        #expect(restoredPassword.symbols)
+        #expect(!restoredPassword.excludeAmbiguous)
+        #expect(restoredPassword.passwords.isEmpty)
+        #expect(restoredPassword.error == nil)
+        #expect(!restoredPassword.hasAttemptedGeneration)
+
+        let restoredJWT = relaunched.model(for: JWTToolWorkspaceModel.key)
+        let restoredBasicAuth = relaunched.model(for: BasicAuthToolWorkspaceModel.key)
+        let restoredEncryption = relaunched.model(for: TextEncryptionToolWorkspaceModel.key)
+        #expect(restoredJWT !== jwt)
+        #expect(restoredJWT.session.mode == .parse)
+        #expect(restoredJWT.session.generateSecret.isEmpty)
+        #expect(restoredJWT.session.generatePayload == JWTWorkspaceSession.defaultGeneratePayload)
+        #expect(restoredJWT.session.generatedToken.isEmpty)
+        #expect(restoredJWT.session.parseInput.isEmpty)
+        #expect(restoredJWT.session.parseSecret.isEmpty)
+        #expect(restoredJWT.session.parsedHeader.isEmpty)
+        #expect(restoredJWT.session.parsedPayload.isEmpty)
+        #expect(restoredJWT.session.verificationResult == nil)
+        #expect(restoredBasicAuth !== basicAuth)
+        #expect(restoredBasicAuth.session.username.isEmpty)
+        #expect(restoredBasicAuth.session.password.isEmpty)
+        #expect(restoredBasicAuth.session.parseInput.isEmpty)
+        #expect(restoredBasicAuth.session.output.isEmpty)
+        #expect(restoredBasicAuth.session.parsedCredentials == nil)
+        #expect(restoredEncryption !== encryption)
+        #expect(restoredEncryption.input.isEmpty)
+        #expect(restoredEncryption.password.isEmpty)
+        #expect(restoredEncryption.output.isEmpty)
+        #expect(restoredEncryption.error == nil)
+        let persistedAfterReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((persistedAfterReload as NSDictionary).isEqual(to: expectedValues))
+    }
+
+    @MainActor
+    @Test func sensitiveRangeRecipesPreserveIndependentBoundsDefaultsAndDomains() throws {
+        let rules: [(
+            key: String, lower: Int, upper: Int, defaultValue: Int, writesUnchangedValue: Bool,
+            read: @MainActor (ToolWorkspaceRepository) -> Int,
+            write: @MainActor (ToolWorkspaceRepository, Int) -> Void
+        )] = [
+            ("tools.stringObfuscator.keepFirst.v1", 0, 20, 4, false,
+             { $0.model(for: StringObfuscatorToolWorkspaceModel.key).keepFirst },
+             { $0.model(for: StringObfuscatorToolWorkspaceModel.key).keepFirst = $1 }),
+            ("tools.stringObfuscator.keepLast.v1", 0, 20, 4, false,
+             { $0.model(for: StringObfuscatorToolWorkspaceModel.key).keepLast },
+             { $0.model(for: StringObfuscatorToolWorkspaceModel.key).keepLast = $1 }),
+            ("tools.tokenGenerator.length.v1", 1, 512, 32, true,
+             { $0.model(for: TokenGeneratorToolWorkspaceModel.key).length },
+             { $0.model(for: TokenGeneratorToolWorkspaceModel.key).length = $1 }),
+            ("tools.tokenGenerator.quantity.v1", 1, 20, 1, true,
+             { $0.model(for: TokenGeneratorToolWorkspaceModel.key).quantity },
+             { $0.model(for: TokenGeneratorToolWorkspaceModel.key).quantity = $1 }),
+            ("tools.passwordGenerator.length.v1", 8, 128, 16, true,
+             { $0.model(for: PasswordGeneratorToolWorkspaceModel.key).length },
+             { $0.model(for: PasswordGeneratorToolWorkspaceModel.key).length = $1 }),
+            ("tools.passwordGenerator.quantity.v1", 1, 20, 5, true,
+             { $0.model(for: PasswordGeneratorToolWorkspaceModel.key).quantity },
+             { $0.model(for: PasswordGeneratorToolWorkspaceModel.key).quantity = $1 }),
+            ("tools.uuidGenerator.quantity.v1", 1, 32, 8, true,
+             { $0.model(for: UUIDGeneratorToolWorkspaceModel.key).quantity },
+             { $0.model(for: UUIDGeneratorToolWorkspaceModel.key).quantity = $1 })
+        ]
+
+        for rule in rules {
+            let suiteName = "SensitiveNumericRange.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suiteName))
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            let sentinelKey = "sensitive-range-audit.sentinel"
+            let sentinel = "keep-unrelated-range-value"
+            defaults.set(sentinel, forKey: sentinelKey)
+            let pristine = ToolWorkspaceRepository(defaults: defaults)
+            #expect(rule.read(pristine) == rule.defaultValue)
+            #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: [
+                sentinelKey: sentinel
+            ]))
+
+            var samples = [rule.lower, rule.upper, rule.lower - 1, rule.upper + 1]
+            if !samples.contains(-1) { samples.append(-1) }
+            for stored in samples {
+                let expected: [String: Any] = [rule.key: stored, sentinelKey: sentinel]
+                defaults.setPersistentDomain(expected, forName: suiteName)
+                let repository = ToolWorkspaceRepository(defaults: defaults)
+                let expectedRead = (rule.lower...rule.upper).contains(stored) ? stored : rule.defaultValue
+                #expect(rule.read(repository) == expectedRead)
+                #expect(defaults.object(forKey: rule.key) as? Int == stored)
+                #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+
+                let freshDefaults = try #require(UserDefaults(suiteName: suiteName))
+                let reloaded = ToolWorkspaceRepository(defaults: freshDefaults)
+                #expect(rule.read(reloaded) == expectedRead)
+                #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+
+                rule.write(repository, expectedRead)
+                let sameValueWire = rule.writesUnchangedValue ? expectedRead : stored
+                #expect(rule.read(repository) == expectedRead, Comment(rawValue: rule.key))
+                #expect(defaults.object(forKey: rule.key) as? Int == sameValueWire, Comment(rawValue: rule.key))
+                #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: [
+                    rule.key: sameValueWire, sentinelKey: sentinel
+                ]), Comment(rawValue: rule.key))
+            }
+
+            let writable = ToolWorkspaceRepository(defaults: defaults)
+            for value in samples {
+                rule.write(writable, value)
+                let expectedWire = (rule.lower...rule.upper).contains(value) ? value : rule.defaultValue
+                let expected: [String: Any] = [rule.key: expectedWire, sentinelKey: sentinel]
+                #expect(rule.read(writable) == value)
+                #expect(defaults.object(forKey: rule.key) as? Int == expectedWire)
+                #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+
+                let freshDefaults = try #require(UserDefaults(suiteName: suiteName))
+                let reloaded = ToolWorkspaceRepository(defaults: freshDefaults)
+                #expect(rule.read(reloaded) == expectedWire)
+                #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expected))
+                #expect(rule.read(writable) == value)
+            }
         }
     }
 

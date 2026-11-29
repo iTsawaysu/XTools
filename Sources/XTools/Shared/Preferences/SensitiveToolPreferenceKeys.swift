@@ -3,6 +3,14 @@ import XToolsCore
 
 @MainActor
 enum SensitiveToolPreferenceKeys {
+    static let obfuscatorKeepFirstRange = 0...20
+    static let obfuscatorKeepLastRange = 0...20
+    static let tokenLengthRange = 1...512
+    static let tokenQuantityRange = 1...20
+    static let uuidQuantityRange = 1...32
+    static let passwordLengthRange = 8...128
+    static let passwordQuantityRange = 1...20
+
     static let hashDigestEncoding = ToolPreferenceKey<DigestEncoding.Mode>.rawRepresentable(
         "tools.hashText.digestEncoding.v1",
         default: .hex
@@ -11,13 +19,13 @@ enum SensitiveToolPreferenceKeys {
     static let obfuscatorKeepFirst = ToolPreferenceKey<Int>.integer(
         "tools.stringObfuscator.keepFirst.v1",
         default: 4,
-        range: 0...20,
+        range: obfuscatorKeepFirstRange,
         outOfRangePolicy: .useDefault
     )
     static let obfuscatorKeepLast = ToolPreferenceKey<Int>.integer(
         "tools.stringObfuscator.keepLast.v1",
         default: 4,
-        range: 0...20,
+        range: obfuscatorKeepLastRange,
         outOfRangePolicy: .useDefault
     )
     static let obfuscatorKeepSpaces = ToolPreferenceKey<Bool>.bool(
@@ -32,7 +40,7 @@ enum SensitiveToolPreferenceKeys {
     static let tokenLength = ToolPreferenceKey<Int>.integer(
         "tools.tokenGenerator.length.v1",
         default: 32,
-        range: 1...512,
+        range: tokenLengthRange,
         outOfRangePolicy: .useDefault
     )
     static let tokenMode = ToolPreferenceKey<TokenGenerationMode>.rawRepresentable(
@@ -42,7 +50,7 @@ enum SensitiveToolPreferenceKeys {
     static let tokenQuantity = ToolPreferenceKey<Int>.integer(
         "tools.tokenGenerator.quantity.v1",
         default: 1,
-        range: 1...20,
+        range: tokenQuantityRange,
         outOfRangePolicy: .useDefault
     )
     static let tokenLowercaseEnabled = ToolPreferenceKey<Bool>.bool(
@@ -65,7 +73,7 @@ enum SensitiveToolPreferenceKeys {
     static let uuidQuantity = ToolPreferenceKey<Int>.integer(
         "tools.uuidGenerator.quantity.v1",
         default: 8,
-        range: 1...32,
+        range: uuidQuantityRange,
         outOfRangePolicy: .useDefault
     )
     static let uuidVersion = ToolPreferenceKey<UUIDGenerationVersion>.rawRepresentable(
@@ -76,13 +84,13 @@ enum SensitiveToolPreferenceKeys {
     static let passwordLength = ToolPreferenceKey<Int>.integer(
         "tools.passwordGenerator.length.v1",
         default: 16,
-        range: 8...128,
+        range: passwordLengthRange,
         outOfRangePolicy: .useDefault
     )
     static let passwordQuantity = ToolPreferenceKey<Int>.integer(
         "tools.passwordGenerator.quantity.v1",
         default: 5,
-        range: 1...20,
+        range: passwordQuantityRange,
         outOfRangePolicy: .useDefault
     )
     static let passwordLowercaseEnabled = ToolPreferenceKey<Bool>.bool(
@@ -106,27 +114,4 @@ enum SensitiveToolPreferenceKeys {
         default: true
     )
 
-    static let allRawKeys = [
-        hashDigestEncoding.rawKey,
-        obfuscatorKeepFirst.rawKey,
-        obfuscatorKeepLast.rawKey,
-        obfuscatorKeepSpaces.rawKey,
-        obfuscatorReplacementCharacter.rawKey,
-        tokenMode.rawKey,
-        tokenLength.rawKey,
-        tokenQuantity.rawKey,
-        tokenLowercaseEnabled.rawKey,
-        tokenUppercaseEnabled.rawKey,
-        tokenNumbersEnabled.rawKey,
-        tokenSymbolsEnabled.rawKey,
-        uuidQuantity.rawKey,
-        uuidVersion.rawKey,
-        passwordLength.rawKey,
-        passwordQuantity.rawKey,
-        passwordLowercaseEnabled.rawKey,
-        passwordUppercaseEnabled.rawKey,
-        passwordNumbersEnabled.rawKey,
-        passwordSymbolsEnabled.rawKey,
-        passwordExcludeAmbiguous.rawKey
-    ]
 }

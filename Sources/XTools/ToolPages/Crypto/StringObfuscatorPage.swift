@@ -239,10 +239,10 @@ private struct IndexStringObfuscatorWorkspaceContent: View {
     private var obfuscationControls: some View {
         IndexOptionGroup {
             IndexOptionLabel("保留首")
-            IndexNumberInput(value: $workspace.keepFirst, range: 0...20, fieldWidth: 36, embedsFlat: true)
+            IndexNumberInput(value: $workspace.keepFirst, range: SensitiveToolPreferenceKeys.obfuscatorKeepFirstRange, fieldWidth: 36, embedsFlat: true)
             IndexOptionDivider()
             IndexOptionLabel("保留尾")
-            IndexNumberInput(value: $workspace.keepLast, range: 0...20, fieldWidth: 36, embedsFlat: true)
+            IndexNumberInput(value: $workspace.keepLast, range: SensitiveToolPreferenceKeys.obfuscatorKeepLastRange, fieldWidth: 36, embedsFlat: true)
             IndexOptionDivider()
             IndexOptionSwitch(title: "保留空格", style: .inlineSwitch, isOn: $workspace.keepSpaces)
             IndexOptionDivider()

@@ -141,11 +141,11 @@ private struct IndexTokenWorkspaceContent: View {
                 .onChange(of: workspace.mode) { _, _ in generate() }
 
                 IndexOptionLabel(workspace.mode == .characterSet ? "长度" : "字节数")
-                IndexNumberInput(value: $workspace.length, range: 1...512)
+                IndexNumberInput(value: $workspace.length, range: SensitiveToolPreferenceKeys.tokenLengthRange)
                     .onChange(of: workspace.length) { _, _ in generate() }
 
                 IndexOptionLabel("数量")
-                IndexStepperInput(value: $workspace.quantity, range: 1...20)
+                IndexStepperInput(value: $workspace.quantity, range: SensitiveToolPreferenceKeys.tokenQuantityRange)
                     .onChange(of: workspace.quantity) { _, _ in generate() }
 
                 if workspace.mode == .characterSet {

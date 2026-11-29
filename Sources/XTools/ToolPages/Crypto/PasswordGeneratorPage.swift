@@ -127,11 +127,11 @@ private struct IndexPasswordGeneratorWorkspaceContent: View {
         HStack(alignment: .top, spacing: ToolMetrics.Spacing.base) {
             IndexFlowLayout(spacing: ToolMetrics.Spacing.sm, lineSpacing: ToolMetrics.Spacing.sm) {
                 IndexOptionLabel("长度")
-                IndexNumberInput(value: $workspace.length, range: 8...128)
+                IndexNumberInput(value: $workspace.length, range: SensitiveToolPreferenceKeys.passwordLengthRange)
                     .onChange(of: workspace.length) { _, _ in generate() }
 
                 IndexOptionLabel("数量")
-                IndexStepperInput(value: $workspace.quantity, range: 1...20)
+                IndexStepperInput(value: $workspace.quantity, range: SensitiveToolPreferenceKeys.passwordQuantityRange)
                     .onChange(of: workspace.quantity) { _, _ in generate() }
 
                 HStack(spacing: ToolMetrics.Spacing.md) {
