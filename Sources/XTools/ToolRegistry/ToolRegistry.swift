@@ -178,7 +178,7 @@ extension ToolRegistry {
             // Hub 别名的 label 与页面分段 label 一致、segment 即分段 rawValue；
             // matching 逐字吸收原有功能性关键词，保证命中 tier/score 不变。
             RegisteredTool(
-                id: "base64-file-converter",
+                id: Base64FileWorkflowSession.toolID,
                 title: "Base64 文件",
                 categoryID: .converter,
                 systemImage: "doc",
@@ -193,7 +193,7 @@ extension ToolRegistry {
                 IndexBase64FilePage()
             },
             RegisteredTool(
-                id: "text-encoding",
+                id: EncodingHubWorkspaceModel.toolID,
                 title: "文本编码",
                 categoryID: .converter,
                 systemImage: "text.quote",
@@ -212,7 +212,7 @@ extension ToolRegistry {
                 IndexEncodingHubPage()
             },
             RegisteredTool(
-                id: "integer-base-converter",
+                id: IntegerBaseToolWorkspaceModel.toolID,
                 title: "进制转换",
                 categoryID: .converter,
                 systemImage: "arrow.left.arrow.right.square",
@@ -227,7 +227,7 @@ extension ToolRegistry {
                 IndexBaseConverterPage()
             },
             RegisteredTool(
-                id: "roman-numeral-converter",
+                id: RomanNumeralToolWorkspaceModel.toolID,
                 title: "罗马数字",
                 categoryID: .converter,
                 systemImage: "building.columns",
@@ -236,7 +236,7 @@ extension ToolRegistry {
                 IndexRomanPage()
             },
             RegisteredTool(
-                id: "case-converter",
+                id: CaseConverterToolWorkspaceModel.toolID,
                 title: "大小写转换",
                 categoryID: .converter,
                 systemImage: "arrow.2.squarepath",
@@ -254,7 +254,7 @@ extension ToolRegistry {
 
             // MARK: - 加密与生成
             RegisteredTool(
-                id: "hash-text",
+                id: HashTextToolWorkspaceModel.toolID,
                 title: "Hash 文本",
                 categoryID: .crypto,
                 systemImage: "number",
@@ -270,7 +270,7 @@ extension ToolRegistry {
                 IndexHashTextPage()
             },
             RegisteredTool(
-                id: "text-encryption",
+                id: TextEncryptionToolWorkspaceModel.toolID,
                 title: "文本加密",
                 categoryID: .crypto,
                 systemImage: "lock",
@@ -282,7 +282,7 @@ extension ToolRegistry {
                 IndexTextEncryptionPage()
             },
             RegisteredTool(
-                id: "string-obfuscator",
+                id: StringObfuscatorToolWorkspaceModel.toolID,
                 title: "字符串遮蔽",
                 categoryID: .crypto,
                 systemImage: "eye.slash",
@@ -291,7 +291,7 @@ extension ToolRegistry {
                 IndexStringObfuscatorPage()
             },
             RegisteredTool(
-                id: "generator",
+                id: GeneratorHubWorkspaceModel.toolID,
                 title: "生成器",
                 categoryID: .crypto,
                 systemImage: "shuffle",
@@ -339,7 +339,7 @@ extension ToolRegistry {
                 IndexDiffHubPage()
             },
             RegisteredTool(
-                id: "regex-tester",
+                id: RegexToolWorkspaceModel.toolID,
                 title: "正则测试",
                 categoryID: .development,
                 systemImage: "text.magnifyingglass",
@@ -348,7 +348,7 @@ extension ToolRegistry {
                 IndexRegexPage()
             },
             RegisteredTool(
-                id: "docker-run-to-docker-compose-converter",
+                id: DockerConversionToolWorkspaceModel.toolID,
                 title: "Docker Run ↔ Compose",
                 categoryID: .development,
                 systemImage: "shippingbox",
@@ -357,7 +357,7 @@ extension ToolRegistry {
                 IndexDockerPage()
             },
             RegisteredTool(
-                id: "html-to-markdown",
+                id: HTMLToMarkdownToolWorkspaceModel.toolID,
                 title: "HTML → Markdown",
                 categoryID: .development,
                 systemImage: "doc.plaintext",
@@ -396,7 +396,7 @@ extension ToolRegistry {
 
             // MARK: - Web
             RegisteredTool(
-                id: "jwt-parser",
+                id: JWTToolWorkspaceModel.toolID,
                 title: "JWT",
                 categoryID: .web,
                 systemImage: "ticket",
@@ -406,7 +406,7 @@ extension ToolRegistry {
                 IndexJWTPage()
             },
             RegisteredTool(
-                id: "basic-auth-generator",
+                id: BasicAuthToolWorkspaceModel.toolID,
                 title: "Basic Auth",
                 categoryID: .web,
                 systemImage: "key",
@@ -424,7 +424,7 @@ extension ToolRegistry {
                 IndexHTTPStatusPage()
             },
             RegisteredTool(
-                id: "useragent-parser",
+                id: UserAgentToolWorkspaceModel.toolID,
                 title: "User-Agent 解析",
                 categoryID: .web,
                 systemImage: "rectangle.and.text.magnifyingglass",
@@ -433,7 +433,7 @@ extension ToolRegistry {
                 IndexUserAgentParserPage()
             },
             RegisteredTool(
-                id: "keycode-info",
+                id: KeycodeToolWorkspaceModel.toolID,
                 title: "键盘事件",
                 categoryID: .web,
                 systemImage: "keyboard",
@@ -444,7 +444,7 @@ extension ToolRegistry {
 
             // MARK: - 图像与颜色
             RegisteredTool(
-                id: "image-tools",
+                id: ImageHubWorkspaceModel.toolID,
                 title: "图片处理",
                 categoryID: .image,
                 systemImage: "photo.on.rectangle.angled",
@@ -463,7 +463,7 @@ extension ToolRegistry {
                 IndexImageHubPage()
             },
             RegisteredTool(
-                id: "color-picker",
+                id: ColorToolWorkspaceModel.toolID,
                 title: "颜色转换",
                 categoryID: .image,
                 systemImage: "paintpalette",
@@ -482,7 +482,7 @@ extension ToolRegistry {
 
             // MARK: - 时间与日期
             RegisteredTool(
-                id: "date-time-converter",
+                id: DateTimeToolWorkspaceModel.toolID,
                 title: "时间戳转换",
                 categoryID: .time,
                 systemImage: "calendar",
@@ -501,7 +501,7 @@ extension ToolRegistry {
                 IndexTimezoneViewerPage()
             },
             RegisteredTool(
-                id: "date-calculator",
+                id: DateCalcToolWorkspaceModel.toolID,
                 title: "日期计算",
                 categoryID: .time,
                 systemImage: "calendar.badge.clock",
@@ -510,7 +510,7 @@ extension ToolRegistry {
                 IndexDateCalcPage()
             },
             RegisteredTool(
-                id: "chronometer",
+                id: ChronometerToolWorkspaceModel.toolID,
                 title: "计时器",
                 categoryID: .time,
                 systemImage: "timer",
@@ -530,7 +530,7 @@ extension ToolRegistry {
                 IndexDeviceInfoPage()
             },
             RegisteredTool(
-                id: "file-type-detector",
+                id: FileTypeDetectorSession.toolID,
                 title: "文件类型探测器",
                 categoryID: .utility,
                 systemImage: "doc.questionmark",
@@ -539,7 +539,7 @@ extension ToolRegistry {
                 IndexFileTypeDetectorPage()
             },
             RegisteredTool(
-                id: "math-evaluator",
+                id: MathToolWorkspaceModel.toolID,
                 title: "数学计算",
                 categoryID: .utility,
                 systemImage: "function",
@@ -548,7 +548,7 @@ extension ToolRegistry {
                 IndexMathPage()
             },
             RegisteredTool(
-                id: "text-statistics",
+                id: TextStatisticsWorkspaceModel.toolID,
                 title: "文本统计",
                 categoryID: .utility,
                 systemImage: "chart.bar.doc.horizontal",
@@ -557,7 +557,7 @@ extension ToolRegistry {
                 IndexTextStatsPage()
             },
             RegisteredTool(
-                id: "emoji-picker",
+                id: EmojiToolWorkspaceModel.toolID,
                 title: "Emoji 与符号",
                 categoryID: .utility,
                 systemImage: "face.smiling",

@@ -8,7 +8,7 @@ import SwiftUI
 struct IndexUnicodeSegment: View {
     var body: some View {
         IndexConverterPage(
-            toolID: "text-encoding",
+            toolID: EncodingHubWorkspaceModel.toolID,
             slot: "unicode",
             embedsPageShell: false,
             title: "Unicode 转换",

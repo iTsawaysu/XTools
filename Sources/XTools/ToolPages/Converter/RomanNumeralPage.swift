@@ -3,7 +3,9 @@ import XToolsCore
 
 @MainActor
 final class RomanNumeralToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<RomanNumeralToolWorkspaceModel>(toolID: "roman-numeral-converter") { _ in
+    nonisolated static let toolID: ToolID = "roman-numeral-converter"
+
+    static let key = ToolWorkspaceKey<RomanNumeralToolWorkspaceModel>(toolID: toolID) { _ in
         RomanNumeralToolWorkspaceModel()
     }
 

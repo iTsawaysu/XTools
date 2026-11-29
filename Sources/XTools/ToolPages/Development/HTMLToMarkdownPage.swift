@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class HTMLToMarkdownToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<HTMLToMarkdownToolWorkspaceModel>(toolID: "html-to-markdown") { preferences in
+    nonisolated static let toolID: ToolID = "html-to-markdown"
+
+    static let key = ToolWorkspaceKey<HTMLToMarkdownToolWorkspaceModel>(toolID: toolID) { preferences in
         HTMLToMarkdownToolWorkspaceModel(preferences: preferences)
     }
 

@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class DateCalcToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<DateCalcToolWorkspaceModel>(toolID: "date-calculator") { preferences in
+    nonisolated static let toolID: ToolID = "date-calculator"
+
+    static let key = ToolWorkspaceKey<DateCalcToolWorkspaceModel>(toolID: toolID) { preferences in
         DateCalcToolWorkspaceModel(preferences: preferences)
     }
 

@@ -1,5 +1,7 @@
 """Read Swift syntax with the selected Xcode toolchain's host parser."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -13,6 +15,15 @@ class SyntaxFact:
     path: str
     line: int
     name: str
+    value: str | None = None
+    owner: str | None = None
+    conditional: bool | None = None
+
+    def __post_init__(self) -> None:
+        for name, expected in (("value", str), ("owner", str), ("conditional", bool)):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, expected):
+                raise ValueError(f"syntax fact {name} must be {expected.__name__} or null")
 
 
 def run(command: list[str]) -> str:

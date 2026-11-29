@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class UserAgentToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<UserAgentToolWorkspaceModel>(toolID: "useragent-parser") { _ in
+    nonisolated static let toolID: ToolID = "useragent-parser"
+
+    static let key = ToolWorkspaceKey<UserAgentToolWorkspaceModel>(toolID: toolID) { _ in
         UserAgentToolWorkspaceModel()
     }
 

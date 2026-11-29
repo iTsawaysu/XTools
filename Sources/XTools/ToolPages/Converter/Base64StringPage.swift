@@ -8,7 +8,7 @@ import SwiftUI
 struct IndexBase64StringSegment: View {
     var body: some View {
         IndexConverterPage(
-            toolID: "text-encoding",
+            toolID: EncodingHubWorkspaceModel.toolID,
             slot: "base64",
             embedsPageShell: false,
             title: "Base64 字符串",

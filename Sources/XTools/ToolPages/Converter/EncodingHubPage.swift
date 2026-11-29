@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor
 final class EncodingHubWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<EncodingHubWorkspaceModel>(toolID: "text-encoding") { preferences in
+    nonisolated static let toolID: ToolID = "text-encoding"
+
+    static let key = ToolWorkspaceKey<EncodingHubWorkspaceModel>(toolID: toolID) { preferences in
         EncodingHubWorkspaceModel(preferences: preferences)
     }
 
@@ -73,7 +75,7 @@ private struct IndexEncodingHubContent: View {
     var body: some View {
         HubSegmentPage(
             title: "文本编码",
-            toolID: "text-encoding",
+            toolID: EncodingHubWorkspaceModel.toolID,
             workspaceSemantic: .copyTransformWorkspace,
             segment: $workspace.segment
         ) { segment in

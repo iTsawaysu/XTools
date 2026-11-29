@@ -440,8 +440,10 @@ struct SheetBase64FileWorkflowDialog: Sendable {
 
 @MainActor
 final class Base64FileWorkflowSession: ObservableObject {
+    nonisolated static let toolID: ToolID = "base64-file-converter"
+
     static let workspaceKey = ToolWorkspaceKey<Base64FileWorkflowSession>(
-        toolID: "base64-file-converter"
+        toolID: toolID
     ) { preferences in
         Base64FileWorkflowSession(preferences: preferences)
     }

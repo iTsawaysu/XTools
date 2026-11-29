@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class DockerConversionToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<DockerConversionToolWorkspaceModel>(toolID: "docker-run-to-docker-compose-converter") { preferences in
+    nonisolated static let toolID: ToolID = "docker-run-to-docker-compose-converter"
+
+    static let key = ToolWorkspaceKey<DockerConversionToolWorkspaceModel>(toolID: toolID) { preferences in
         DockerConversionToolWorkspaceModel(preferences: preferences)
     }
 

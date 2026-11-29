@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 final class ImageConverterToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<ImageConverterToolWorkspaceModel>(toolID: "image-tools", slot: "converter") { preferences in
+    static let key = ToolWorkspaceKey<ImageConverterToolWorkspaceModel>(toolID: ImageHubWorkspaceModel.toolID, slot: "converter") { preferences in
         ImageConverterToolWorkspaceModel(preferences: preferences)
     }
 

@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 final class ImageCompressorToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<ImageCompressorToolWorkspaceModel>(toolID: "image-tools", slot: "compressor") { preferences in
+    static let key = ToolWorkspaceKey<ImageCompressorToolWorkspaceModel>(toolID: ImageHubWorkspaceModel.toolID, slot: "compressor") { preferences in
         ImageCompressorToolWorkspaceModel(preferences: preferences)
     }
 

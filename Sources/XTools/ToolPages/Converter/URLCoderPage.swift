@@ -8,7 +8,7 @@ import SwiftUI
 struct IndexURLCoderSegment: View {
     var body: some View {
         IndexConverterPage(
-            toolID: "text-encoding",
+            toolID: EncodingHubWorkspaceModel.toolID,
             slot: "url",
             embedsPageShell: false,
             title: "URL 编解码",

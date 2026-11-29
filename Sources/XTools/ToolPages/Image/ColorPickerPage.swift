@@ -8,7 +8,9 @@ func colorSliderValueText(_ value: Double, suffix: String) -> String {
 
 @MainActor
 final class ColorToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<ColorToolWorkspaceModel>(toolID: "color-picker") { _ in
+    nonisolated static let toolID: ToolID = "color-picker"
+
+    static let key = ToolWorkspaceKey<ColorToolWorkspaceModel>(toolID: toolID) { _ in
         ColorToolWorkspaceModel()
     }
 

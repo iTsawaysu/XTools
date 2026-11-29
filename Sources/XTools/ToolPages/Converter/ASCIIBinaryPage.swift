@@ -17,7 +17,7 @@ struct IndexASCIIBinarySegment: View {
 
     var body: some View {
         IndexConverterPage(
-            toolID: "text-encoding",
+            toolID: EncodingHubWorkspaceModel.toolID,
             slot: "ascii",
             embedsPageShell: false,
             title: "ASCII / 二进制",

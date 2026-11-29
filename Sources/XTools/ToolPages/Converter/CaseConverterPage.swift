@@ -18,10 +18,12 @@ typealias CaseConversionBackgroundRenderer = @Sendable (
 /// 主线程），适合保守的 4KB 边界。
 @MainActor
 final class CaseConverterToolWorkspaceModel: ObservableObject {
+    nonisolated static let toolID: ToolID = "case-converter"
+
     static let synchronousInputByteLimit = IndexConverterToolWorkspaceModel.defaultSynchronousInputByteLimit
     static let backgroundDebounce = IndexConverterToolWorkspaceModel.defaultBackgroundDebounce
 
-    static let key = ToolWorkspaceKey<CaseConverterToolWorkspaceModel>(toolID: "case-converter") { _ in
+    static let key = ToolWorkspaceKey<CaseConverterToolWorkspaceModel>(toolID: toolID) { _ in
         CaseConverterToolWorkspaceModel()
     }
 

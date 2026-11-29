@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class KeycodeToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<KeycodeToolWorkspaceModel>(toolID: "keycode-info") { _ in
+    nonisolated static let toolID: ToolID = "keycode-info"
+
+    static let key = ToolWorkspaceKey<KeycodeToolWorkspaceModel>(toolID: toolID) { _ in
         KeycodeToolWorkspaceModel()
     }
 

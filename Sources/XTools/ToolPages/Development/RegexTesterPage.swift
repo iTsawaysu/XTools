@@ -3,7 +3,9 @@ import XToolsCore
 
 @MainActor
 final class RegexToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicting {
-    static let key = ToolWorkspaceKey<RegexToolWorkspaceModel>(toolID: "regex-tester") { _ in
+    nonisolated static let toolID: ToolID = "regex-tester"
+
+    static let key = ToolWorkspaceKey<RegexToolWorkspaceModel>(toolID: toolID) { _ in
         RegexToolWorkspaceModel()
     }
 

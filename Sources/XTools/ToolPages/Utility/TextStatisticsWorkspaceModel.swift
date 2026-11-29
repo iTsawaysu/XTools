@@ -9,7 +9,9 @@ typealias TextStatisticsAnalysisOperation = @Sendable (
 
 @MainActor
 final class TextStatisticsWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<TextStatisticsWorkspaceModel>(toolID: "text-statistics") { _ in
+    nonisolated static let toolID: ToolID = "text-statistics"
+
+    static let key = ToolWorkspaceKey<TextStatisticsWorkspaceModel>(toolID: toolID) { _ in
         TextStatisticsWorkspaceModel()
     }
 

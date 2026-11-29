@@ -10,9 +10,11 @@ typealias HashDigestOperation = @Sendable (
 
 @MainActor
 final class HashTextToolWorkspaceModel: ObservableObject {
+    nonisolated static let toolID: ToolID = "hash-text"
+
     static let realtimeUTF8ByteLimit = 64 * 1_024
 
-    static let key = ToolWorkspaceKey<HashTextToolWorkspaceModel>(toolID: "hash-text") { preferences in
+    static let key = ToolWorkspaceKey<HashTextToolWorkspaceModel>(toolID: toolID) { preferences in
         HashTextToolWorkspaceModel(preferences: preferences)
     }
 

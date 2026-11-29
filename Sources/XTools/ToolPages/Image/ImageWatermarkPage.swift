@@ -97,7 +97,7 @@ final class ImageWatermarkPreviewSession: ObservableObject {
 final class ImageWatermarkToolWorkspaceModel: ObservableObject {
     /// 并入「图片处理」Hub 后与四段共用 toolID，slot 隔离各自的源图与结果；
     /// 偏好键沿用合并前的 imageWatermark.* 命名。
-    static let key = ToolWorkspaceKey<ImageWatermarkToolWorkspaceModel>(toolID: "image-tools", slot: "watermark") { preferences in
+    static let key = ToolWorkspaceKey<ImageWatermarkToolWorkspaceModel>(toolID: ImageHubWorkspaceModel.toolID, slot: "watermark") { preferences in
         ImageWatermarkToolWorkspaceModel(preferences: preferences)
     }
 

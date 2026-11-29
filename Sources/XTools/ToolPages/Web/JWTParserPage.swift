@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class JWTToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<JWTToolWorkspaceModel>(toolID: "jwt-parser") { _ in
+    nonisolated static let toolID: ToolID = "jwt-parser"
+
+    static let key = ToolWorkspaceKey<JWTToolWorkspaceModel>(toolID: toolID) { _ in
         JWTToolWorkspaceModel()
     }
 

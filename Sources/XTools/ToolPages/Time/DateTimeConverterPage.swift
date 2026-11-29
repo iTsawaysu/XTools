@@ -4,7 +4,9 @@ import XToolsCore
 
 @MainActor
 final class DateTimeToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<DateTimeToolWorkspaceModel>(toolID: "date-time-converter") { _ in
+    nonisolated static let toolID: ToolID = "date-time-converter"
+
+    static let key = ToolWorkspaceKey<DateTimeToolWorkspaceModel>(toolID: toolID) { _ in
         DateTimeToolWorkspaceModel()
     }
 

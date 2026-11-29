@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class ImageProcessedOutputSession: ObservableObject {
     static let grayscaleWorkspaceKey = ToolWorkspaceKey<ImageProcessedOutputSession>(
-        toolID: "image-tools", slot: "grayscale"
+        toolID: ImageHubWorkspaceModel.toolID, slot: "grayscale"
     ) { _ in
         ImageProcessedOutputSession()
     }

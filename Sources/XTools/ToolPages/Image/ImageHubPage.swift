@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor
 final class ImageHubWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<ImageHubWorkspaceModel>(toolID: "image-tools") { preferences in
+    nonisolated static let toolID: ToolID = "image-tools"
+
+    static let key = ToolWorkspaceKey<ImageHubWorkspaceModel>(toolID: toolID) { preferences in
         ImageHubWorkspaceModel(preferences: preferences)
     }
     private static let segmentPreference = ToolPreferenceKey<Segment>.rawRepresentable(
@@ -76,7 +78,7 @@ private struct IndexImageHubContent: View {
     var body: some View {
         HubSegmentPage(
             title: "图片处理",
-            toolID: "image-tools",
+            toolID: ImageHubWorkspaceModel.toolID,
             workspaceSemantic: .imagePreviewStage,
             segment: $workspace.segment
         ) { segment in

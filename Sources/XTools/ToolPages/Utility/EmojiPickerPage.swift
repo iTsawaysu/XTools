@@ -4,7 +4,9 @@ import SwiftUI
 
 @MainActor
 final class EmojiToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<EmojiToolWorkspaceModel>(toolID: "emoji-picker") { preferences in
+    nonisolated static let toolID: ToolID = "emoji-picker"
+
+    static let key = ToolWorkspaceKey<EmojiToolWorkspaceModel>(toolID: toolID) { preferences in
         EmojiToolWorkspaceModel(preferences: preferences)
     }
 

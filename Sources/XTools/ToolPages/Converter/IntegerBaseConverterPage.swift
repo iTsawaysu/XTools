@@ -11,7 +11,9 @@ typealias IntegerBaseBackgroundRenderer = @Sendable (
 
 @MainActor
 final class IntegerBaseToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<IntegerBaseToolWorkspaceModel>(toolID: "integer-base-converter") { preferences in
+    nonisolated static let toolID: ToolID = "integer-base-converter"
+
+    static let key = ToolWorkspaceKey<IntegerBaseToolWorkspaceModel>(toolID: toolID) { preferences in
         IntegerBaseToolWorkspaceModel(preferences: preferences)
     }
 

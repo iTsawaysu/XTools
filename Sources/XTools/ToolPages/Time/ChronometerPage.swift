@@ -4,7 +4,9 @@ import SwiftUI
 
 @MainActor
 final class ChronometerToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<ChronometerToolWorkspaceModel>(toolID: "chronometer") { _ in
+    nonisolated static let toolID: ToolID = "chronometer"
+
+    static let key = ToolWorkspaceKey<ChronometerToolWorkspaceModel>(toolID: toolID) { _ in
         ChronometerToolWorkspaceModel()
     }
 

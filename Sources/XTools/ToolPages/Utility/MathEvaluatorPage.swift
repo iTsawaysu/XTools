@@ -8,9 +8,11 @@ typealias MathBackgroundEvaluation = @Sendable (
 
 @MainActor
 final class MathToolWorkspaceModel: ObservableObject {
+    nonisolated static let toolID: ToolID = "math-evaluator"
+
     static let synchronousUTF8ByteLimit = 4 * 1_024
 
-    static let key = ToolWorkspaceKey<MathToolWorkspaceModel>(toolID: "math-evaluator") { _ in
+    static let key = ToolWorkspaceKey<MathToolWorkspaceModel>(toolID: toolID) { _ in
         MathToolWorkspaceModel()
     }
 

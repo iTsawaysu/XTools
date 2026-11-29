@@ -17,7 +17,9 @@ typealias TextEncryptionOperation = @Sendable (TextEncryptionRequest) -> TextEnc
 
 @MainActor
 final class TextEncryptionToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<TextEncryptionToolWorkspaceModel>(toolID: "text-encryption") { _ in
+    nonisolated static let toolID: ToolID = "text-encryption"
+
+    static let key = ToolWorkspaceKey<TextEncryptionToolWorkspaceModel>(toolID: toolID) { _ in
         TextEncryptionToolWorkspaceModel()
     }
 

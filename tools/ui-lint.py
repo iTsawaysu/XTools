@@ -3,7 +3,8 @@
 
 The guard protects the boundaries the v9 component contract cares about:
 page files compose shared controls instead of defining private button chrome,
-and motion stays behind the shared motion layer. It is deliberately small and
+motion stays behind the shared motion layer, and tool identities come from
+model owners. It is deliberately small and
 deterministic so it can run in build.sh and in UILintContractTests.
 
 Exit code 0 = clean, 1 = violations, 2 = configuration/IO error.
@@ -15,10 +16,11 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from swift_syntax import scan as scan_syntax
+from swift_syntax import SyntaxFact, scan as scan_syntax
 
 
 APP_SOURCES = Path("Sources/XTools")
@@ -72,9 +74,35 @@ def add(violations: list[Violation], rule: str, path: Path, root: Path, line: in
 def scan(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     files = scan_files(root)
-    for fact in scan_syntax(files):
+    facts = scan_syntax(files)
+    # This index is derived from declarations on every run; it is not an ID list.
+    owners: dict[str, list[SyntaxFact]] = {}
+    for fact in facts:
+        if fact.kind == "tool-id-owner" and fact.conditional is False and fact.value is not None:
+            owners.setdefault(unicodedata.normalize("NFC", fact.value), []).append(fact)
+    for declarations in owners.values():
+        if len(declarations) > 1:
+            locations = ", ".join(
+                f"{owner.owner}.toolID ({Path(owner.path).relative_to(root)}:{owner.line})"
+                for owner in declarations
+            )
+            for owner in declarations:
+                add(violations, "duplicate-tool-id-owner", Path(owner.path), root, owner.line,
+                    f"ToolID {owner.value!r} has multiple unconditional owners: {locations}")
+
+    for fact in facts:
         path = Path(fact.path)
         relative_path = path.relative_to(root)
+        if fact.value is not None:
+            declarations = owners.get(unicodedata.normalize("NFC", fact.value), [])
+            references = ", ".join(f"{owner.owner}.toolID" for owner in declarations)
+            if fact.kind == "tool-id-argument" and TOOL_PAGES in relative_path.parents:
+                suggestion = references or "the model's static toolID"
+                add(violations, "page-tool-id-literal", path, root, fact.line,
+                    f"use {suggestion} instead of repeating ToolID {fact.value!r}")
+            if fact.kind == "registered-tool-id" and declarations:
+                add(violations, "registry-owned-tool-id-literal", path, root, fact.line,
+                    f"use {references} instead of repeating ToolID {fact.value!r}")
         if fact.kind == "call" and fact.name == "raw-with-animation" and relative_path != MOTION_OWNER:
             add(violations, fact.name, path, root, fact.line,
                 "use withToolAnimation(_:reduceMotion:_:)")

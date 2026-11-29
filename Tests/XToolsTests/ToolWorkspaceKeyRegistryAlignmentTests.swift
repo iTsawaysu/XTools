@@ -12,6 +12,152 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct ToolWorkspaceKeyRegistryAlignmentTests {
+    @Test func remainingWorkspacesPreserveOriginalIdentitiesAndSlots() {
+        let registry = ToolRegistry.default
+        let examples: [(ownerID: ToolID, keyID: ToolID, slot: String, rawID: String, expectedSlot: String)] = [
+            (Base64FileWorkflowSession.toolID, Base64FileWorkflowSession.workspaceKey.toolID,
+             Base64FileWorkflowSession.workspaceKey.slot, "base64-file-converter", "main"),
+            (EncodingHubWorkspaceModel.toolID, EncodingHubWorkspaceModel.key.toolID,
+             EncodingHubWorkspaceModel.key.slot, "text-encoding", "main"),
+            (IntegerBaseToolWorkspaceModel.toolID, IntegerBaseToolWorkspaceModel.key.toolID,
+             IntegerBaseToolWorkspaceModel.key.slot, "integer-base-converter", "main"),
+            (RomanNumeralToolWorkspaceModel.toolID, RomanNumeralToolWorkspaceModel.key.toolID,
+             RomanNumeralToolWorkspaceModel.key.slot, "roman-numeral-converter", "main"),
+            (CaseConverterToolWorkspaceModel.toolID, CaseConverterToolWorkspaceModel.key.toolID,
+             CaseConverterToolWorkspaceModel.key.slot, "case-converter", "main"),
+            (HashTextToolWorkspaceModel.toolID, HashTextToolWorkspaceModel.key.toolID,
+             HashTextToolWorkspaceModel.key.slot, "hash-text", "main"),
+            (TextEncryptionToolWorkspaceModel.toolID, TextEncryptionToolWorkspaceModel.key.toolID,
+             TextEncryptionToolWorkspaceModel.key.slot, "text-encryption", "main"),
+            (StringObfuscatorToolWorkspaceModel.toolID, StringObfuscatorToolWorkspaceModel.key.toolID,
+             StringObfuscatorToolWorkspaceModel.key.slot, "string-obfuscator", "main"),
+            (GeneratorHubWorkspaceModel.toolID, GeneratorHubWorkspaceModel.key.toolID,
+             GeneratorHubWorkspaceModel.key.slot, "generator", "main"),
+            (RegexToolWorkspaceModel.toolID, RegexToolWorkspaceModel.key.toolID,
+             RegexToolWorkspaceModel.key.slot, "regex-tester", "main"),
+            (DockerConversionToolWorkspaceModel.toolID, DockerConversionToolWorkspaceModel.key.toolID,
+             DockerConversionToolWorkspaceModel.key.slot, "docker-run-to-docker-compose-converter", "main"),
+            (HTMLToMarkdownToolWorkspaceModel.toolID, HTMLToMarkdownToolWorkspaceModel.key.toolID,
+             HTMLToMarkdownToolWorkspaceModel.key.slot, "html-to-markdown", "main"),
+            (JWTToolWorkspaceModel.toolID, JWTToolWorkspaceModel.key.toolID,
+             JWTToolWorkspaceModel.key.slot, "jwt-parser", "main"),
+            (BasicAuthToolWorkspaceModel.toolID, BasicAuthToolWorkspaceModel.key.toolID,
+             BasicAuthToolWorkspaceModel.key.slot, "basic-auth-generator", "main"),
+            (UserAgentToolWorkspaceModel.toolID, UserAgentToolWorkspaceModel.key.toolID,
+             UserAgentToolWorkspaceModel.key.slot, "useragent-parser", "main"),
+            (KeycodeToolWorkspaceModel.toolID, KeycodeToolWorkspaceModel.key.toolID,
+             KeycodeToolWorkspaceModel.key.slot, "keycode-info", "main"),
+            (ImageHubWorkspaceModel.toolID, ImageHubWorkspaceModel.key.toolID,
+             ImageHubWorkspaceModel.key.slot, "image-tools", "main"),
+            (ColorToolWorkspaceModel.toolID, ColorToolWorkspaceModel.key.toolID,
+             ColorToolWorkspaceModel.key.slot, "color-picker", "main"),
+            (DateTimeToolWorkspaceModel.toolID, DateTimeToolWorkspaceModel.key.toolID,
+             DateTimeToolWorkspaceModel.key.slot, "date-time-converter", "main"),
+            (DateCalcToolWorkspaceModel.toolID, DateCalcToolWorkspaceModel.key.toolID,
+             DateCalcToolWorkspaceModel.key.slot, "date-calculator", "main"),
+            (ChronometerToolWorkspaceModel.toolID, ChronometerToolWorkspaceModel.key.toolID,
+             ChronometerToolWorkspaceModel.key.slot, "chronometer", "main"),
+            (FileTypeDetectorSession.toolID, FileTypeDetectorSession.workspaceKey.toolID,
+             FileTypeDetectorSession.workspaceKey.slot, "file-type-detector", "main"),
+            (MathToolWorkspaceModel.toolID, MathToolWorkspaceModel.key.toolID,
+             MathToolWorkspaceModel.key.slot, "math-evaluator", "main"),
+            (TextStatisticsWorkspaceModel.toolID, TextStatisticsWorkspaceModel.key.toolID,
+             TextStatisticsWorkspaceModel.key.slot, "text-statistics", "main"),
+            (EmojiToolWorkspaceModel.toolID, EmojiToolWorkspaceModel.key.toolID,
+             EmojiToolWorkspaceModel.key.slot, "emoji-picker", "main"),
+            (GeneratorHubWorkspaceModel.toolID, TokenGeneratorToolWorkspaceModel.key.toolID,
+             TokenGeneratorToolWorkspaceModel.key.slot, "generator", "token"),
+            (GeneratorHubWorkspaceModel.toolID, UUIDGeneratorToolWorkspaceModel.key.toolID,
+             UUIDGeneratorToolWorkspaceModel.key.slot, "generator", "uuid"),
+            (GeneratorHubWorkspaceModel.toolID, PasswordGeneratorToolWorkspaceModel.key.toolID,
+             PasswordGeneratorToolWorkspaceModel.key.slot, "generator", "password"),
+            (ImageHubWorkspaceModel.toolID, ImageConverterToolWorkspaceModel.key.toolID,
+             ImageConverterToolWorkspaceModel.key.slot, "image-tools", "converter"),
+            (ImageHubWorkspaceModel.toolID, ImageCompressorToolWorkspaceModel.key.toolID,
+             ImageCompressorToolWorkspaceModel.key.slot, "image-tools", "compressor"),
+            (ImageHubWorkspaceModel.toolID, ImageProcessedOutputSession.grayscaleWorkspaceKey.toolID,
+             ImageProcessedOutputSession.grayscaleWorkspaceKey.slot, "image-tools", "grayscale"),
+            (ImageHubWorkspaceModel.toolID, ImageWatermarkToolWorkspaceModel.key.toolID,
+             ImageWatermarkToolWorkspaceModel.key.slot, "image-tools", "watermark"),
+            (ImageHubWorkspaceModel.toolID, FaviconOutputSetSession.workspaceKey.toolID,
+             FaviconOutputSetSession.workspaceKey.slot, "image-tools", "favicon")
+        ]
+        for example in examples {
+            #expect(example.ownerID.rawValue == example.rawID)
+            #expect(example.keyID == example.ownerID)
+            #expect(example.slot == example.expectedSlot)
+            #expect(registry.tool(for: example.ownerID)?.id.rawValue == example.rawID)
+        }
+    }
+
+    @Test(arguments: ["text-encoding", "generator", "image-tools"])
+    func visibleRemainingHubsConsumeOriginalHintsAndPersistSegments(_ rawID: String) async throws {
+        _ = NSApplication.shared
+        let suite = "RemainingHubIdentity.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let page: AnyView
+        let currentSegment: () -> String
+        let preferenceKey: String
+        let segments: [String]
+        switch rawID {
+        case "text-encoding":
+            let workspace = repository.model(for: EncodingHubWorkspaceModel.key)
+            page = AnyView(IndexEncodingHubPage())
+            currentSegment = { workspace.segment.rawValue }
+            preferenceKey = "tools.encoding.segment.v1"
+            segments = ["base64", "url", "ascii", "unicode"]
+        case "generator":
+            let workspace = repository.model(for: GeneratorHubWorkspaceModel.key)
+            page = AnyView(IndexGeneratorHubPage())
+            currentSegment = { workspace.segment.rawValue }
+            preferenceKey = "tools.generator.segment.v1"
+            segments = ["token", "uuid", "password"]
+        default:
+            #expect(rawID == "image-tools")
+            let workspace = repository.model(for: ImageHubWorkspaceModel.key)
+            page = AnyView(IndexImageHubPage())
+            currentSegment = { workspace.segment.rawValue }
+            preferenceKey = "tools.image.segment.v1"
+            segments = ["convert", "compress", "grayscale", "watermark", "favicon"]
+        }
+        let entryHint = HubSegmentEntryHint()
+        let initialSegment = try #require(segments.last)
+        entryHint.request = .init(toolID: ToolID(rawValue: rawID), segment: initialSegment)
+        let hosting = NSHostingView(rootView: page
+            .environmentObject(repository)
+            .environmentObject(entryHint)
+            .environment(\._accessibilityReduceMotion, true))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 900)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await waitUntil {
+            hosting.layoutSubtreeIfNeeded()
+            return currentSegment() == initialSegment && entryHint.request == nil
+        }
+        #expect(defaults.string(forKey: preferenceKey) == initialSegment)
+        for segment in segments {
+            entryHint.request = .init(toolID: ToolID(rawValue: rawID), segment: segment)
+            try await waitUntil {
+                hosting.layoutSubtreeIfNeeded()
+                return currentSegment() == segment && entryHint.request == nil
+            }
+            #expect(defaults.string(forKey: preferenceKey) == segment)
+        }
+        let persisted = defaults.persistentDomain(forName: suite) ?? [:]
+        var expected: [String: Any] = [preferenceKey: initialSegment]
+        if rawID == "generator" {
+            // Number fields persist their existing default lengths when mounted.
+            expected["tools.tokenGenerator.length.v1"] = 32
+            expected["tools.passwordGenerator.length.v1"] = 16
+        }
+        #expect((persisted as NSDictionary).isEqual(to: expected), Comment(rawValue: "persisted=\(persisted)"))
+    }
+
     @Test func formatterAndUtilityWorkspacesPreserveRegisteredIdentitiesAndSlots() {
         let registry = ToolRegistry.default
         let examples: [(owner: String, toolID: ToolID, slot: String, rawID: String, expectedSlot: String)] = [

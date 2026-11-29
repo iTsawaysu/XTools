@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class BasicAuthToolWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<BasicAuthToolWorkspaceModel>(toolID: "basic-auth-generator") { _ in
+    nonisolated static let toolID: ToolID = "basic-auth-generator"
+
+    static let key = ToolWorkspaceKey<BasicAuthToolWorkspaceModel>(toolID: toolID) { _ in
         BasicAuthToolWorkspaceModel()
     }
 

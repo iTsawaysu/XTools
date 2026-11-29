@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor
 final class GeneratorHubWorkspaceModel: ObservableObject {
-    static let key = ToolWorkspaceKey<GeneratorHubWorkspaceModel>(toolID: "generator") { preferences in
+    nonisolated static let toolID: ToolID = "generator"
+
+    static let key = ToolWorkspaceKey<GeneratorHubWorkspaceModel>(toolID: toolID) { preferences in
         GeneratorHubWorkspaceModel(preferences: preferences)
     }
 
@@ -70,7 +72,7 @@ private struct IndexGeneratorHubContent: View {
     var body: some View {
         HubSegmentPage(
             title: "生成器",
-            toolID: "generator",
+            toolID: GeneratorHubWorkspaceModel.toolID,
             workspaceSemantic: .queryListWorkspace,
             segment: $workspace.segment
         ) { segment in

@@ -45,7 +45,9 @@ struct FoundationFileTypeFileReader: FileTypeFileReading {
 
 @MainActor
 final class FileTypeDetectorSession: ObservableObject {
-    static let workspaceKey = ToolWorkspaceKey<FileTypeDetectorSession>(toolID: "file-type-detector") { _ in
+    nonisolated static let toolID: ToolID = "file-type-detector"
+
+    static let workspaceKey = ToolWorkspaceKey<FileTypeDetectorSession>(toolID: toolID) { _ in
         FileTypeDetectorSession()
     }
 
