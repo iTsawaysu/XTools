@@ -41,18 +41,7 @@ struct ToolSaveButton: View {
         .disabled(text.isEmpty)
         .accessibilityLabel(saved ? "已保存" : "保存输出")
         .accessibilityHint(saved ? "已保存" : "保存输出")
-        .task(id: feedback.generation) {
-            let generation = feedback.generation
-            guard feedback.isPresented else { return }
-
-            do {
-                try await Task.sleep(for: IndexEphemeralActionFeedbackState.holdDuration)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            feedback.finish(generation: generation)
-        }
+        .modifier(IndexEphemeralActionFeedbackExpiry(feedback: $feedback))
     }
 
     private func saveText() {

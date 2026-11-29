@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 import Testing
 @testable import XTools
@@ -7,6 +8,380 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct WorkbenchAccessibilityTests {
+    @Test func ephemeralFeedbackWindowKeepsIndependentDeadlinesAndCancelsOnUnmount() async throws {
+        let expectedHold: Duration = .milliseconds(1_200)
+        let earlyTolerance: Duration = .milliseconds(25)
+        try #require(IndexEphemeralActionFeedbackState.holdDuration == .milliseconds(1_200))
+        let model = EphemeralFeedbackLifecycleModel()
+        let hosting = NSHostingView(rootView: EphemeralFeedbackLifecycleView(model: model)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true))
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(x: 0, y: 0, width: 700, height: 180)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await activateSwiftUIAccessibilityClient()
+
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "first=\(model.firstFeedback) triggers=\(model.firstTriggers) finishes=\(model.firstFinishes) "
+                    + "second=\(model.secondFeedback) triggers=\(model.secondTriggers) finishes=\(model.secondFinishes) "
+                    + "appearances=\(model.firstAppearances) AX=\(accessibleText(in: window))"
+            }, condition)
+        }
+        func sleepUntil(_ deadline: ContinuousClock.Instant) async throws {
+            let remaining = ContinuousClock.now.duration(to: deadline)
+            if remaining > .zero { try await Task.sleep(for: remaining) }
+        }
+
+        try await wait("both feedback hosts are mounted and idle") {
+            model.firstAppearances.count == 1
+                && accessibleText(in: window).contains("lifecycle-first-idle")
+                && accessibleText(in: window).contains("lifecycle-second-idle")
+        }
+        model.firstFeedback.trigger()
+        let originalFirst = try #require(model.firstTriggers.first)
+        try #require(originalFirst.generation == 1)
+        try await wait("first active AX publication before retrigger") {
+            accessibleText(in: window).contains("lifecycle-first-active-1")
+        }
+        try #require(ContinuousClock.now < originalFirst.time + .milliseconds(600),
+                     Comment(rawValue: "AX publication missed the early timing window; the retrigger case was not exercised."))
+
+        try await sleepUntil(originalFirst.time + .milliseconds(150))
+        model.secondFeedback.trigger()
+        let secondTrigger = try #require(model.secondTriggers.first)
+        try #require(secondTrigger.time > originalFirst.time)
+        try await wait("both independent bindings publish active AX text") {
+            accessibleText(in: window).contains("lifecycle-first-active-1")
+                && accessibleText(in: window).contains("lifecycle-second-active-1")
+        }
+
+        let retriggerNotBefore = max(originalFirst.time + .milliseconds(800),
+                                     secondTrigger.time + .milliseconds(300))
+        try await sleepUntil(retriggerNotBefore)
+        try #require(ContinuousClock.now < originalFirst.time + expectedHold,
+                     Comment(rawValue: "The original hold elapsed before retrigger; no stale-task rejection claim can be made."))
+        try #require(model.firstFeedback.isPresented && model.firstFinishes.isEmpty)
+        try #require(model.secondFeedback.isPresented && model.secondFinishes.isEmpty)
+        model.firstFeedback.trigger()
+        try #require(model.firstTriggers.count == 2)
+        let retrigger = try #require(model.firstTriggers.last)
+        try #require(retrigger.generation == 2)
+        try #require(retrigger.time < originalFirst.time + expectedHold)
+        try await wait("retriggered generation is rendered") {
+            accessibleText(in: window).contains("lifecycle-first-active-2")
+        }
+
+        try await sleepUntil(originalFirst.time + expectedHold + .milliseconds(80))
+        try #require(ContinuousClock.now < retrigger.time + expectedHold - earlyTolerance,
+                     Comment(rawValue: "Main-actor scheduling missed the between-deadlines observation window."))
+        #expect(model.firstFeedback.isPresented)
+        #expect(model.firstFinishes.isEmpty)
+        #expect(accessibleText(in: window).contains("lifecycle-first-active-2"))
+
+        try await wait("second binding expires independently") {
+            model.secondFinishes.count == 1 && !model.secondFeedback.isPresented
+        }
+        let secondFinish = try #require(model.secondFinishes.first)
+        #expect(secondFinish.generation == secondTrigger.generation)
+        #expect(secondTrigger.time.duration(to: secondFinish.time) >= expectedHold)
+        #expect(secondFinish.firstWasPresented)
+        #expect(secondFinish.time < retrigger.time + expectedHold - earlyTolerance)
+        try await wait("only the latest first generation finishes") {
+            model.firstFinishes.count == 1
+                && !model.firstFeedback.isPresented
+                && accessibleText(in: window).contains("lifecycle-first-idle")
+                && accessibleText(in: window).contains("lifecycle-second-idle")
+        }
+        let firstFinish = try #require(model.firstFinishes.first)
+        #expect(firstFinish.generation == retrigger.generation)
+        #expect(retrigger.time.duration(to: firstFinish.time) >= expectedHold)
+        #expect(model.firstTriggers.map { $0.generation } == [1, 2])
+        #expect(model.firstFinishes.count == 1)
+        #expect(model.secondTriggers.count == 1)
+        #expect(model.secondFinishes.count == 1)
+
+        model.firstFeedback.trigger()
+        try #require(model.firstTriggers.count == 3)
+        let cancelledTrigger = try #require(model.firstTriggers.last)
+        try await wait("third generation is active before host removal") {
+            accessibleText(in: window).contains("lifecycle-first-active-3")
+        }
+        try #require(ContinuousClock.now < cancelledTrigger.time + expectedHold)
+        let finishesBeforeUnmount = model.firstFinishes.count
+        model.mountsFirst = false
+        try await wait("modifier host is structurally removed while external owner remains") {
+            accessibleText(in: window).contains("lifecycle-first-unmounted")
+                && !accessibleText(in: window).contains("lifecycle-first-active-3")
+        }
+        let observedUnmount = ContinuousClock.now
+        try #require(observedUnmount < cancelledTrigger.time + expectedHold,
+                     Comment(rawValue: "The host-removal observation missed the pre-expiry window."))
+        try await sleepUntil(observedUnmount + expectedHold + .milliseconds(150))
+        #expect(!model.mountsFirst)
+        #expect(model.firstFeedback.isPresented)
+        #expect(model.firstFeedback.generation == cancelledTrigger.generation)
+        #expect(model.firstFinishes.count == finishesBeforeUnmount)
+        #expect(model.secondFinishes.count == 1)
+
+        let remountRequestedAt = ContinuousClock.now
+        model.mountsFirst = true
+        try await wait("same active binding remounts without another trigger") {
+            model.firstAppearances.count == 2
+                && accessibleText(in: window).contains("lifecycle-first-active-3")
+        }
+        let reappearedAt = try #require(model.firstAppearances.last)
+        #expect(model.firstTriggers.count == 3)
+        #expect(model.firstFinishes.count == finishesBeforeUnmount)
+        #expect(model.firstFeedback.isPresented)
+        try await wait("remounted host completes one fresh full hold") {
+            model.firstFinishes.count == finishesBeforeUnmount + 1
+                && !model.firstFeedback.isPresented
+                && accessibleText(in: window).contains("lifecycle-first-idle")
+        }
+        let remountFinish = try #require(model.firstFinishes.last)
+        #expect(remountFinish.generation == cancelledTrigger.generation)
+        #expect(remountRequestedAt.duration(to: remountFinish.time) >= expectedHold)
+        #expect(reappearedAt.duration(to: remountFinish.time) >= expectedHold - earlyTolerance)
+        #expect(model.firstTriggers.map { $0.generation } == [1, 2, 3])
+        #expect(model.firstFinishes.map { $0.generation } == [2, 3])
+        #expect(model.firstFinishes.count == 2)
+        #expect(model.secondFinishes.count == 1)
+        #expect(model.firstAppearances.count == 2)
+        print("feedback-lifecycle measured: first=\(retrigger.time.duration(to: firstFinish.time)) "
+              + "second=\(secondTrigger.time.duration(to: secondFinish.time)) "
+              + "remount=\(reappearedAt.duration(to: remountFinish.time)) "
+              + "finishes=\(model.firstFinishes.count)/\(model.secondFinishes.count)")
+    }
+
+    @Test func saveFeedbackWindowHandlesResultsRetriggerAndRemount() async throws {
+        let model = FeedbackControlProbeModel()
+        let toasts = ToolToastCenter(announcer: FeedbackProbeAnnouncer())
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let hosting = NSHostingView(rootView: FeedbackControlProbeView(model: model)
+            .environment(\.toolToastCenter, toasts)
+            .environment(\.toolPasteboard, pasteboard)
+            .environment(\.toolPageEntryGeneration, 1)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true))
+        hosting.frame = NSRect(x: 0, y: 0, width: 700, height: 240)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await activateSwiftUIAccessibilityClient()
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "calls=\(model.calls) toasts=\(toasts.messages) AX=\(accessibleText(in: window))"
+            }, condition)
+        }
+        try await wait("save and prepare controls") {
+            findAction("保存输出", in: window) != nil && findAction("准备复制探针", in: window) != nil
+        }
+        try #require(findAction("准备复制探针", in: window)?.press() == true)
+        try await wait("nil preparation completed without copy feedback") {
+            model.prepareCalls == 1 && findAction("准备复制探针", in: window)?.isEnabled == true
+        }
+        #expect(findAction("已复制", in: window) == nil)
+        #expect(toasts.messages.isEmpty)
+        for result in [IndexTextConversionSaveResult.cancelled, .failed, .saved] {
+            model.nextResult = result
+            let count = model.calls.count + 1
+            try #require(findAction("保存输出", in: window)?.press() == true)
+            try await wait("save client received \(result)") { model.calls.count == count }
+            #expect(model.calls.last?.text == "expiry-save-payload")
+            #expect(model.calls.last?.fileName == "expiry.txt")
+            #expect(model.calls.last?.result == result)
+            switch result {
+            case .cancelled:
+                await Task.yield()
+                #expect(findAction("已保存", in: window) == nil)
+                #expect(toasts.messages.isEmpty)
+            case .failed:
+                try await wait("save failure reported without success") {
+                    toasts.messages.contains { $0.text == "无法保存输出" && $0.tone == .error }
+                }
+                #expect(findAction("已保存", in: window) == nil)
+            case .saved:
+                try await wait("successful save feedback") { findAction("已保存", in: window) != nil }
+                let firstPresentation = ContinuousClock.now
+                try await Task.sleep(for: .milliseconds(800))
+                try #require(findAction("已保存", in: window)?.press() == true)
+                try await wait("repeat save executed") { model.calls.count == count + 1 }
+                let sample = firstPresentation + .milliseconds(1_350)
+                let remaining = ContinuousClock.now.duration(to: sample)
+                if remaining > .zero { try await Task.sleep(for: remaining) }
+                #expect(findAction("已保存", in: window) != nil)
+                try await wait("retriggered save feedback expires") { findAction("保存输出", in: window) != nil }
+            }
+        }
+        model.nextResult = .saved
+        try #require(findAction("保存输出", in: window)?.press() == true)
+        try await wait("saved before unmount") { findAction("已保存", in: window) != nil }
+        model.showsSave = false
+        try await wait("save control removed") { accessibleText(in: window).contains("save-unmounted") }
+        try await Task.sleep(for: .milliseconds(1_350))
+        model.showsSave = true
+        try await wait("save control remount starts inactive") { findAction("保存输出", in: window) != nil }
+        #expect(findAction("已保存", in: window) == nil)
+        #expect(model.calls.count == 5)
+    }
+
+    @Test func generatedRowWindowCopiesThroughOuterActionAndDrawsExpiringFeedback() async throws {
+        let board = NSPasteboard.general
+        let initialCount = board.changeCount
+        let originalItems = try #require(board.pasteboardItems, "Cannot safely enumerate system clipboard")
+        let savedItems = try originalItems.map { item in
+            let clone = NSPasteboardItem()
+            for type in item.types {
+                let data = try #require(item.data(forType: type), Comment(rawValue: "Unreadable clipboard type \(type.rawValue)"))
+                try #require(clone.setData(data, forType: type))
+            }
+            return clone
+        }
+        try #require(board.changeCount == initialCount)
+        var lastOwnedChange: Int?
+        defer {
+            if let lastOwnedChange, board.changeCount == lastOwnedChange {
+                board.clearContents()
+                if !savedItems.isEmpty { #expect(board.writeObjects(savedItems)) }
+            }
+        }
+        let innerBoard = NSPasteboard.withUniqueName()
+        defer { innerBoard.releaseGlobally() }
+        let model = GeneratedRowFeedbackProbeModel()
+        let toasts = ToolToastCenter(announcer: FeedbackProbeAnnouncer())
+        let hosting = NSHostingView(rootView: GeneratedRowFeedbackProbeView(model: model)
+            .environment(\.toolToastCenter, toasts)
+            .environment(\.toolPasteboard, innerBoard)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.colorScheme, .light))
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 180)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = hosting
+        let screen = try #require(NSScreen.main).visibleFrame
+        var origin = NSPoint(x: screen.minX + 20, y: screen.minY + 20)
+        if NSRect(origin: origin, size: window.frame.size).contains(NSEvent.mouseLocation) {
+            origin = NSPoint(x: screen.maxX - window.frame.width - 20, y: screen.maxY - window.frame.height - 20)
+        }
+        window.setFrameOrigin(origin)
+        try #require(!window.frame.contains(NSEvent.mouseLocation))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await activateSwiftUIAccessibilityClient()
+        func outerAction() -> AccessibilityTestElement? {
+            accessibleElements(in: window).first {
+                $0.role == NSAccessibility.Role.button.rawValue && ($0.label?.contains("expiry-row-payload") == true)
+            }
+        }
+        var lastDifference = 0
+        func wait(_ stage: String, until condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: stage, diagnostics: {
+                "pixels=\(lastDifference) AX=\(accessibleElements(in: window).map { "\($0.role ?? ""):\($0.label ?? "")" })"
+            }, condition)
+        }
+        try await wait("generated outer row") { outerAction() != nil }
+        let rowFrame = try #require(outerAction()).frame
+        try #require(rowFrame.height > 4)
+        let shareable: SCShareableContent
+        if #available(macOS 14.4, *) {
+            shareable = try await SCShareableContent.currentProcess
+        } else {
+            try #require(CGPreflightScreenCaptureAccess(), "Window capture requires Screen Recording on macOS 14.0–14.3")
+            shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        }
+        let capturedWindow = try #require(shareable.windows.first { $0.windowID == CGWindowID(window.windowNumber) })
+        let filter = SCContentFilter(desktopIndependentWindow: capturedWindow)
+        let configuration = SCStreamConfiguration()
+        configuration.width = Int(window.frame.width * window.backingScaleFactor)
+        configuration.height = Int(window.frame.height * window.backingScaleFactor)
+        configuration.showsCursor = false
+        configuration.ignoreShadowsSingleWindow = true
+        let baseline = try await feedbackIconPixels(hosting, rowFrame: rowFrame, filter: filter, configuration: configuration, name: "row-before")
+        func waitPixels(_ name: String, visible: Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                let pixels = try await feedbackIconPixels(hosting, rowFrame: rowFrame, filter: filter, configuration: configuration, name: name)
+                try #require(pixels.count == baseline.count)
+                lastDifference = zip(pixels, baseline).filter { $0 != $1 }.count
+                if visible ? lastDifference > 100 : lastDifference < 10 { return }
+                try await Task.sleep(for: .milliseconds(10))
+            } while ContinuousClock.now < deadline
+            throw AccessibilityTestError.timeout(stage: name, diagnostics: "channel difference=\(lastDifference)")
+        }
+        try #require(board.changeCount == initialCount)
+        try #require(outerAction()?.press() == true)
+        try await wait("outer row copies to general clipboard") { board.string(forType: .string) == "expiry-row-payload" }
+        lastOwnedChange = board.changeCount
+        #expect(innerBoard.string(forType: .string) == nil)
+        #expect(toasts.messages.contains { $0.text == ToolFeedbackCopy.copied })
+        window.makeFirstResponder(nil)
+        try await waitPixels("row-active", visible: true)
+        try #require(board.changeCount == lastOwnedChange)
+        let previousChange = board.changeCount
+        try #require(outerAction()?.press() == true)
+        try await wait("outer row repeat copy executes") { board.changeCount != previousChange }
+        try #require(board.string(forType: .string) == "expiry-row-payload")
+        lastOwnedChange = board.changeCount
+        #expect(innerBoard.string(forType: .string) == nil)
+        window.makeFirstResponder(nil)
+        try await waitPixels("row-expired", visible: false)
+        model.showsRows = false
+        try await wait("generated row removed") { accessibleText(in: window).contains("row-unmounted") }
+        model.showsRows = true
+        try await wait("generated row remounted") { outerAction() != nil }
+        let remounted = try await feedbackIconPixels(hosting, rowFrame: rowFrame, filter: filter, configuration: configuration, name: "row-remounted")
+        #expect(zip(remounted, baseline).filter { $0 != $1 }.count < 10)
+    }
+
+    private func feedbackIconPixels(
+        _ hosting: NSView, rowFrame: NSRect, filter: SCContentFilter, configuration: SCStreamConfiguration, name: String
+    ) async throws -> [UInt8] {
+        hosting.layoutSubtreeIfNeeded()
+        hosting.displayIfNeeded()
+        hosting.window?.displayIfNeeded()
+        CATransaction.flush()
+        let rendered = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        let bitmap = NSBitmapImageRep(cgImage: rendered)
+        try #require(!bitmap.isPlanar && bitmap.pixelsWide > 0 && bitmap.pixelsHigh > 0)
+        let data = try #require(bitmap.bitmapData)
+        let full = UnsafeBufferPointer(start: data, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
+        try #require(Set(full).count > 4, "Hosting bitmap must contain drawn content")
+        if let directory = ProcessInfo.processInfo.environment["XTOOLS_TEST_ARTIFACT_DIR"] {
+            let url = URL(fileURLWithPath: directory, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            let png = try #require(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: url.appendingPathComponent(name + ".png"), options: .atomic)
+        }
+        let stride = bitmap.bitsPerPixel / 8
+        let start = Int(CGFloat(bitmap.pixelsWide) * (hosting.bounds.width - 90) / hosting.bounds.width)
+        let end = Int(CGFloat(bitmap.pixelsWide) * (hosting.bounds.width - 16) / hosting.bounds.width)
+        let window = try #require(hosting.window)
+        let scaleY = CGFloat(bitmap.pixelsHigh) / window.frame.height
+        // Compare the icon inside its real row, excluding window chrome and divider antialiasing.
+        let interior = rowFrame.insetBy(dx: 0, dy: 2)
+        let firstRow = max(0, Int(ceil((window.frame.maxY - interior.maxY) * scaleY)))
+        let lastRow = min(bitmap.pixelsHigh, Int(floor((window.frame.maxY - interior.minY) * scaleY)))
+        try #require(start < end && firstRow < lastRow)
+        var pixels: [UInt8] = []
+        for y in firstRow..<lastRow {
+            pixels.append(contentsOf: UnsafeBufferPointer(
+                start: data + y * bitmap.bytesPerRow + start * stride, count: (end - start) * stride
+            ))
+        }
+        return pixels
+    }
+
     @Test func dateWindowRestoresAndSwitchesBothModes() async throws {
         let suite = "DateModeWindow.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -915,5 +1290,124 @@ private struct AccessibilityEnvironmentProbe: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         model.observedPreferences = AccessibilityPreferences(environment: context.environment)
         model.observedAccessibilityEnabled = context.environment.accessibilityEnabled
+    }
+}
+
+@MainActor
+private struct FeedbackProbeAnnouncer: ToolAccessibilityAnnouncing {
+    func announceStatus(_ text: String) {}
+}
+
+@MainActor
+private final class FeedbackControlProbeModel: ObservableObject, IndexTextConversionTextSaving {
+    @Published var showsSave = true
+    var nextResult = IndexTextConversionSaveResult.cancelled
+    var calls: [(text: String, fileName: String, result: IndexTextConversionSaveResult)] = []
+    var prepareCalls = 0
+
+    func saveText(_ text: String, fileName: String, outputPanel: FileOutputPanelClient) async -> IndexTextConversionSaveResult {
+        let result = nextResult
+        calls.append((text, fileName, result))
+        return result
+    }
+}
+
+private struct FeedbackControlProbeView: View {
+    @ObservedObject var model: FeedbackControlProbeModel
+
+    var body: some View {
+        VStack(spacing: 20) {
+            if model.showsSave {
+                ToolSaveButton(text: "expiry-save-payload", fileName: "expiry.txt", saveClient: model)
+            } else {
+                Text("save-unmounted")
+            }
+            ToolCopyButton(text: "", title: "准备复制探针", prepareText: {
+                model.prepareCalls += 1
+                return nil
+            })
+        }
+        .padding(20)
+    }
+}
+
+@MainActor
+private final class GeneratedRowFeedbackProbeModel: ObservableObject {
+    @Published var showsRows = true
+}
+
+private struct GeneratedRowFeedbackProbeView: View {
+    @ObservedObject var model: GeneratedRowFeedbackProbeModel
+
+    var body: some View {
+        Group {
+            if model.showsRows {
+                IndexGeneratedValueRowList(rows: [.init(id: "feedback-slot", value: "expiry-row-payload", copyHelp: "复制行内探针")])
+                    .scrollIndicators(.hidden)
+            } else {
+                Text("row-unmounted")
+            }
+        }
+        .padding(12)
+        .background(Color.white)
+    }
+}
+
+@MainActor
+private final class EphemeralFeedbackLifecycleModel: ObservableObject {
+    @Published var mountsFirst = true
+    @Published var firstFeedback = IndexEphemeralActionFeedbackState() {
+        didSet {
+            if firstFeedback.isPresented && firstFeedback.generation != oldValue.generation {
+                firstTriggers.append((generation: firstFeedback.generation, time: ContinuousClock.now))
+            }
+            if oldValue.isPresented && !firstFeedback.isPresented {
+                firstFinishes.append((generation: firstFeedback.generation, time: ContinuousClock.now))
+            }
+        }
+    }
+    @Published var secondFeedback = IndexEphemeralActionFeedbackState() {
+        didSet {
+            if secondFeedback.isPresented && secondFeedback.generation != oldValue.generation {
+                secondTriggers.append((generation: secondFeedback.generation, time: ContinuousClock.now))
+            }
+            if oldValue.isPresented && !secondFeedback.isPresented {
+                secondFinishes.append((generation: secondFeedback.generation, time: ContinuousClock.now,
+                                       firstWasPresented: firstFeedback.isPresented))
+            }
+        }
+    }
+
+    private(set) var firstTriggers: [(generation: Int, time: ContinuousClock.Instant)] = []
+    private(set) var secondTriggers: [(generation: Int, time: ContinuousClock.Instant)] = []
+    private(set) var firstFinishes: [(generation: Int, time: ContinuousClock.Instant)] = []
+    private(set) var secondFinishes: [(generation: Int, time: ContinuousClock.Instant, firstWasPresented: Bool)] = []
+    private(set) var firstAppearances: [ContinuousClock.Instant] = []
+
+    func recordFirstAppearance() {
+        firstAppearances.append(ContinuousClock.now)
+    }
+}
+
+@MainActor
+private struct EphemeralFeedbackLifecycleView: View {
+    @ObservedObject var model: EphemeralFeedbackLifecycleModel
+
+    var body: some View {
+        VStack(spacing: 20) {
+            if model.mountsFirst {
+                Text(model.firstFeedback.isPresented
+                     ? "lifecycle-first-active-\(model.firstFeedback.generation)" : "lifecycle-first-idle")
+                    .modifier(IndexEphemeralActionFeedbackExpiry(feedback: $model.firstFeedback))
+                    .onAppear { model.recordFirstAppearance() }
+            } else {
+                Text("lifecycle-first-unmounted")
+            }
+            Text(model.secondFeedback.isPresented
+                 ? "lifecycle-second-active-\(model.secondFeedback.generation)" : "lifecycle-second-idle")
+                .modifier(IndexEphemeralActionFeedbackExpiry(feedback: $model.secondFeedback))
+        }
+        .padding(20)
+        .accessibilityElement(children: .contain)
     }
 }

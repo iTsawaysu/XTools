@@ -80,18 +80,7 @@ struct ToolCopyButton: View {
         .disabled((text.isEmpty && prepareText == nil) || copyTask != nil)
         .onChange(of: prepareText == nil ? nil : entryGeneration) { _, _ in copyTask?.cancel() }
         .onDisappear { copyTask?.cancel() }
-        .task(id: feedback.generation) {
-            let generation = feedback.generation
-            guard feedback.isPresented else { return }
-
-            do {
-                try await Task.sleep(for: IndexEphemeralActionFeedbackState.holdDuration)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            feedback.finish(generation: generation)
-        }
+        .modifier(IndexEphemeralActionFeedbackExpiry(feedback: $feedback))
     }
 
     private var copyButton: some View {
