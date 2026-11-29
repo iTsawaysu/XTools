@@ -24,65 +24,71 @@ struct CodeViewerSurfaceTests {
         #expect(colorFound, "NSAttributedString converted from JSON highlight must retain foreground colors")
     }
 
-    @Test func sqlHighlightingConvertsToNSAttributedStringWithColors() {
+    @MainActor
+    @Test func sqlHighlightingConvertsToNSAttributedStringWithColors() async throws {
         let line = "SELECT id, name FROM users WHERE active = true"
-        let attributed = StructuredSyntaxHighlighter.sql(line: line)
-        let nsAttr = NSAttributedString(attributed)
-
-        #expect(nsAttr.length == (line as NSString).length)
-
-        var colorFound = false
-        nsAttr.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: nsAttr.length)) { value, range, _ in
-            if value != nil {
-                colorFound = true
-            }
-        }
-        #expect(colorFound, "NSAttributedString converted from SQL highlight must retain foreground colors")
+        let source = line as NSString
+        let snapshot = try await Self.renderedViewerSnapshot(
+            text: line, syntax: .sql,
+            expectedColors: [
+                (source.range(of: "SELECT"), ToolTheme.SynNSColor.key),
+                (source.range(of: "FROM"), ToolTheme.SynNSColor.key),
+                (source.range(of: "WHERE"), ToolTheme.SynNSColor.key),
+                (source.range(of: "true"), ToolTheme.SynNSColor.bool)
+            ]
+        )
+        #expect(snapshot.length == source.length)
+        #expect(snapshot.string.utf8.elementsEqual(line.utf8))
     }
 
-    @Test func sqlHighlightingHandlesRepeatedKeywordsOnSameLine() {
+    @MainActor
+    @Test func sqlHighlightingHandlesRepeatedKeywordsOnSameLine() async throws {
         let line = "SELECT id, (SELECT count(*) FROM orders) as total FROM users"
-        let attributed = StructuredSyntaxHighlighter.sql(line: line)
-        let nsAttr = NSAttributedString(attributed)
-
-        var firstColor: Any?
-        var secondColor: Any?
-
-        nsAttr.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: nsAttr.length)) { value, range, _ in
-            if range.location <= 0 && range.upperBound >= 6 { firstColor = value }
-            if range.location <= 12 && range.upperBound >= 18 { secondColor = value }
-        }
-
-        #expect(firstColor != nil, "First SELECT must be highlighted")
-        #expect(secondColor != nil, "Second SELECT on same line must also be highlighted")
+        let source = line as NSString
+        let first = source.range(of: "SELECT")
+        let second = source.range(
+            of: "SELECT", range: NSRange(location: NSMaxRange(first), length: source.length - NSMaxRange(first))
+        )
+        #expect(first.location == 0)
+        #expect(second.location == 12)
+        let snapshot = try await Self.renderedViewerSnapshot(
+            text: line, syntax: .sql,
+            expectedColors: [(first, ToolTheme.SynNSColor.key), (second, ToolTheme.SynNSColor.key)]
+        )
+        #expect(snapshot.string.utf8.elementsEqual(line.utf8))
     }
 
-    @Test func yamlHighlightingConvertsToNSAttributedStringWithColors() {
+    @MainActor
+    @Test func yamlHighlightingConvertsToNSAttributedStringWithColors() async throws {
         let line = "database_host: 'localhost'"
-        let attributed = StructuredSyntaxHighlighter.yaml(line: line)
-        let nsAttr = NSAttributedString(attributed)
-
-        #expect(nsAttr.length == (line as NSString).length)
-
-        var colorFound = false
-        nsAttr.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: nsAttr.length)) { value, range, _ in
-            if value != nil { colorFound = true }
-        }
-        #expect(colorFound, "YAML highlight must convert with colors")
+        let source = line as NSString
+        let snapshot = try await Self.renderedViewerSnapshot(
+            text: line, syntax: .yaml,
+            expectedColors: [
+                (source.range(of: "database_host"), ToolTheme.SynNSColor.key),
+                (source.range(of: "'localhost'"), ToolTheme.SynNSColor.string)
+            ]
+        )
+        #expect(snapshot.length == source.length)
+        #expect(snapshot.string.utf8.elementsEqual(line.utf8))
     }
 
-    @Test func xmlHighlightingConvertsToNSAttributedStringWithColors() {
+    @MainActor
+    @Test func xmlHighlightingConvertsToNSAttributedStringWithColors() async throws {
         let line = #"<user id="123" role="admin">Alice</user>"#
-        let attributed = StructuredSyntaxHighlighter.xml(line: line)
-        let nsAttr = NSAttributedString(attributed)
-
-        #expect(nsAttr.length == (line as NSString).length)
-
-        var colorFound = false
-        nsAttr.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: nsAttr.length)) { value, range, _ in
-            if value != nil { colorFound = true }
-        }
-        #expect(colorFound, "XML highlight must convert with colors")
+        let source = line as NSString
+        let snapshot = try await Self.renderedViewerSnapshot(
+            text: line, syntax: .xml,
+            expectedColors: [
+                (source.range(of: "user"), ToolTheme.SynNSColor.key),
+                (source.range(of: "id"), ToolTheme.SynNSColor.bool),
+                (source.range(of: "role"), ToolTheme.SynNSColor.bool),
+                (source.range(of: #""123""#), ToolTheme.SynNSColor.string),
+                (source.range(of: #""admin""#), ToolTheme.SynNSColor.string)
+            ]
+        )
+        #expect(snapshot.length == source.length)
+        #expect(snapshot.string.utf8.elementsEqual(line.utf8))
     }
 
     // MARK: - Real-World Payload Formatting & View Model Tests
@@ -126,7 +132,8 @@ struct CodeViewerSurfaceTests {
         }
     }
 
-    @Test func realWorldComplexSQLFormatsAndColors() throws {
+    @MainActor
+    @Test func realWorldComplexSQLFormatsAndColors() async throws {
         let complexSQL = """
         with recursive subordinates as (
             select employee_id, manager_id, full_name
@@ -147,14 +154,19 @@ struct CodeViewerSurfaceTests {
         #expect(formatted.contains("WITH"))
         #expect(formatted.contains("SELECT"))
 
-        for line in formatted.components(separatedBy: "\n") {
-            let highlighted = StructuredSyntaxHighlighter.sql(line: line)
-            let nsAttr = NSAttributedString(highlighted)
-            #expect(nsAttr.string == line)
-        }
+        let source = formatted as NSString
+        let snapshot = try await Self.renderedViewerSnapshot(
+            text: formatted, syntax: .sql,
+            expectedColors: [
+                (source.range(of: "WITH"), ToolTheme.SynNSColor.key),
+                (source.range(of: "SELECT"), ToolTheme.SynNSColor.key)
+            ]
+        )
+        #expect(snapshot.string.utf8.elementsEqual(formatted.utf8))
     }
 
-    @Test func realWorldYAMLFormatsAndColors() throws {
+    @MainActor
+    @Test func realWorldYAMLFormatsAndColors() async throws {
         let complexYAML = """
         version: "3.8"
         services:
@@ -171,14 +183,19 @@ struct CodeViewerSurfaceTests {
         let formatted = try YAMLPrettifier.formatValidated(complexYAML)
         #expect(!formatted.isEmpty)
 
-        for line in formatted.components(separatedBy: "\n") {
-            let highlighted = StructuredSyntaxHighlighter.yaml(line: line)
-            let nsAttr = NSAttributedString(highlighted)
-            #expect(nsAttr.string == line)
-        }
+        let source = formatted as NSString
+        let snapshot = try await Self.renderedViewerSnapshot(
+            text: formatted, syntax: .yaml,
+            expectedColors: [
+                (source.range(of: "version"), ToolTheme.SynNSColor.key),
+                (source.range(of: "3.8"), ToolTheme.SynNSColor.string)
+            ]
+        )
+        #expect(snapshot.string.utf8.elementsEqual(formatted.utf8))
     }
 
-    @Test func realWorldXMLFormatsAndColors() throws {
+    @MainActor
+    @Test func realWorldXMLFormatsAndColors() async throws {
         let complexXML = """
         <?xml version="1.0" encoding="UTF-8"?>
         <configuration>
@@ -201,11 +218,16 @@ struct CodeViewerSurfaceTests {
         #expect(formatted.contains("<?xml"))
         #expect(formatted.contains("<server port=\"8080\""))
 
-        for line in formatted.components(separatedBy: "\n") {
-            let highlighted = StructuredSyntaxHighlighter.xml(line: line)
-            let nsAttr = NSAttributedString(highlighted)
-            #expect(nsAttr.string == line)
-        }
+        let source = formatted as NSString
+        let snapshot = try await Self.renderedViewerSnapshot(
+            text: formatted, syntax: .xml,
+            expectedColors: [
+                (source.range(of: "server"), ToolTheme.SynNSColor.key),
+                (source.range(of: "port"), ToolTheme.SynNSColor.bool),
+                (source.range(of: "8080"), ToolTheme.SynNSColor.string)
+            ]
+        )
+        #expect(snapshot.string.utf8.elementsEqual(formatted.utf8))
     }
 
     @MainActor
@@ -515,6 +537,49 @@ struct CodeViewerSurfaceTests {
                 #expect(container.containerSize.width > 500, "Each split pane container width should exceed 500pt on 1400pt wide window, got \(container.containerSize.width)")
             }
         }
+    }
+
+    @MainActor
+    private static func renderedViewerSnapshot(
+        text: String,
+        syntax: IndexSyntaxKind,
+        expectedColors: [(range: NSRange, color: NSColor)]
+    ) async throws -> NSAttributedString {
+        let sourceLength = (text as NSString).length
+        for expected in expectedColors {
+            try #require(expected.range.location != NSNotFound && expected.range.length > 0
+                         && NSMaxRange(expected.range) <= sourceLength)
+        }
+        let model = ViewerModel(text: text, syntax: syntax)
+        let hostingView = NSHostingView(rootView: ViewerProbe(model: model))
+        hostingView.sizingOptions = []
+        hostingView.frame = NSRect(x: 0, y: 0, width: 1200, height: 900)
+        let window = NSWindow(
+            contentRect: hostingView.frame, styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = hostingView
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.orderFront(nil)
+        window.displayIfNeeded()
+        hostingView.layoutSubtreeIfNeeded()
+        let textView = try #require(Self.findDescendant(of: hostingView, type: NSTextView.self))
+        let storage = try #require(textView.textStorage)
+        let highlighted = await Self.waitForAsyncHighlight(hostingView) {
+            guard textView.string.utf8.elementsEqual(text.utf8), storage.length == sourceLength else { return false }
+            return expectedColors.allSatisfy { expected in
+                (expected.range.location..<NSMaxRange(expected.range)).allSatisfy { index in
+                    storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor == expected.color
+                }
+            }
+        }
+        try #require(highlighted, Comment(rawValue:
+            "Native viewer did not publish expected colors: syntax=\(syntax), UTF16=\(storage.length)/\(sourceLength), viewport=\(textView.visibleRect)"
+        ))
+        let snapshot = NSAttributedString(attributedString: storage)
+        #expect(snapshot.length == sourceLength)
+        #expect(snapshot.string.utf8.elementsEqual(text.utf8))
+        return snapshot
     }
 
     @MainActor
