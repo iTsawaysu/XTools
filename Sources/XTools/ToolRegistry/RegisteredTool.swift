@@ -1,4 +1,5 @@
 import SwiftUI
+import XToolsCore
 
 typealias ToolPageFactory = @MainActor () -> AnyView
 
@@ -28,12 +29,19 @@ struct ToolAlias: Hashable {
 }
 
 struct RegisteredTool: Identifiable, Hashable {
+    struct PasteRoute {
+        let kind: SmartPasteDetector.Kind
+        let message: String
+        var hubSegment: String? = nil
+    }
+
     let id: ToolID
     let title: String
     let categoryID: ToolCategoryID
     let systemImage: String
     let keywords: [String]
     let aliases: [ToolAlias]
+    let pasteRoutes: [PasteRoute]
     private let pageFactory: ToolPageFactory
 
     init<Page: View>(
@@ -43,6 +51,7 @@ struct RegisteredTool: Identifiable, Hashable {
         systemImage: String,
         keywords: [String],
         aliases: [ToolAlias] = [],
+        pasteRoutes: [PasteRoute] = [],
         @ViewBuilder page: @escaping @MainActor () -> Page
     ) {
         self.id = id
@@ -51,6 +60,7 @@ struct RegisteredTool: Identifiable, Hashable {
         self.systemImage = systemImage
         self.keywords = keywords
         self.aliases = aliases
+        self.pasteRoutes = pasteRoutes
         self.pageFactory = { AnyView(page()) }
     }
 

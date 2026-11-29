@@ -96,6 +96,75 @@ struct WorkbenchAccessibilityTests {
         #expect(manager.temporaryAttribute(.backgroundColor, atCharacterIndex: 0, effectiveRange: nil) == nil)
     }
 
+    @Test func clipboardSuggestionOpensRegisteredXMLWorkspaceSegment() async throws {
+        try await assertRegisteredXMLClipboardRoute(returningToDashboard: false)
+    }
+
+    @Test func dashboardClipboardSuggestionOpensRegisteredXMLWorkspaceSegment() async throws {
+        try await assertRegisteredXMLClipboardRoute(returningToDashboard: true)
+    }
+
+    private func assertRegisteredXMLClipboardRoute(returningToDashboard: Bool) async throws {
+        let suite = "ClipboardXMLDeepLink.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let workspace = repository.model(for: FormatterHubWorkspaceModel.key)
+        let viewModel = RootViewModel()
+        viewModel.autoResumeLastTool = true
+        viewModel.selectedToolID = "http-status-codes"
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        try #require(pasteboard.setString("<note><to>a</to></note>", forType: .string))
+        #expect(workspace.segment == .json)
+
+        let hosting = NSHostingView(rootView: RootView(
+            viewModel: viewModel, defaults: defaults, workspaceRepository: repository
+        )
+        .environment(\.accessibilityEnabled, true)
+        .environment(\._accessibilityReduceMotion, true)
+        .environment(\.toolPasteboard, pasteboard))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+
+        // 先完成宿主与 AX 客户端就绪，Dashboard 画面出现不代表滚动 AX 子树已发布。
+        try await activateSwiftUIAccessibilityClient()
+
+        let label = "打开 格式化"
+        let diagnostics: () -> String = {
+            "selected=\(String(describing: viewModel.selectedToolID)) segment=\(workspace.segment) "
+                + accessibleText(in: window).joined(separator: " | ")
+        }
+        try await waitUntil(hosting, stage: "detail XML suggestion", diagnostics: diagnostics) {
+            findAction(label, in: window) != nil
+        }
+        #expect(viewModel.selectedToolID == "http-status-codes")
+        if returningToDashboard {
+            viewModel.selectedToolID = nil
+            try await waitUntil(hosting, stage: "Dashboard XML suggestion", diagnostics: diagnostics) {
+                findAction("搜索工具、命令或操作", in: window) != nil
+                    && findAction(label, in: window) != nil
+            }
+            #expect(viewModel.selectedToolID == nil)
+            #expect(workspace.segment == .json)
+        }
+        let open = try #require(findAction(label, in: window))
+        try #require(open.isEnabled)
+        try #require(!open.frame.isEmpty)
+        try #require(open.press())
+        try await waitUntil(hosting, stage: "registered XML workspace segment", diagnostics: diagnostics) {
+            viewModel.selectedToolID == "formatter"
+                && workspace.segment == .xml
+                && findAction(label, in: window) == nil
+        }
+        #expect(defaults.object(forKey: "tools.formatter.segment.v1") as? String == "xml")
+    }
+
     @Test func detailClipboardBannerUpdatesInTheHostedWindow() async throws {
         let monitor = SmartPasteMonitor()
         let repository = ToolWorkspaceRepository()

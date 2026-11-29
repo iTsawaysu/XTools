@@ -1,4 +1,5 @@
 import Foundation
+import XToolsCore
 
 struct ToolRegistryCategoryGroup: Hashable {
     let category: ToolCategory
@@ -17,6 +18,7 @@ struct ToolRegistry {
     private let tools: [RegisteredTool]
     private let categoryByID: [ToolCategoryID: ToolCategory]
     private let toolByID: [ToolID: RegisteredTool]
+    private let pasteRouteByKind: [SmartPasteDetector.Kind: (tool: RegisteredTool, route: RegisteredTool.PasteRoute)]
     // Folded + pinyin search records are prebuilt once per registry; queries
     // only run comparisons against them (see `ToolSearchRecord`).
     private let searchRecordByID: [ToolID: ToolSearchRecord]
@@ -29,6 +31,9 @@ struct ToolRegistry {
         self.categoryByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
         self.toolByID = Dictionary(uniqueKeysWithValues: tools.map { ($0.id, $0) })
         self.toolsByCategory = Dictionary(grouping: tools) { $0.categoryID }
+        self.pasteRouteByKind = Dictionary(uniqueKeysWithValues: tools.flatMap { tool in
+            tool.pasteRoutes.map { route in (route.kind, (tool: tool, route: route)) }
+        })
         self.searchRecordByID = Dictionary(uniqueKeysWithValues: tools.map { tool in
             (
                 tool.id,
@@ -68,6 +73,12 @@ struct ToolRegistry {
 
     func tool(for id: ToolID) -> RegisteredTool? {
         toolByID[id]
+    }
+
+    func pasteRoute(
+        for kind: SmartPasteDetector.Kind
+    ) -> (tool: RegisteredTool, route: RegisteredTool.PasteRoute)? {
+        pasteRouteByKind[kind]
     }
 
     func firstToolIDInCategoryOrder() -> ToolID? {
@@ -174,6 +185,9 @@ extension ToolRegistry {
                 keywords: ["base64", "file", "encode", "decode", "文件"],
                 aliases: [
                     ToolAlias("Data URL", matching: ["dataurl", "data url"])
+                ],
+                pasteRoutes: [
+                    .init(kind: .dataURL, message: "剪贴板里是 Data URL")
                 ]
             ) {
                 IndexBase64FilePage()
@@ -185,10 +199,14 @@ extension ToolRegistry {
                 systemImage: "text.quote",
                 keywords: ["encode", "decode", "text", "convert"],
                 aliases: [
-                    ToolAlias("Base64", matching: ["base64"], segment: "base64"),
-                    ToolAlias("URL", matching: ["url", "percent"], segment: "url"),
+                    ToolAlias("Base64", matching: ["base64"], segment: EncodingHubWorkspaceModel.Segment.base64.rawValue),
+                    ToolAlias("URL", matching: ["url", "percent"], segment: EncodingHubWorkspaceModel.Segment.url.rawValue),
                     ToolAlias("ASCII/二进制", matching: ["ascii", "binary", "二进制"], segment: "ascii"),
                     ToolAlias("Unicode", matching: ["unicode", "escape"], segment: "unicode")
+                ],
+                pasteRoutes: [
+                    .init(kind: .urlEncoded, message: "剪贴板里是 URL 编码文本", hubSegment: EncodingHubWorkspaceModel.Segment.url.rawValue),
+                    .init(kind: .base64, message: "剪贴板里是 Base64", hubSegment: EncodingHubWorkspaceModel.Segment.base64.rawValue)
                 ]
             ) {
                 IndexEncodingHubPage()
@@ -295,10 +313,14 @@ extension ToolRegistry {
                 systemImage: "curlybraces.square",
                 keywords: ["format", "prettify", "beautify", "minify", "compress", "格式化", "美化", "压缩"],
                 aliases: [
-                    ToolAlias("JSON", matching: ["json"], segment: "json"),
-                    ToolAlias("XML", matching: ["xml"], segment: "xml"),
+                    ToolAlias("JSON", matching: ["json"], segment: FormatterHubWorkspaceModel.Segment.json.rawValue),
+                    ToolAlias("XML", matching: ["xml"], segment: FormatterHubWorkspaceModel.Segment.xml.rawValue),
                     ToolAlias("YAML", matching: ["yaml", "yml"], segment: "yaml"),
                     ToolAlias("SQL", matching: ["sql"], segment: "sql")
+                ],
+                pasteRoutes: [
+                    .init(kind: .json, message: "剪贴板里是 JSON", hubSegment: FormatterHubWorkspaceModel.Segment.json.rawValue),
+                    .init(kind: .xml, message: "剪贴板里是 XML", hubSegment: FormatterHubWorkspaceModel.Segment.xml.rawValue)
                 ]
             ) {
                 IndexFormatterHubPage()
@@ -339,7 +361,8 @@ extension ToolRegistry {
                 title: "HTML → Markdown",
                 categoryID: .development,
                 systemImage: "doc.plaintext",
-                keywords: ["html", "markdown", "convert", "url", "转换"]
+                keywords: ["html", "markdown", "convert", "url", "转换"],
+                pasteRoutes: [.init(kind: .html, message: "剪贴板里是 HTML")]
             ) {
                 IndexHTMLToMarkdownPage()
             },
@@ -377,7 +400,8 @@ extension ToolRegistry {
                 title: "JWT",
                 categoryID: .web,
                 systemImage: "ticket",
-                keywords: ["jwt", "json web token", "generate", "sign", "encode", "parse", "decode", "生成", "签名", "解析"]
+                keywords: ["jwt", "json web token", "generate", "sign", "encode", "parse", "decode", "生成", "签名", "解析"],
+                pasteRoutes: [.init(kind: .jwt, message: "剪贴板里是 JWT")]
             ) {
                 IndexJWTPage()
             },
@@ -448,6 +472,9 @@ extension ToolRegistry {
                     ToolAlias("HEX", matching: ["hex"]),
                     ToolAlias("RGB", matching: ["rgb"]),
                     ToolAlias("HSL", matching: ["hsl"])
+                ],
+                pasteRoutes: [
+                    .init(kind: .cssColor, message: "剪贴板里是 CSS 颜色")
                 ]
             ) {
                 IndexColorPage()
@@ -459,7 +486,8 @@ extension ToolRegistry {
                 title: "时间戳转换",
                 categoryID: .time,
                 systemImage: "calendar",
-                keywords: ["date", "time", "timestamp", "unix", "epoch", "convert", "时间戳"]
+                keywords: ["date", "time", "timestamp", "unix", "epoch", "convert", "时间戳"],
+                pasteRoutes: [.init(kind: .unixTimestamp, message: "剪贴板里是 Unix 时间戳")]
             ) {
                 IndexDateTimePage()
             },

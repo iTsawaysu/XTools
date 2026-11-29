@@ -25,28 +25,6 @@ final class SmartPasteMonitor {
         let hubSegment: String?
     }
 
-    private struct Route {
-        let toolID: ToolID
-        let message: String
-        /// 目标工具自带分段时的深链分段（formatter: json/xml；text-encoding: url/base64）。
-        /// var + 默认值使其留在 memberwise init 的可选参数里。
-        var hubSegment: String? = nil
-    }
-
-    /// Clipboard kind → owning tool. Tool identities live here (the app layer),
-    /// while `SmartPasteDetector` stays UI- and registry-free.
-    private static let routes: [SmartPasteDetector.Kind: Route] = [
-        .json: Route(toolID: "formatter", message: "剪贴板里是 JSON", hubSegment: "json"),
-        .jwt: Route(toolID: "jwt-parser", message: "剪贴板里是 JWT"),
-        .html: Route(toolID: "html-to-markdown", message: "剪贴板里是 HTML"),
-        .xml: Route(toolID: "formatter", message: "剪贴板里是 XML", hubSegment: "xml"),
-        .cssColor: Route(toolID: "color-picker", message: "剪贴板里是 CSS 颜色"),
-        .unixTimestamp: Route(toolID: "date-time-converter", message: "剪贴板里是 Unix 时间戳"),
-        .urlEncoded: Route(toolID: "text-encoding", message: "剪贴板里是 URL 编码文本", hubSegment: "url"),
-        .dataURL: Route(toolID: "base64-file-converter", message: "剪贴板里是 Data URL"),
-        .base64: Route(toolID: "text-encoding", message: "剪贴板里是 Base64", hubSegment: "base64")
-    ]
-
     /// 每次突变都包在 applyToolMotion（panelReveal 事务）里，横幅的进出场
     /// 因此落在动画事务内（ToastCenter 同构）；Reduce Motion 时自动直执行。
     private(set) var suggestion: Suggestion?
@@ -95,8 +73,7 @@ final class SmartPasteMonitor {
               !text.isEmpty,
               Self.isWithinInspectionLimit(text),
               let kind = SmartPasteDetector.detect(text),
-              let route = Self.routes[kind],
-              let tool = registry.tool(for: route.toolID),
+              let (tool, route) = registry.pasteRoute(for: kind),
               tool.id != currentToolID
         else { return nil }
 
