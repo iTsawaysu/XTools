@@ -3,6 +3,10 @@ import XToolsCore
 
 @MainActor
 enum MediaToolPreferenceKeys {
+    static let imageConverterQualityRange = 0.1...1.0
+    static let imageCompressorMaxPixelLengthRange = 128...12_000
+    static let imageWatermarkOpacityRange = 0.1...1.0
+
     static let base64FileOutputMode = ToolPreferenceKey<Base64Conversion.FileOutputMode>.rawRepresentable(
         "tools.base64File.outputMode.v1",
         default: .dataURL
@@ -15,7 +19,7 @@ enum MediaToolPreferenceKeys {
     static let imageConverterQuality = ToolPreferenceKey<Double>.double(
         "tools.imageConverter.quality.v1",
         default: ImageFileFormat.jpeg.defaultConversionQuality ?? 0.82,
-        range: 0.1...1.0
+        range: imageConverterQualityRange
     )
     static let imageConverterTransparencyFillMode = ToolPreferenceKey<ImageTransparencyFillMode>.rawRepresentable(
         "tools.imageConverter.transparencyFillMode.v1",
@@ -46,19 +50,14 @@ enum MediaToolPreferenceKeys {
     static let imageCompressorMaxPixelLength = ToolPreferenceKey<Int>.integer(
         "tools.imageCompressor.maxPixelLength.v1",
         default: 1920,
-        range: 128...12_000,
+        range: imageCompressorMaxPixelLengthRange,
         outOfRangePolicy: .useDefault
     )
 
     static let imageWatermarkOpacity = ToolPreferenceKey<Double>.double(
         "tools.imageWatermark.opacity.v1",
         default: 0.5,
-        range: 0.1...1.0
-    )
-    static let imageWatermarkFontSize = ToolPreferenceKey<Double>.double(
-        "tools.imageWatermark.fontSize.v1",
-        default: 36,
-        range: 12...1024
+        range: imageWatermarkOpacityRange
     )
     static let imageWatermarkSizeRatio = ToolPreferenceKey<Double>.double(
         "tools.imageWatermark.sizeRatio.v2",
@@ -74,19 +73,4 @@ enum MediaToolPreferenceKeys {
         default: .white
     )
 
-    static let allRawKeys = [
-        base64FileOutputMode.rawKey,
-        imageConverterTargetFormat.rawKey,
-        imageConverterQuality.rawKey,
-        imageConverterTransparencyFillMode.rawKey,
-        imageConverterCustomTransparencyFillHex.rawKey,
-        imageCompressorPreference.rawKey,
-        imageCompressorLimitsDimensions.rawKey,
-        imageCompressorMaxPixelLength.rawKey,
-        imageWatermarkOpacity.rawKey,
-        imageWatermarkFontSize.rawKey,
-        imageWatermarkSizeRatio.rawKey,
-        imageWatermarkPosition.rawKey,
-        imageWatermarkColor.rawKey
-    ]
 }

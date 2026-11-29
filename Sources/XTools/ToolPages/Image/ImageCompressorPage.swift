@@ -179,7 +179,7 @@ private struct IndexImageCompressorWorkspaceContent: View {
                         Text("输出尺寸不超过")
                             .font(ToolTypography.caption)
                             .foregroundStyle(ToolTheme.textSecondary)
-                        IndexNumberInput(value: $maxPixelLength, range: 128...12000, fieldWidth: 62)
+                        IndexNumberInput(value: $maxPixelLength, range: MediaToolPreferenceKeys.imageCompressorMaxPixelLengthRange, fieldWidth: 62)
                             .accessibilityLabel("输出最大像素边长")
                             .onChange(of: maxPixelLength) { _, _ in compress() }
                         Text("px")

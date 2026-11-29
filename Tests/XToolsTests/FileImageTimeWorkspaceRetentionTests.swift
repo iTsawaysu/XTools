@@ -270,7 +270,7 @@ struct ImageWorkspaceRetentionTests {
         defaults.set("future-preference", forKey: MediaToolPreferenceKeys.imageCompressorPreference.rawKey)
         defaults.set(99_999, forKey: MediaToolPreferenceKeys.imageCompressorMaxPixelLength.rawKey)
         defaults.set(0.0, forKey: MediaToolPreferenceKeys.imageWatermarkOpacity.rawKey)
-        defaults.set(5_000.0, forKey: MediaToolPreferenceKeys.imageWatermarkFontSize.rawKey)
+        defaults.set(5_000.0, forKey: "tools.imageWatermark.fontSize.v1")
         defaults.set(5.0, forKey: MediaToolPreferenceKeys.imageWatermarkSizeRatio.rawKey)
         defaults.set("future-position", forKey: MediaToolPreferenceKeys.imageWatermarkPosition.rawKey)
         defaults.set("future-color", forKey: MediaToolPreferenceKeys.imageWatermarkColor.rawKey)
@@ -306,35 +306,136 @@ struct ImageWorkspaceRetentionTests {
 
     @MainActor
     @Test func legacyAbsoluteWatermarkFontSizeDoesNotOverrideRelativeDefault() {
-        let defaults = Self.defaults()
-        defaults.set(500.0, forKey: MediaToolPreferenceKeys.imageWatermarkFontSize.rawKey)
+        let suiteName = "LegacyWatermarkFontSizeAudit.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let legacyKey = "tools.imageWatermark.fontSize.v1"
+        for legacyFontSize in [500.0, 5_000.0] {
+            defaults.set(legacyFontSize, forKey: legacyKey)
+            let before = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((before as NSDictionary).isEqual(to: [legacyKey: legacyFontSize]))
 
-        let repository = ToolWorkspaceRepository(defaults: defaults)
-        let watermark = repository.model(for: ImageWatermarkToolWorkspaceModel.key)
+            let repository = ToolWorkspaceRepository(defaults: defaults)
+            let watermark = repository.model(for: ImageWatermarkToolWorkspaceModel.key)
+            #expect(watermark.sizeRatio == 0.30)
+            let after = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((after as NSDictionary).isEqual(to: before))
 
-        #expect(watermark.sizeRatio == 0.30)
+            let reloaded = ToolWorkspaceRepository(defaults: defaults)
+                .model(for: ImageWatermarkToolWorkspaceModel.key)
+            #expect(reloaded !== watermark)
+            #expect(reloaded.sizeRatio == 0.30)
+            let afterReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+            #expect((afterReload as NSDictionary).isEqual(to: [legacyKey: legacyFontSize]))
+        }
     }
 
     @MainActor
-    @Test func mediaPreferenceKeysExcludePathsTextAndBinaryResults() {
-        let expected = Set([
-            "tools.base64File.outputMode.v1",
-            "tools.imageConverter.targetFormat.v1",
-            "tools.imageConverter.quality.v1",
-            "tools.imageConverter.transparencyFillMode.v1",
-            "tools.imageConverter.customTransparencyFillHex.v1",
-            "tools.imageCompressor.preference.v1",
-            "tools.imageCompressor.limitsDimensions.v1",
-            "tools.imageCompressor.maxPixelLength.v1",
-            "tools.imageWatermark.opacity.v1",
-            "tools.imageWatermark.fontSize.v1",
-            "tools.imageWatermark.sizeRatio.v2",
-            "tools.imageWatermark.position.v1",
-            "tools.imageWatermark.color.v1"
-        ])
-        #expect(Set(MediaToolPreferenceKeys.allRawKeys) == expected)
+    @Test func mediaRecipesPersistExactNormalizedValuesWithoutSessionContent() async throws {
+        let suiteName = "MediaRecipePersistenceAudit.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let base64 = repository.model(for: Base64FileWorkflowSession.workspaceKey)
+        let converter = repository.model(for: ImageConverterToolWorkspaceModel.key)
+        let compressor = repository.model(for: ImageCompressorToolWorkspaceModel.key)
+        let watermark = repository.model(for: ImageWatermarkToolWorkspaceModel.key)
+        #expect((defaults.persistentDomain(forName: suiteName) ?? [:]).isEmpty)
 
-        for rawKey in MediaToolPreferenceKeys.allRawKeys {
+        base64.changeOutputMode(to: .base64)
+        converter.targetFormat = .jpeg
+        converter.quality = 1.5
+        converter.transparencyFillMode = .custom
+        converter.customTransparencyFillHex = "#aabbcc"
+        compressor.compressionPreference = .smallerFile
+        compressor.limitsDimensions = true
+        compressor.maxPixelLength = 99_999
+        watermark.opacity = 0.0
+        watermark.sizeRatio = 2.0
+        watermark.position = .topLeft
+        watermark.textColor = .black
+
+        let imageData = try Self.makePNGData()
+        try #require(!imageData.isEmpty)
+        let encodedImage = imageData.base64EncodedString()
+        base64.changeDirection(to: .decode)
+        base64.updateReverseInput(encodedImage)
+        let decoding = try #require(base64.decodeReverseInput())
+        await decoding.value
+        let decoded = try #require(base64.decodedPayload)
+        #expect(decoded.data == imageData)
+        base64.outputFileName = "media-output-name-never-persist"
+
+        let converterURL = URL(fileURLWithPath: "/tmp/media-converter-path-never-persist.png")
+        let compressorURL = URL(fileURLWithPath: "/tmp/media-compressor-path-never-persist.png")
+        let watermarkURL = URL(fileURLWithPath: "/tmp/media-watermark-path-never-persist.png")
+        let client = ImageWorkflowClient(reader: .constant(data: imageData))
+        let render: ImageBackgroundOutputRenderer = { input in
+            ProcessedImage(
+                data: input.data,
+                format: .png,
+                pixelWidth: input.metadata.pixelWidth,
+                pixelHeight: input.metadata.pixelHeight,
+                originalByteCount: input.data.count,
+                quality: nil,
+                wasResized: false
+            )
+        }
+        converter.session.receiveImageURLs([converterURL], allowedContentTypes: [.png], client: client)
+        compressor.session.receiveImageURL(
+            compressorURL, allowedContentTypes: [.png], client: client,
+            operation: .compression, render: render
+        )
+        watermark.watermarkText = "watermark-text-never-persist"
+        watermark.session.receiveImageURL(
+            watermarkURL, allowedContentTypes: [.png], client: client,
+            operation: .watermark, render: render
+        )
+        try await waitUntil {
+            !converter.session.isImporting
+                && !compressor.session.isProcessing
+                && !watermark.session.isProcessing
+        }
+        let imported = try #require(converter.session.items.first)
+        #expect(imported.url == converterURL)
+        #expect(converter.session.sourceImage != nil)
+        let compressed = try #require(compressor.session.output)
+        let watermarked = try #require(watermark.session.output)
+        #expect(compressor.session.source?.url == compressorURL)
+        #expect(watermark.session.source?.url == watermarkURL)
+        #expect(compressor.session.source?.data == imageData)
+        #expect(watermark.session.source?.data == imageData)
+        #expect(compressed.data == imageData)
+        #expect(watermarked.data == imageData)
+        #expect(base64.reverseInput == encodedImage)
+        #expect(base64.outputFileName == "media-output-name-never-persist")
+        #expect(watermark.watermarkText == "watermark-text-never-persist")
+        #expect(converter.quality == 1.5)
+        #expect(converter.customTransparencyFillHex == "#aabbcc")
+        #expect(compressor.maxPixelLength == 99_999)
+        #expect(watermark.opacity == 0.0)
+        #expect(watermark.sizeRatio == 2.0)
+
+        let expectedValues: [String: Any] = [
+            "tools.base64File.outputMode.v1": "base64",
+            "tools.imageConverter.targetFormat.v1": "jpeg",
+            "tools.imageConverter.quality.v1": 1.0,
+            "tools.imageConverter.transparencyFillMode.v1": "custom",
+            "tools.imageConverter.customTransparencyFillHex.v1": "#AABBCC",
+            "tools.imageCompressor.preference.v1": "smallerFile",
+            "tools.imageCompressor.limitsDimensions.v1": true,
+            "tools.imageCompressor.maxPixelLength.v1": 1920,
+            "tools.imageWatermark.opacity.v1": 0.1,
+            "tools.imageWatermark.sizeRatio.v2": 0.80,
+            "tools.imageWatermark.position.v1": "topLeft",
+            "tools.imageWatermark.color.v1": "black"
+        ]
+        let persisted = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect(Set(persisted.keys) == Set(expectedValues.keys))
+        #expect((persisted as NSDictionary).isEqual(to: expectedValues))
+        for rawKey in persisted.keys {
             let normalized = rawKey.lowercased()
             #expect(!normalized.contains("path"))
             #expect(!normalized.contains("url"))
@@ -345,6 +446,176 @@ struct ImageWorkspaceRetentionTests {
             #expect(!normalized.contains("outputdata"))
             #expect(!normalized.contains("result"))
             #expect(!normalized.contains("error"))
+        }
+        let forbiddenValues = [
+            converterURL.path, converterURL.absoluteString, converterURL.lastPathComponent,
+            compressorURL.path, compressorURL.absoluteString, compressorURL.lastPathComponent,
+            watermarkURL.path, watermarkURL.absoluteString, watermarkURL.lastPathComponent,
+            base64.outputFileName, watermark.watermarkText, encodedImage
+        ]
+        #expect(forbiddenValues.allSatisfy { !$0.isEmpty })
+        for value in persisted.values {
+            #expect(!(value is Data))
+            #expect(!(value is NSImage))
+            let description = String(describing: value)
+            for forbidden in forbiddenValues {
+                #expect(!description.contains(forbidden))
+            }
+        }
+
+        let relaunched = ToolWorkspaceRepository(defaults: defaults)
+        let restoredBase64 = relaunched.model(for: Base64FileWorkflowSession.workspaceKey)
+        let restoredConverter = relaunched.model(for: ImageConverterToolWorkspaceModel.key)
+        let restoredCompressor = relaunched.model(for: ImageCompressorToolWorkspaceModel.key)
+        let restoredWatermark = relaunched.model(for: ImageWatermarkToolWorkspaceModel.key)
+        #expect(restoredBase64 !== base64)
+        #expect(restoredBase64.outputMode == .base64)
+        #expect(restoredBase64.direction == .encode)
+        #expect(restoredBase64.reverseInput.isEmpty)
+        #expect(restoredBase64.outputFileName == "download")
+        #expect(restoredBase64.selectedFile == nil)
+        #expect(restoredBase64.outputPreview == nil)
+        #expect(restoredBase64.decodedPayload == nil)
+        #expect(restoredBase64.previewImage == nil)
+        #expect(restoredConverter !== converter)
+        #expect(restoredConverter.targetFormat == .jpeg)
+        #expect(restoredConverter.quality == 1.0)
+        #expect(restoredConverter.transparencyFillMode == .custom)
+        #expect(restoredConverter.customTransparencyFillHex == "#AABBCC")
+        #expect(restoredConverter.transparencyFill == ImageRGBColor(red: 0xAA, green: 0xBB, blue: 0xCC))
+        #expect(restoredConverter.session.items.isEmpty)
+        #expect(restoredConverter.session.sourceImage == nil)
+        #expect(restoredConverter.session.error == nil)
+        #expect(restoredCompressor !== compressor)
+        #expect(restoredCompressor.compressionPreference == .smallerFile)
+        #expect(restoredCompressor.limitsDimensions)
+        #expect(restoredCompressor.maxPixelLength == 1920)
+        #expect(restoredCompressor.session.source == nil)
+        #expect(restoredCompressor.session.output == nil)
+        #expect(restoredCompressor.session.outputImage == nil)
+        #expect(restoredCompressor.session.error == nil)
+        #expect(restoredWatermark !== watermark)
+        #expect(restoredWatermark.opacity == 0.1)
+        #expect(restoredWatermark.sizeRatio == 0.80)
+        #expect(restoredWatermark.position == .topLeft)
+        #expect(restoredWatermark.textColor == .black)
+        #expect(restoredWatermark.watermarkText == "Watermark")
+        #expect(restoredWatermark.session.source == nil)
+        #expect(restoredWatermark.session.output == nil)
+        #expect(restoredWatermark.session.outputImage == nil)
+        #expect(restoredWatermark.session.error == nil)
+        let persistedAfterReload = defaults.persistentDomain(forName: suiteName) ?? [:]
+        #expect((persistedAfterReload as NSDictionary).isEqual(to: expectedValues))
+    }
+
+    @MainActor
+    @Test func mediaRangeDoublePreferencesPreserveClampAndSameValueGuardContracts() throws {
+        let rules: [(
+            key: String, defaultValue: Double, preservesBadRawOnSameValue: Bool,
+            read: @MainActor (ToolWorkspaceRepository) -> Double,
+            write: @MainActor (ToolWorkspaceRepository, Double) -> Void
+        )] = [
+            ("tools.imageConverter.quality.v1", 0.82, true,
+             { $0.model(for: ImageConverterToolWorkspaceModel.key).quality },
+             { $0.model(for: ImageConverterToolWorkspaceModel.key).quality = $1 }),
+            ("tools.imageWatermark.opacity.v1", 0.5, false,
+             { $0.model(for: ImageWatermarkToolWorkspaceModel.key).opacity },
+             { $0.model(for: ImageWatermarkToolWorkspaceModel.key).opacity = $1 })
+        ]
+        let samples: [(raw: Double, normalized: Double)] = [
+            (0.1, 0.1), (1.0, 1.0), (0.05, 0.1), (1.5, 1.0)
+        ]
+        for rule in rules {
+            let suite = "MediaDoubleRange.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let sentinelKey = "media-range-audit.sentinel"
+            let sentinel = "keep-double-range"
+            defaults.set(sentinel, forKey: sentinelKey)
+            #expect(rule.read(ToolWorkspaceRepository(defaults: defaults)) == rule.defaultValue)
+            #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: [sentinelKey: sentinel]))
+
+            for sample in samples {
+                var expected: [String: Any] = [rule.key: sample.raw, sentinelKey: sentinel]
+                defaults.setPersistentDomain(expected, forName: suite)
+                let loaded = ToolWorkspaceRepository(defaults: defaults)
+                #expect(rule.read(loaded) == sample.normalized)
+                #expect(defaults.object(forKey: rule.key) as? Double == sample.raw)
+                #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+                let freshDefaults = try #require(UserDefaults(suiteName: suite))
+                let reloaded = ToolWorkspaceRepository(defaults: freshDefaults)
+                #expect(rule.read(reloaded) == sample.normalized)
+                #expect(((freshDefaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+
+                rule.write(loaded, rule.read(loaded))
+                if !rule.preservesBadRawOnSameValue { expected[rule.key] = sample.normalized }
+                #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+                let sameValueDefaults = try #require(UserDefaults(suiteName: suite))
+                #expect(rule.read(ToolWorkspaceRepository(defaults: sameValueDefaults)) == sample.normalized)
+                #expect(((sameValueDefaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+            }
+
+            let writable = ToolWorkspaceRepository(defaults: defaults)
+            for sample in samples {
+                rule.write(writable, sample.raw)
+                let expected: [String: Any] = [rule.key: sample.normalized, sentinelKey: sentinel]
+                #expect(rule.read(writable) == sample.raw)
+                #expect(defaults.object(forKey: rule.key) as? Double == sample.normalized)
+                #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+                let freshDefaults = try #require(UserDefaults(suiteName: suite))
+                #expect(rule.read(ToolWorkspaceRepository(defaults: freshDefaults)) == sample.normalized)
+                #expect(((freshDefaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+                #expect(rule.read(writable) == sample.raw)
+            }
+        }
+    }
+
+    @MainActor
+    @Test func mediaRangePixelPreferencePreservesDefaultFallbackAndLiveValue() throws {
+        let suite = "MediaPixelRange.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rawKey = "tools.imageCompressor.maxPixelLength.v1"
+        let sentinelKey = "media-range-audit.sentinel"
+        let sentinel = "keep-pixel-range"
+        defaults.set(sentinel, forKey: sentinelKey)
+        let pristine = ToolWorkspaceRepository(defaults: defaults).model(for: ImageCompressorToolWorkspaceModel.key)
+        #expect(pristine.maxPixelLength == 1920)
+        #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: [sentinelKey: sentinel]))
+        let samples: [(raw: Int, normalized: Int)] = [
+            (128, 128), (12000, 12000), (127, 1920), (12001, 1920), (0, 1920), (-1, 1920), (99999, 1920)
+        ]
+        for sample in samples {
+            let expectedOnRead: [String: Any] = [rawKey: sample.raw, sentinelKey: sentinel]
+            defaults.setPersistentDomain(expectedOnRead, forName: suite)
+            let loaded = ToolWorkspaceRepository(defaults: defaults).model(for: ImageCompressorToolWorkspaceModel.key)
+            #expect(loaded.maxPixelLength == sample.normalized)
+            #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expectedOnRead))
+            let freshDefaults = try #require(UserDefaults(suiteName: suite))
+            let reloaded = ToolWorkspaceRepository(defaults: freshDefaults).model(for: ImageCompressorToolWorkspaceModel.key)
+            #expect(reloaded !== loaded)
+            #expect(reloaded.maxPixelLength == sample.normalized)
+            #expect(((freshDefaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expectedOnRead))
+
+            let currentValue = loaded.maxPixelLength
+            loaded.maxPixelLength = currentValue
+            let expectedAfterAssignment: [String: Any] = [rawKey: sample.normalized, sentinelKey: sentinel]
+            #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expectedAfterAssignment))
+        }
+
+        let writable = ToolWorkspaceRepository(defaults: defaults).model(for: ImageCompressorToolWorkspaceModel.key)
+        for sample in samples {
+            writable.maxPixelLength = sample.raw
+            let expected: [String: Any] = [rawKey: sample.normalized, sentinelKey: sentinel]
+            #expect(writable.maxPixelLength == sample.raw)
+            #expect(defaults.object(forKey: rawKey) as? Int == sample.normalized)
+            #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+            let freshDefaults = try #require(UserDefaults(suiteName: suite))
+            let reloaded = ToolWorkspaceRepository(defaults: freshDefaults).model(for: ImageCompressorToolWorkspaceModel.key)
+            #expect(reloaded !== writable)
+            #expect(reloaded.maxPixelLength == sample.normalized)
+            #expect(((freshDefaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expected))
+            #expect(writable.maxPixelLength == sample.raw)
         }
     }
 

@@ -382,6 +382,143 @@ struct WorkbenchAccessibilityTests {
         return pixels
     }
 
+    @Test func mediaRangeConverterQualitySliderClampsAndPersists() async throws {
+        let suite = "MediaRangeConverter.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "tools.imageConverter.quality.v1"
+        var expectedDomain: [String: Any] = [
+            key: 0.82,
+            "tools.imageConverter.targetFormat.v1": "jpeg",
+            "tools.imageConverter.transparencyFillMode.v1": "white",
+            "tools.imageWatermark.opacity.v1": 0.37,
+            "tools.imageCompressor.maxPixelLength.v1": 777,
+            "media-range-window.sentinel": "keep-converter"
+        ]
+        defaults.setPersistentDomain(expectedDomain, forName: suite)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let model = repository.model(for: ImageConverterToolWorkspaceModel.key)
+        #expect(model.targetFormat == .jpeg && model.transparencyFillMode == .white)
+        #expect(model.quality == 0.82)
+        let imageData = try mediaRangePNGData()
+        let client = ImageWorkflowClient(reader: .constant(data: imageData))
+
+        try await numericRangeHost(IndexImageConverterSegment().environmentObject(repository)) { hosting, window in
+            model.session.receiveImageURLs(
+                [URL(fileURLWithPath: "/tmp/media-range-converter.png")],
+                allowedContentTypes: [.png], client: client
+            )
+            try await waitUntil(hosting, stage: "Converter accepts controlled PNG and exposes quality", diagnostics: {
+                "items=\(model.session.items.count) importing=\(model.session.isImporting) error=\(model.session.error ?? "nil") AX=\(accessibleText(in: window))"
+            }) {
+                !model.session.isImporting && model.session.items.count == 1
+                    && accessibleElements(in: window).contains { $0.label == "转换质量" }
+            }
+            let item = try #require(model.session.items.first)
+            #expect(item.metadata.pixelWidth == 2 && item.metadata.pixelHeight == 2)
+            #expect(model.session.error == nil)
+            try await mediaRangeSliderBounds(
+                hosting: hosting, window: window, label: "转换质量", value: { model.quality }
+            ) {
+                expectedDomain[key] = model.quality
+                #expect(defaults.object(forKey: key) as? Double == model.quality)
+                #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+            }
+        }
+    }
+
+    @Test func mediaRangeWatermarkOpacitySliderClampsAndPersists() async throws {
+        let suite = "MediaRangeWatermark.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "tools.imageWatermark.opacity.v1"
+        var expectedDomain: [String: Any] = [
+            key: 0.5,
+            "tools.imageConverter.quality.v1": 0.63,
+            "tools.imageCompressor.maxPixelLength.v1": 777,
+            "media-range-window.sentinel": "keep-watermark"
+        ]
+        defaults.setPersistentDomain(expectedDomain, forName: suite)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let model = repository.model(for: ImageWatermarkToolWorkspaceModel.key)
+        #expect(model.opacity == 0.5)
+        let imageData = try mediaRangePNGData()
+        let client = ImageWorkflowClient(reader: .constant(data: imageData))
+
+        try await numericRangeHost(IndexImageWatermarkSegment().environmentObject(repository)) { hosting, window in
+            model.session.receiveImageURL(
+                URL(fileURLWithPath: "/tmp/media-range-watermark.png"),
+                allowedContentTypes: [.png], client: client, operation: .watermark, render: mediaRangeRenderer
+            )
+            try await waitUntil(hosting, stage: "Watermark accepts controlled PNG and exposes opacity", diagnostics: {
+                "source=\(model.session.source != nil) processing=\(model.session.isProcessing) error=\(model.session.error ?? "nil") AX=\(accessibleText(in: window))"
+            }) {
+                model.session.sourceImage != nil && !model.session.isProcessing
+                    && accessibleElements(in: window).contains { $0.label == "水印透明度" }
+            }
+            let metadata = try #require(model.session.sourceMetadata)
+            #expect(metadata.pixelWidth == 2 && metadata.pixelHeight == 2)
+            #expect(model.session.error == nil)
+            try await mediaRangeSliderBounds(
+                hosting: hosting, window: window, label: "水印透明度", value: { model.opacity }
+            ) {
+                expectedDomain[key] = model.opacity
+                #expect(defaults.object(forKey: key) as? Double == model.opacity)
+                #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+            }
+        }
+    }
+
+    @Test func mediaRangeCompressorPixelInputClampsAndPersists() async throws {
+        let suite = "MediaRangeCompressor.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "tools.imageCompressor.maxPixelLength.v1"
+        var expectedDomain: [String: Any] = [
+            key: 1920,
+            "tools.imageCompressor.limitsDimensions.v1": true,
+            "tools.imageConverter.quality.v1": 0.63,
+            "tools.imageWatermark.opacity.v1": 0.37,
+            "media-range-window.sentinel": "keep-compressor"
+        ]
+        defaults.setPersistentDomain(expectedDomain, forName: suite)
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let model = repository.model(for: ImageCompressorToolWorkspaceModel.key)
+        #expect(model.limitsDimensions && model.maxPixelLength == 1920)
+        let imageData = try mediaRangePNGData()
+        let client = ImageWorkflowClient(reader: .constant(data: imageData))
+
+        try await numericRangeHost(IndexImageCompressorSegment().environmentObject(repository)) { hosting, window in
+            model.session.receiveImageURL(
+                URL(fileURLWithPath: "/tmp/media-range-compressor.png"),
+                allowedContentTypes: [.png], client: client, operation: .compression, render: mediaRangeRenderer
+            )
+            try await waitUntil(hosting, stage: "Compressor accepts controlled PNG and exposes pixel field", diagnostics: {
+                "source=\(model.session.source != nil) processing=\(model.session.isProcessing) fields=\(numericRangeFields(in: hosting, window: window).map(\.stringValue)) AX=\(accessibleText(in: window))"
+            }) {
+                model.session.sourceImage != nil && !model.session.isProcessing
+                    && numericRangeFields(in: hosting, window: window).count == 1
+            }
+            let metadata = try #require(model.session.sourceMetadata)
+            #expect(metadata.pixelWidth == 2 && metadata.pixelHeight == 2)
+            #expect(model.session.error == nil)
+            let field = try #require(numericRangeFields(in: hosting, window: window).first)
+            #expect(field.stringValue == "1920")
+            for (text, expected) in [("0", 128), ("99999", 12000)] {
+                try await numericRangeReplaceNumber(text, in: field, hosting: hosting, window: window)
+                try await waitUntil(hosting, stage: "Compressor commits pixel boundary \(expected)", diagnostics: {
+                    "field=\(field.stringValue) pixels=\(model.maxPixelLength) AX=\(accessibleText(in: window))"
+                }) {
+                    model.maxPixelLength == expected && field.stringValue == String(expected)
+                }
+                expectedDomain[key] = expected
+                #expect(model.limitsDimensions)
+                #expect(defaults.object(forKey: key) as? Int == expected)
+                #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+            }
+        }
+    }
+
     @Test func sensitiveRangeObfuscatorNumberInputsClampIndependently() async throws {
         let suite = "SensitiveRangeObfuscator.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -392,13 +529,13 @@ struct WorkbenchAccessibilityTests {
         defaults.setPersistentDomain([firstKey: 2, lastKey: 7, sentinelKey: "keep-obfuscator"], forName: suite)
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: StringObfuscatorToolWorkspaceModel.key)
-        try await sensitiveRangeHost(IndexStringObfuscatorPage().environmentObject(repository)) { hosting, window in
+        try await numericRangeHost(IndexStringObfuscatorPage().environmentObject(repository)) { hosting, window in
             try await waitUntil(hosting, stage: "Obfuscator numeric fields", diagnostics: {
                 "first=\(model.keepFirst) last=\(model.keepLast) AX=\(accessibleText(in: window))"
             }) {
-                sensitiveRangeFields(in: hosting, window: window).filter { $0.placeholderString == "0" }.count == 2
+                numericRangeFields(in: hosting, window: window).filter { $0.placeholderString == "0" }.count == 2
             }
-            let fields = sensitiveRangeFields(in: hosting, window: window)
+            let fields = numericRangeFields(in: hosting, window: window)
                 .filter { $0.placeholderString == "0" }
                 .sorted { $0.convert($0.bounds, to: hosting).minX < $1.convert($1.bounds, to: hosting).minX }
             try #require(fields.count == 2)
@@ -409,7 +546,7 @@ struct WorkbenchAccessibilityTests {
             for (index, key) in [(0, firstKey), (1, lastKey)] {
                 let other = index == 0 ? model.keepLast : model.keepFirst
                 for (text, expected) in [("0", 0), ("999", 20)] {
-                    try await sensitiveRangeReplaceNumber(text, in: fields[index], hosting: hosting, window: window)
+                    try await numericRangeReplaceNumber(text, in: fields[index], hosting: hosting, window: window)
                     try await waitUntil(hosting, stage: "Obfuscator \(key) commits \(expected)", diagnostics: {
                         "fields=\(fields.map(\.stringValue)) first=\(model.keepFirst) last=\(model.keepLast)"
                     }) {
@@ -437,17 +574,17 @@ struct WorkbenchAccessibilityTests {
         defaults.setPersistentDomain([lengthKey: 32, quantityKey: 1, sentinelKey: "keep-token"], forName: suite)
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: TokenGeneratorToolWorkspaceModel.key)
-        try await sensitiveRangeHost(IndexTokenGeneratorSegment().environmentObject(repository)) { hosting, window in
+        try await numericRangeHost(IndexTokenGeneratorSegment().environmentObject(repository)) { hosting, window in
             try await waitUntil(hosting, stage: "Token length field", diagnostics: {
                 "length=\(model.length) quantity=\(model.quantity) error=\(model.error ?? "nil")"
             }) {
-                sensitiveRangeFields(in: hosting, window: window).filter { $0.placeholderString == "1" }.count == 1
+                numericRangeFields(in: hosting, window: window).filter { $0.placeholderString == "1" }.count == 1
                     && model.tokens.count == 1
             }
-            let field = try #require(sensitiveRangeFields(in: hosting, window: window).first { $0.placeholderString == "1" })
+            let field = try #require(numericRangeFields(in: hosting, window: window).first { $0.placeholderString == "1" })
             #expect(field.stringValue == "32")
             for (text, expected) in [("0", 1), ("999", 512)] {
-                try await sensitiveRangeReplaceNumber(text, in: field, hosting: hosting, window: window)
+                try await numericRangeReplaceNumber(text, in: field, hosting: hosting, window: window)
                 try await waitUntil(hosting, stage: "Token length \(expected)", diagnostics: {
                     "field=\(field.stringValue) length=\(model.length) lengths=\(model.tokens.map(\.count)) error=\(model.error ?? "nil")"
                 }) {
@@ -477,17 +614,17 @@ struct WorkbenchAccessibilityTests {
         defaults.setPersistentDomain([lengthKey: 16, quantityKey: 5, sentinelKey: "keep-password"], forName: suite)
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: PasswordGeneratorToolWorkspaceModel.key)
-        try await sensitiveRangeHost(IndexPasswordGeneratorSegment().environmentObject(repository)) { hosting, window in
+        try await numericRangeHost(IndexPasswordGeneratorSegment().environmentObject(repository)) { hosting, window in
             try await waitUntil(hosting, stage: "Password length field", diagnostics: {
                 "length=\(model.length) quantity=\(model.quantity) error=\(model.error ?? "nil")"
             }) {
-                sensitiveRangeFields(in: hosting, window: window).filter { $0.placeholderString == "8" }.count == 1
+                numericRangeFields(in: hosting, window: window).filter { $0.placeholderString == "8" }.count == 1
                     && model.passwords.count == 5
             }
-            let field = try #require(sensitiveRangeFields(in: hosting, window: window).first { $0.placeholderString == "8" })
+            let field = try #require(numericRangeFields(in: hosting, window: window).first { $0.placeholderString == "8" })
             #expect(field.stringValue == "16")
             for (text, expected) in [("0", 8), ("999", 128)] {
-                try await sensitiveRangeReplaceNumber(text, in: field, hosting: hosting, window: window)
+                try await numericRangeReplaceNumber(text, in: field, hosting: hosting, window: window)
                 try await waitUntil(hosting, stage: "Password length \(expected)", diagnostics: {
                     "field=\(field.stringValue) length=\(model.length) lengths=\(model.passwords.map { $0.value.count }) error=\(model.error ?? "nil")"
                 }) {
@@ -516,7 +653,7 @@ struct WorkbenchAccessibilityTests {
         defaults.setPersistentDomain([quantityKey: 8, sentinelKey: "keep-uuid"], forName: suite)
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: UUIDGeneratorToolWorkspaceModel.key)
-        try await sensitiveRangeHost(IndexUUIDGeneratorSegment().environmentObject(repository)) { hosting, window in
+        try await numericRangeHost(IndexUUIDGeneratorSegment().environmentObject(repository)) { hosting, window in
             try await sensitiveRangeQuantityBounds(
                 hosting: hosting, window: window, defaults: defaults, key: quantityKey, maximum: 32,
                 quantity: { model.quantity }, generatedCount: { model.values.count }, error: { model.error }
@@ -1290,7 +1427,82 @@ struct WorkbenchAccessibilityTests {
         #expect(editor.string.utf8.elementsEqual(originalText.utf8))
     }
 
-    private func sensitiveRangeHost<Content: View>(
+    private func mediaRangePNGData() throws -> Data {
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        for y in 0..<2 {
+            for x in 0..<2 {
+                bitmap.setColor(NSColor(calibratedRed: 0.8, green: 0.2, blue: 0.4, alpha: 0.5), atX: x, y: y)
+            }
+        }
+        return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+
+    private var mediaRangeRenderer: ImageBackgroundOutputRenderer {
+        { input in
+            ProcessedImage(
+                data: input.data, format: .png,
+                pixelWidth: input.metadata.pixelWidth, pixelHeight: input.metadata.pixelHeight,
+                originalByteCount: input.data.count, quality: nil, wasResized: false
+            )
+        }
+    }
+
+    private func mediaRangeSliderBounds(
+        hosting: NSView, window: NSWindow, label: String,
+        value: @MainActor () -> Double, verifyDomain: @MainActor () -> Void
+    ) async throws {
+        func slider() throws -> AccessibilityTestElement {
+            try #require(accessibleElements(in: window).first { $0.label == label })
+        }
+        func waitForDisplay(_ stage: String, _ condition: () -> Bool) async throws {
+            try await waitUntil(hosting, stage: "\(label) \(stage)", diagnostics: {
+                "value=\(value()) AX=\(accessibleText(in: window))"
+            }) {
+                condition() && accessibleElements(in: window).contains {
+                    $0.label == label && $0.valueDescription == "\(Int(value() * 100))%"
+                }
+            }
+            verifyDomain()
+        }
+        try await waitForDisplay("initial value") { value() > 0.1 && value() < 1.0 }
+        let initial = value()
+        try #require(try slider().decrement() == true)
+        try await waitForDisplay("middle decrement") { value() < initial }
+        #expect(abs((initial - value()) - 0.09) < 0.000_001)
+        let decremented = value()
+        try #require(try slider().increment() == true)
+        try await waitForDisplay("middle increment") { value() > decremented }
+        #expect(abs((value() - decremented) - 0.09) < 0.000_001)
+        #expect(abs(value() - initial) < 0.000_001)
+
+        for _ in 0..<12 {
+            if value() == 0.1 { break }
+            let before = value()
+            try #require(try slider().decrement() == true)
+            try await waitForDisplay("toward lower endpoint") { value() < before }
+        }
+        #expect(value() == 0.1)
+        #expect(try slider().valueDescription == "10%")
+        try #require(try slider().decrement() != nil)
+        try await waitForDisplay("lower endpoint remains clamped") { value() == 0.1 }
+
+        for _ in 0..<12 {
+            if value() == 1.0 { break }
+            let before = value()
+            try #require(try slider().increment() == true)
+            try await waitForDisplay("toward upper endpoint") { value() > before }
+        }
+        #expect(value() == 1.0)
+        #expect(try slider().valueDescription == "100%")
+        try #require(try slider().increment() != nil)
+        try await waitForDisplay("upper endpoint remains clamped") { value() == 1.0 }
+    }
+
+    private func numericRangeHost<Content: View>(
         _ content: Content,
         exercise: @MainActor (NSView, NSWindow) async throws -> Void
     ) async throws {
@@ -1310,19 +1522,19 @@ struct WorkbenchAccessibilityTests {
         try await exercise(hosting, window)
     }
 
-    private func sensitiveRangeFields(in view: NSView, window: NSWindow) -> [IndexCaretTextField] {
+    private func numericRangeFields(in view: NSView, window: NSWindow) -> [IndexCaretTextField] {
         var fields: [IndexCaretTextField] = []
         if let field = view as? IndexCaretTextField, field.window === window, field.isEditable,
            !field.isHiddenOrHasHiddenAncestor, !field.visibleRect.isEmpty {
             fields.append(field)
         }
         for child in view.subviews {
-            fields.append(contentsOf: sensitiveRangeFields(in: child, window: window))
+            fields.append(contentsOf: numericRangeFields(in: child, window: window))
         }
         return fields
     }
 
-    private func sensitiveRangeReplaceNumber(
+    private func numericRangeReplaceNumber(
         _ text: String, in field: IndexCaretTextField, hosting: NSView, window: NSWindow
     ) async throws {
         try #require(window.makeFirstResponder(field))
@@ -1519,6 +1731,11 @@ private struct AccessibilityTestElement {
         let children = dynamic.accessibilityChildren?() ?? attribute("AXChildren") as? [Any] ?? []
         return children.compactMap { ($0 as? NSObject).map(AccessibilityTestElement.init) }
     }
+
+    var valueDescription: String? { dynamic.accessibilityValueDescription?() }
+
+    func increment() -> Bool? { dynamic.accessibilityPerformIncrement?() }
+    func decrement() -> Bool? { dynamic.accessibilityPerformDecrement?() }
 
     func press() -> Bool {
         if let result = dynamic.accessibilityPerformPress?() { return result }

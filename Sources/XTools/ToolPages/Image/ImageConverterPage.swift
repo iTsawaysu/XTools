@@ -400,7 +400,7 @@ private struct IndexImageConverterWorkspaceContent: View {
                             .font(ToolTypography.monoCaption)
                             .foregroundStyle(ToolTheme.textSecondary)
                     }
-                    IndexSlider(value: $quality, range: 0.1...1.0, step: 0)
+                    IndexSlider(value: $quality, range: MediaToolPreferenceKeys.imageConverterQualityRange, step: 0)
                         .accessibilityLabel("转换质量")
                         .accessibilityValue("\(Int(quality * 100))%")
                         .onChange(of: quality) { _, _ in

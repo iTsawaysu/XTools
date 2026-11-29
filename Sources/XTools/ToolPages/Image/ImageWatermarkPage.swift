@@ -359,7 +359,7 @@ private struct IndexImageWatermarkWorkspaceContent: View {
                         .font(ToolTypography.monoCaption)
                         .foregroundStyle(ToolTheme.textSecondary)
                 }
-                IndexSlider(value: $opacity, range: 0.1...1.0, step: 0)
+                IndexSlider(value: $opacity, range: MediaToolPreferenceKeys.imageWatermarkOpacityRange, step: 0)
                     .accessibilityLabel("水印透明度")
                     .accessibilityValue("\(Int(opacity * 100))%")
                     .onChange(of: opacity) { _, _ in recipeDidChange(previewCadence: .debounced) }
