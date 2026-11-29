@@ -64,7 +64,7 @@ enum TextDevelopmentToolPreferenceKeys {
     static let emojiToneIndex = ToolPreferenceKey<Int>.integer(
         "tools.emoji.toneIndex.v1",
         default: 0,
-        range: 0...5,
+        range: EmojiCatalog.skinTones.startIndex...(EmojiCatalog.skinTones.endIndex - 1),
         outOfRangePolicy: .useDefault
     )
 }

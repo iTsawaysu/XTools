@@ -821,6 +821,68 @@ struct TextDevelopmentWorkspaceRetentionTests {
         }
     }
 
+    @MainActor
+    @Test func emojiTonePreferencesPreserveLiteralBoundsAndSessionContent() throws {
+        let (defaults, suiteName) = Self.defaultsWithSuiteName()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let rawKey = "tools.emoji.toneIndex.v1"
+        let sentinelKey = "emoji-tone-audit.sentinel"
+        let sentinel = "keep-unrelated-emoji-value"
+        let privateQuery = "emoji-query-never-persist"
+        let storedCases: [(raw: Int?, expected: Int)] = [
+            (nil, 0), (0, 0), (5, 5), (-1, 0), (6, 0)
+        ]
+
+        for example in storedCases {
+            var expectedDomain: [String: Any] = [sentinelKey: sentinel]
+            if let raw = example.raw { expectedDomain[rawKey] = raw }
+            defaults.setPersistentDomain(expectedDomain, forName: suiteName)
+            let model = ToolWorkspaceRepository(defaults: defaults).model(for: EmojiToolWorkspaceModel.key)
+            #expect(model.toneIndex == example.expected)
+            #expect(model.query.isEmpty)
+            #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+
+            model.query = privateQuery
+            #expect(model.query == privateQuery)
+            #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+            let freshDefaults = try #require(UserDefaults(suiteName: suiteName))
+            let reloaded = ToolWorkspaceRepository(defaults: freshDefaults).model(for: EmojiToolWorkspaceModel.key)
+            #expect(reloaded !== model)
+            #expect(reloaded.toneIndex == example.expected)
+            #expect(reloaded.query.isEmpty)
+            #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+
+            model.toneIndex = example.expected
+            expectedDomain[rawKey] = example.expected
+            #expect(model.toneIndex == example.expected)
+            #expect(defaults.object(forKey: rawKey) as? Int == example.expected)
+            #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+        }
+
+        defaults.setPersistentDomain([sentinelKey: sentinel], forName: suiteName)
+        let model = ToolWorkspaceRepository(defaults: defaults).model(for: EmojiToolWorkspaceModel.key)
+        model.query = privateQuery
+        #expect(model.query == privateQuery)
+        let assignments = [(value: 0, stored: 0), (value: 5, stored: 5), (value: -1, stored: 0), (value: 6, stored: 0)]
+        for assignment in assignments {
+            model.toneIndex = assignment.value
+            let expectedDomain: [String: Any] = [rawKey: assignment.stored, sentinelKey: sentinel]
+            #expect(model.toneIndex == assignment.value)
+            #expect(model.query == privateQuery)
+            #expect(defaults.object(forKey: rawKey) as? Int == assignment.stored)
+            #expect(((defaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+
+            let freshDefaults = try #require(UserDefaults(suiteName: suiteName))
+            let reloaded = ToolWorkspaceRepository(defaults: freshDefaults).model(for: EmojiToolWorkspaceModel.key)
+            #expect(reloaded !== model)
+            #expect(reloaded.toneIndex == assignment.stored)
+            #expect(reloaded.query.isEmpty)
+            #expect(((freshDefaults.persistentDomain(forName: suiteName) ?? [:]) as NSDictionary).isEqual(to: expectedDomain))
+            #expect(model.toneIndex == assignment.value)
+            #expect(model.query == privateQuery)
+        }
+    }
+
     private static func defaults() -> UserDefaults {
         defaultsWithSuiteName().0
     }
