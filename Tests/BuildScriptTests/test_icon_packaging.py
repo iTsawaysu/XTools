@@ -223,12 +223,17 @@ function run(argv) {
         fixture = Path(tempfile.mkdtemp(prefix="xtools-icon-packaging-"))
         shutil.copy2(repository / "build.sh", fixture / "build.sh")
         for relative in ("LICENSE", "ThirdPartyNotices.txt", "tools/packaging-app.js", "tools/ui-lint.py",
+                         "tools/deployment-version.py",
                          "tools/core-import-lint.py", "tools/swift_syntax.py", "tools/swift-syntax-facts.swift",
                          "Sources/XTools/Resources/Localizable.xcstrings"):
             target = fixture / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(repository / relative, target)
         (fixture / "Sources/XToolsCore").mkdir(parents=True)
+        (fixture / "Package.swift").write_text('''// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
+''')
         binaries = fixture / "mock-bin"
         binaries.mkdir()
         swift = binaries / "swift"
@@ -274,7 +279,7 @@ function run(argv) {
         product = fixture / ".build/debug"
         product.mkdir(parents=True)
         executable = product / "XTools"
-        subprocess.run(["clang", "-x", "c", "-o", str(executable), "-"],
+        subprocess.run(["clang", "-mmacosx-version-min=14.0", "-x", "c", "-o", str(executable), "-"],
                        input="int main(void) { return 0; }\n", text=True, check=True)
         resources = product / "XTools_XToolsCore.bundle/Contents/Resources"
         resources.mkdir(parents=True)

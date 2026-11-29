@@ -5,7 +5,7 @@
 # Usage:
 #   ./build.sh          release build + package + open  (daily default)
 #   ./build.sh dev      debug build + package + open    (fast iteration fallback)
-#   ./build.sh build    release build + package, do not open (CI / scripts)
+#   ./build.sh build    release build + package, do not open (local scripts)
 #   ./build.sh release  same as `build`: release build + package (no open)
 #   ./build.sh rebuild  archive build caches, then build and package
 #   ./build.sh clean    archive owned build caches and app output
@@ -20,7 +20,6 @@ PRODUCT_NAME="XTools"
 APP_DISPLAY_NAME="XTools"
 APP_NAME="$APP_DISPLAY_NAME.app"
 BUNDLE_ID="${BUNDLE_ID:-com.sun.xtools}"
-MIN_SYSTEM_VERSION="14.0"
 
 # Share the selected SwiftPM cache with `swift build` / `swift test`.
 DEFAULT_BUILD_DIR="$PROJECT_DIR/.build"
@@ -43,7 +42,7 @@ APP_BINARY="$APP_MACOS/$PRODUCT_NAME"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 ICON_NAME="XTools"
 ICON_SOURCE="$PROJECT_DIR/Assets/AppIcon/$ICON_NAME.icns"
-# Keep clean recoverable while remaining portable across developers and CI.
+# Keep clean recoverable while remaining portable across local development environments.
 # Set TRASH_DIR explicitly when a persistent archive location is preferred.
 TRASH_DIR="${TRASH_DIR:-${TMPDIR:-/tmp}/XTools-build-archive}"
 
@@ -69,7 +68,7 @@ Usage:
   ./build.sh              release build + package + open (daily default)
   ./build.sh dev          debug build + package + open (fast iteration)
   ./build.sh build-dev    debug build + package, do not open
-  ./build.sh build        release build + package, do not open (CI / scripts)
+  ./build.sh build        release build + package, do not open (local scripts)
   ./build.sh release      same as build
   ./build.sh rebuild      clean caches, then release build + package
   ./build.sh clean        archive build caches and packaged output
@@ -287,9 +286,10 @@ bin_path_for() {
 package_input_digest() {
   local products="$1" bundle
   {
-    printf '%s\n' "$BUNDLE_ID" "$ARCH" "$configuration"
+    printf '%s\n' "$BUNDLE_ID" "$ARCH" "$configuration" "$minimum_system_version"
     {
       printf '%s\0' "$build_binary" "$ICON_SOURCE" "$PROJECT_DIR/build.sh" \
+        "$PROJECT_DIR/tools/deployment-version.py" \
         "$PROJECT_DIR/ThirdPartyNotices.txt" "$PROJECT_DIR/LICENSE" \
         "$PROJECT_DIR/Sources/XTools/Resources/Localizable.xcstrings"
       for bundle in "$products/XTools_XToolsCore.bundle" "$products/XTools_XTools.bundle"; do
@@ -427,7 +427,7 @@ write_info_plist() {
   <key>XToolsPackageInputDigest</key>
   <string>$input_digest</string>
   <key>LSMinimumSystemVersion</key>
-  <string>$MIN_SYSTEM_VERSION</string>
+  <string>$minimum_system_version</string>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.developer-tools</string>
   <key>NSAppTransportSecurity</key>
@@ -479,6 +479,7 @@ package_app() (
   fi
   assert_owned_app_path
   target_identity="$(stat -f '%d:%i' "$target" 2>/dev/null || printf 'missing')"
+  minimum_system_version="$(python3 -B "$PROJECT_DIR/tools/deployment-version.py" "$PROJECT_DIR" "$build_binary")"
   input_digest="$(package_input_digest "$products")"
   if [[ -f "$INFO_PLIST" &&
         "$(plutil -extract XToolsPackageInputDigest raw -o - "$INFO_PLIST" 2>/dev/null || true)" == "$input_digest" ]] &&
@@ -616,11 +617,11 @@ case "${1:-}" in
     build_and_launch debug
     ;;
   build-dev)
-    # Debug package without open (verification / CI)
+    # Debug package without open (local verification)
     build_and_package debug
     ;;
   build)
-    # Release package without open (CI / scripts)
+    # Release package without open (local scripts)
     build_and_package release
     ;;
   release)
