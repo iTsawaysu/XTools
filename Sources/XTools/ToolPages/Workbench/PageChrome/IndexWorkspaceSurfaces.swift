@@ -149,7 +149,7 @@ struct IndexWorkspaceResultSurface<Content: View>: View {
     }
 }
 
-private extension IndexWorkspaceBehaviorContract {
+extension IndexWorkspaceBehaviorContract {
     var semanticLineBreakMode: NSLineBreakMode {
         wrapsLongTokensToAvailableWidth ? .byCharWrapping : .byWordWrapping
     }

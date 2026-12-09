@@ -1,77 +1,119 @@
-import SwiftUI
+import AppKit
+import Combine
+import XToolsCore
 
-struct IndexTextStatsPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: TextStatisticsWorkspaceModel.key) { workspace, _ in
-            IndexTextStatsWorkspaceContent(workspace: workspace)
+final class TextStatisticsPageController: ToolPageController {
+    private let workspace: TextStatisticsWorkspaceModel
+    private let editor: ToolTextEditor
+    private let grid = TextStatisticsGrid()
+    private let progress = StatisticsProgressView()
+    override var initialFocus: NSView? { editor.textView }
+
+    init(workspace: TextStatisticsWorkspaceModel) {
+        self.workspace = workspace
+        editor = ToolTextEditor(placeholder: "粘贴文本，实时统计…", semantic: .fixedInputWorkspace) { value in
+            if !ExactUTF8Identity.isExactlyEqual(value, workspace.text) { workspace.text = value }
         }
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let page = ToolPageView("文本统计", subtitle: "统计字符、单词、行数、字节等。", semantic: .fixedInputWorkspace)
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary) { [workspace] in
+            workspace.text = ""
+        }
+        page.addSection(ToolPanelView("输入", content: editor, accessory: clear))
+        page.addSection(ToolPanelView("统计", content: grid, accessory: progress),
+                        height: ToolPanelView.height(forContent: grid.intrinsicContentSize.height))
+        view = page
+        workspace.$text.sink { [weak editor, weak clear] text in
+            clear?.isEnabled = !text.isEmpty
+            editor?.display(text)
+        }.store(in: &observations)
+        workspace.$stats.sink { [weak grid] in grid?.display($0) }.store(in: &observations)
+        workspace.$isAnalyzing.sink { [weak progress] in progress?.display($0) }.store(in: &observations)
     }
 }
 
-private struct IndexTextStatsWorkspaceContent: View {
-    @ObservedObject var workspace: TextStatisticsWorkspaceModel
+private final class StatisticsProgressView: ToolSurface {
+    private let spinner = NSProgressIndicator()
+    private let label = NSTextField.toolLabel("统计中", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
 
-    private var stats: [(String, String)] {
-        let summary = workspace.stats
-        return [
-            ("字符", summary.characters),
-            ("不含空格", summary.nonWhitespaceCharacters),
-            ("单词", summary.words),
-            ("行数", summary.lines),
-            ("句子", summary.sentences),
-            ("字节", summary.bytes)
-        ]
-            .map { ($0.0, NumberFormatter.localizedString(from: NSNumber(value: $0.1), number: .decimal)) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 64, height: 18) }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.frame = CGRect(x: 8, y: 2, width: 14, height: 14)
+        label.frame = CGRect(x: 28, y: 2, width: 36, height: 14)
+        addSubview(spinner)
+        addSubview(label)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.progressIndicator)
+        setAccessibilityLabel("正在统计")
     }
 
-    var body: some View {
-        IndexPage("文本统计", subtitle: "统计字符、单词、行数、字节等。", workspaceSemantic: .fixedInputWorkspace) {
-            // SPEC §P6：.fill 页里输入区为主体，吃满剩余高度；统计条紧凑在下。
-            IndexPanel("输入") {
-                IndexWorkspaceTextArea(
-                    placeholder: "粘贴文本，实时统计…",
-                    text: $workspace.text,
-                    minHeight: 160,
-                    fillsHeight: true,
-                    autoFocus: true,
-                    workspaceSemantic: .fixedInputWorkspace
-                )
-            } accessory: {
-                ToolButton(
-                    "清空",
-                    systemImage: IndexActionSymbol.clear,
-                    role: .secondary,
-                    size: .compact28,
-                    isEnabled: !workspace.text.isEmpty,
-                    help: "清空",
-                    action: { workspace.text = "" }
-                )
-            }
-            .verticallyFilling()
-            .withoutDiagnosticStatusSlot()
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-            IndexPanel("统计") {
-                IndexStatGrid(stats: stats, valueMotion: .immediate)
-            } accessory: {
-                TextStatisticsAnalysisStatus(isAnalyzing: workspace.isAnalyzing)
-            }
-            .withoutDiagnosticStatusSlot()
-        }
+    func display(_ analyzing: Bool) {
+        isHidden = !analyzing
+        if analyzing { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
     }
 }
 
-private struct TextStatisticsAnalysisStatus: View {
-    let isAnalyzing: Bool
+private final class TextStatisticsGrid: ToolSurface {
+    private let labels = ["字符", "不含空格", "单词", "行数", "句子", "字节"].map {
+        NSTextField.toolLabel($0, font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    }
+    private let values = (0..<6).map { _ in
+        NSTextField.toolLabel("0", font: ToolFonts.statValue, color: ToolPalette.accentHover)
+    }
 
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            if isAnalyzing {
-                IndexProgressLabel(message: "统计中")
-            }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: 29 + labels[0].intrinsicContentSize.height + values[0].intrinsicContentSize.height)
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        stroke = ToolPalette.border
+        radius = ToolMetrics.CornerRadius.field
+        for i in labels.indices {
+            addSubview(values[i])
+            addSubview(labels[i])
         }
-        .frame(width: 64, height: 18, alignment: .trailing)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("正在统计")
-        .accessibilityHidden(!isAnalyzing)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ stats: TextStatistics.Stats) {
+        let numbers = [stats.characters, stats.nonWhitespaceCharacters, stats.words, stats.lines, stats.sentences, stats.bytes]
+        for (label, number) in zip(values, numbers) {
+            label.stringValue = NumberFormatter.localizedString(from: NSNumber(value: number), number: .decimal)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width / CGFloat(labels.count)
+        for i in labels.indices {
+            let x = (width * CGFloat(i)).rounded() + 13
+            let h = values[i].intrinsicContentSize.height
+            values[i].frame = CGRect(x: x, y: 13, width: max(0, width - 16), height: h)
+            labels[i].frame = CGRect(x: x, y: 16 + h, width: max(0, width - 16), height: labels[i].intrinsicContentSize.height)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        ToolPalette.border.setFill()
+        for label in labels.dropFirst() {
+            CGRect(x: label.frame.minX - 14, y: 0, width: 1, height: bounds.height).fill()
+        }
     }
 }

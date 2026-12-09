@@ -552,10 +552,11 @@ extension ToolRegistry {
                 title: "文本统计",
                 categoryID: .utility,
                 systemImage: "chart.bar.doc.horizontal",
-                keywords: ["text", "statistics", "word count", "analyze", "统计"]
-            ) {
-                IndexTextStatsPage()
-            },
+                keywords: ["text", "statistics", "word count", "analyze", "统计"],
+                pageFactory: .native { repository in
+                    TextStatisticsPageController(workspace: repository.model(for: TextStatisticsWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: EmojiToolWorkspaceModel.toolID,
                 title: "Emoji 与符号",
