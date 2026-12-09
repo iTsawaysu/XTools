@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 typealias SidebarNavigationPointerLocationProvider = @MainActor (SidebarNavigationDocumentView) -> CGPoint?
 
@@ -20,25 +19,16 @@ final class SidebarNavigationListCoordinator {
         }
     }
 
-    private struct HostedContentKey: Equatable {
+    private struct RowContentKey: Equatable {
         let entry: SidebarNavigationEntry
-        /// Row-derived selection state instead of the raw selection: a tool
-        /// switch flips these on only the outgoing/incoming rows, so every
-        /// unselected track in the newly active or inactive section keeps its
-        /// cached SwiftUI content instead of re-rendering and re-laying out on every click.
-        let isRowSelected: Bool
-        let isRowHighlighted: Bool
-        let isSectionActive: Bool
+        let isHighlighted: Bool
         let isSearchActive: Bool
-        let interaction: SidebarNavigationTrackInteraction
-        let colorScheme: ColorScheme
+        let colorScheme: AppThemePreference
         let reduceMotion: Bool
-        let favoriteIndex: Int?
-        let favoriteCount: Int
     }
 
     private var tracksByID: [String: SidebarNavigationTrackView] = [:]
-    private var hostedContentKeysByTrackID: [String: HostedContentKey] = [:]
+    private var rowContentKeysByTrackID: [String: RowContentKey] = [:]
     private var currentConfiguration: SidebarNavigationListConfiguration?
     private var currentPlan: SidebarNavigationLayoutPlan?
     /// The first presentation can run before the representable has a nonzero
@@ -145,6 +135,7 @@ final class SidebarNavigationListCoordinator {
         // Skip full hosted-content rewrite and track reconcile when plan geometry and
         // presentation-driving configuration are unchanged (ADR-0015-local hygiene).
         if shouldSkipPresentationUpdate(configuration: configuration, plan: plan) {
+            currentConfiguration = configuration
             return
         }
 
@@ -469,11 +460,7 @@ final class SidebarNavigationListCoordinator {
             guard let entry = entriesByID[target.id] else { continue }
             let wasActive = previousActiveIDs.contains(target.id)
             let requiresNewTrack = tracksByID[target.id] == nil
-            let track = tracksByID[target.id] ?? makeTrack(
-                entry: entry,
-                target: target,
-                configuration: configuration
-            )
+            let track = tracksByID[target.id] ?? makeTrack(entry: entry, target: target)
             var requiresLayout = requiresNewTrack
             tracksByID[target.id] = track
             requiresLayout = track.update(
@@ -509,17 +496,16 @@ final class SidebarNavigationListCoordinator {
                 track: track
             )
             track.applyInteraction(interaction)
-            requiresLayout = updateHostedContent(
+            requiresLayout = updateRow(
                 track: track,
                 entry: entry,
                 configuration: configuration
             ) || requiresLayout
             // Immediate mode lands every frame and hosted root in applyImmediate.
-            // Avoid walking the same SwiftUI subtree once here and again there.
+            // Avoid walking the same row subtree once here and again there.
             if mode != .immediate, requiresLayout {
                 track.layoutSubtreeIfNeeded()
             }
-            track.applyInteraction(interaction)
         }
 
         orderActiveTracks(plan: plan)
@@ -549,39 +535,23 @@ final class SidebarNavigationListCoordinator {
 
     private func makeTrack(
         entry: SidebarNavigationEntry,
-        target: SidebarNavigationTrackTarget,
-        configuration: SidebarNavigationListConfiguration
+        target: SidebarNavigationTrackTarget
     ) -> SidebarNavigationTrackView {
-        let interaction = initialInteraction(
-            for: target,
-            configuration: configuration
-        )
-        let hoverState = SidebarNavigationTrackHoverState()
         let contentView: NSView
         if case .spacing = target.kind {
             contentView = NSView()
         } else {
-            let hostingView = NSHostingView(rootView: trackRoot(
-                entry: entry,
-                configuration: configuration,
-                interaction: interaction,
-                hoverState: hoverState
-            ))
-            hostingView.sizingOptions = []
-            contentView = hostingView
+            contentView = SidebarNavigationRow(kind: target.kind)
         }
         let track = SidebarNavigationTrackView(
             trackID: target.id,
             groupID: target.groupID,
             kind: target.kind,
             naturalContentHeight: target.naturalHeight,
-            hostedContentView: contentView,
-            hoverState: hoverState
+            hostedContentView: contentView
         )
-        // v3 full-row hit target: the AppKit track owns row activation so the
-        // whole row — not just the label — jumps to the tool (or toggles the
-        // section), matching native sidebar rows. The favorite slot stays a
-        // pass-through (see SidebarNavigationTrackView.mouseDown).
+        // 直接从当前配置读取动作，让行复用和收藏迁移不保留旧回调。
+        track.row?.currentConfiguration = { [weak self] in self?.currentConfiguration }
         switch target.kind {
         case .tool(let toolID):
             track.onActivateRow = { [weak self] in
@@ -613,117 +583,33 @@ final class SidebarNavigationListCoordinator {
     }
 
     @discardableResult
-    private func updateHostedContent(
+    private func updateRow(
         track: SidebarNavigationTrackView,
         entry: SidebarNavigationEntry,
         configuration: SidebarNavigationListConfiguration
     ) -> Bool {
-        guard let hostingView = track.hostedContentView
-            as? NSHostingView<SidebarNavigationTrackRoot>
-        else {
-            return false
-        }
+        guard let row = track.row else { return false }
 
-        let isRowSelected = Self.isRowSelected(entry: entry, selectedToolID: configuration.selectedToolID)
-        let isRowInActiveSection = Self.isRowInActiveSection(
-            entry: entry,
-            selectedSection: configuration.selectedSection
-        )
-        let favoriteIndex = Self.favoriteIndex(for: entry, favoriteOrder: configuration.favoriteOrder)
-        let key = HostedContentKey(
-            entry: entry,
-            isRowSelected: isRowSelected,
-            isRowHighlighted: isRowSelected && isRowInActiveSection,
-            isSectionActive: Self.isSectionActive(
-                entry: entry,
-                selectedSection: configuration.selectedSection
-            ),
-            isSearchActive: configuration.isSearchActive,
-            interaction: track.interaction,
-            colorScheme: configuration.colorScheme,
-            reduceMotion: configuration.reduceMotion,
-            favoriteIndex: favoriteIndex,
-            favoriteCount: configuration.favoriteOrder.count
-        )
-        if hostedContentKeysByTrackID[track.trackID] == key {
-            return false
-        }
-
-        hostingView.rootView = trackRoot(
-            entry: entry,
-            configuration: configuration,
-            interaction: track.interaction,
-            hoverState: track.hoverState
-        )
-        hostedContentKeysByTrackID[track.trackID] = key
-        return true
-    }
-
-    private func trackRoot(
-        entry: SidebarNavigationEntry,
-        configuration: SidebarNavigationListConfiguration,
-        interaction: SidebarNavigationTrackInteraction,
-        hoverState: SidebarNavigationTrackHoverState
-    ) -> SidebarNavigationTrackRoot {
-        SidebarNavigationTrackRoot(
-            entry: entry,
-            selectedToolID: configuration.selectedToolID,
-            selectedSection: configuration.selectedSection,
-            isSearchActive: configuration.isSearchActive,
-            interaction: interaction,
-            hoverState: hoverState,
-            colorScheme: configuration.colorScheme,
-            reduceMotion: configuration.reduceMotion,
-            onSelectTool: configuration.onSelectTool,
-            onToggleFavorite: configuration.onToggleFavorite,
-            onToggleSection: configuration.onToggleSection,
-            favoriteIndex: Self.favoriteIndex(
-                for: entry,
-                favoriteOrder: configuration.favoriteOrder
-            ),
-            favoriteCount: configuration.favoriteOrder.count,
-            onMoveFavorite: configuration.onMoveFavorite
-        )
-    }
-
-    private static func favoriteIndex(
-        for entry: SidebarNavigationEntry,
-        favoriteOrder: [ToolID]
-    ) -> Int? {
-        guard case .item(let item, _) = entry.content else { return nil }
-        return favoriteOrder.firstIndex(of: item.id)
-    }
-
-    private static func isRowSelected(
-        entry: SidebarNavigationEntry,
-        selectedToolID: ToolID?
-    ) -> Bool {
-        guard case .item(let item, _) = entry.content else { return false }
-        return item.id == selectedToolID
-    }
-
-    private static func isRowInActiveSection(
-        entry: SidebarNavigationEntry,
-        selectedSection: ToolNavigationSection?
-    ) -> Bool {
-        switch entry.content {
-        case .item(_, let section):
-            return section == selectedSection
-        case .header, .spacing:
-            return false
-        }
-    }
-
-    private static func isSectionActive(
-        entry: SidebarNavigationEntry,
-        selectedSection: ToolNavigationSection?
-    ) -> Bool {
+        // 只刷新选中状态变化的行和分组，收藏菜单在打开时读取最新顺序。
+        let highlighted: Bool
         switch entry.content {
         case .header(let group, _):
-            return group.section == selectedSection
-        case .item, .spacing:
+            highlighted = group.section == configuration.selectedSection
+        case .item(let item, let section):
+            highlighted = item.id == configuration.selectedToolID && section == configuration.selectedSection
+        case .spacing:
             return false
         }
+        let key = RowContentKey(
+            entry: entry, isHighlighted: highlighted, isSearchActive: configuration.isSearchActive,
+            colorScheme: configuration.colorScheme, reduceMotion: configuration.reduceMotion
+        )
+        guard rowContentKeysByTrackID[track.trackID] != key else { return false }
+
+        row.update(entry: entry, isHighlighted: highlighted, isSearchActive: key.isSearchActive,
+                   reduceMotion: key.reduceMotion)
+        rowContentKeysByTrackID[track.trackID] = key
+        return true
     }
 
     private func initialInteraction(
@@ -825,7 +711,7 @@ final class SidebarNavigationListCoordinator {
             track.applyInteraction(interaction)
             let contentChanged: Bool
             if let entry = entriesByID[target.id] {
-                contentChanged = updateHostedContent(
+                contentChanged = updateRow(
                     track: track,
                     entry: entry,
                     configuration: configuration
@@ -834,11 +720,10 @@ final class SidebarNavigationListCoordinator {
                 contentChanged = false
             }
             // The frame setter and root assignment both mark layout dirty. A
-            // clean existing track needs no recursive AppKit/SwiftUI walk.
+            // clean existing track needs no recursive layout walk.
             if contentChanged || track.needsLayout || track.hostedContentView.needsLayout {
                 track.layoutSubtreeIfNeeded()
             }
-            track.applyInteraction(interaction)
         }
 
         hideInactiveTracks(activeIDs: activeIDs)
@@ -1094,13 +979,12 @@ final class SidebarNavigationListCoordinator {
 
             if let configuration = currentConfiguration,
                let entry = entriesByID[target.id] {
-                updateHostedContent(
+                updateRow(
                     track: track,
                     entry: entry,
                     configuration: configuration
                 )
                 track.layoutSubtreeIfNeeded()
-                track.applyInteraction(track.interaction)
             }
         }
 
@@ -1115,7 +999,7 @@ final class SidebarNavigationListCoordinator {
             if hoveredTrackID == track.trackID {
                 setHoveredTrackID(nil)
             }
-            hostedContentKeysByTrackID.removeValue(forKey: track.trackID)
+            rowContentKeysByTrackID.removeValue(forKey: track.trackID)
             track.applyInteraction(.finalized(targetExpanded: false))
             track.removeFromSuperview()
         }
@@ -1265,7 +1149,7 @@ final class SidebarNavigationListCoordinator {
         // array and a ToolID lookup dictionary before testing one point.
         guard let currentPlan else { return nil }
         for target in currentPlan.targets.reversed() {
-            guard case .tool = target.kind else { continue }
+            guard target.kind != .spacing else { continue }
             guard let track = tracksByID[target.id],
                   track.superview === documentView,
                   track.interaction.isInteractionEnabled,
@@ -1287,7 +1171,7 @@ final class SidebarNavigationListCoordinator {
     private func setHoveredTrackID(_ proposedTrackID: String?) {
         let nextTrackID = proposedTrackID.flatMap { trackID -> String? in
             guard let track = tracksByID[trackID],
-                  case .tool = track.kind,
+                  track.kind != .spacing,
                   track.superview === documentView,
                   track.interaction.isInteractionEnabled,
                   !track.isHidden
@@ -1299,11 +1183,11 @@ final class SidebarNavigationListCoordinator {
         guard hoveredTrackID != nextTrackID else { return }
 
         if let hoveredTrackID {
-            tracksByID[hoveredTrackID]?.hoverState.setHovered(false)
+            tracksByID[hoveredTrackID]?.row?.setHovered(false)
         }
         hoveredTrackID = nextTrackID
         if let nextTrackID {
-            tracksByID[nextTrackID]?.hoverState.setHovered(true)
+            tracksByID[nextTrackID]?.row?.setHovered(true)
         }
     }
 

@@ -8,6 +8,54 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct WorkbenchAccessibilityTests {
+    @Test func sidebarWindowExposesChineseButtonLabelsAndRejectsParkedPresses() async throws {
+        let id = RomanNumeralToolWorkspaceModel.toolID
+        let projection = ToolNavigationProjection(registry: .default, favoriteIDs: [id], selectedToolID: nil, query: "")
+        var selected: [ToolID] = []
+        var dashboardOpens = 0
+        var settingsOpens = 0
+        let sidebar = SidebarView(
+            projection: projection, selectedToolID: nil, favoriteOrder: [id], searchText: .constant(""),
+            searchFocusToken: 0, onSelectTool: { selected.append($0) }, onOpenDashboard: { dashboardOpens += 1 },
+            onToggleFavorite: { _ in }, onMoveFavorite: { _, _ in }, isSectionExpanded: { $0 == .favorites },
+            onToggleSection: { _ in }, onPreferences: { settingsOpens += 1 }, themePreference: .system,
+            onSelectTheme: { _ in }
+        )
+        func content(enabled: Bool) -> some View {
+            sidebar.disabled(!enabled)
+                .environment(\.accessibilityEnabled, true)
+                .environment(\._accessibilityReduceMotion, true)
+        }
+        let host = NSHostingView(rootView: content(enabled: true))
+        host.frame = NSRect(x: 0, y: 0, width: SidebarView.idealWidth, height: 640)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await activateSwiftUIAccessibilityClient()
+        try await waitUntil(host, stage: "侧栏按钮可由窗口辅助功能树访问", diagnostics: {
+            "AX=\(accessibleText(in: window))"
+        }) {
+            ["工作台", "设置", "折叠收藏", "罗马数字"].allSatisfy { findAction($0, in: window)?.isEnabled == true }
+        }
+        let tool = try #require(findAction("罗马数字", in: window))
+        let dashboard = try #require(findAction("工作台", in: window))
+        let settings = try #require(findAction("设置", in: window))
+        #expect(tool.identifier == "sidebar.tool." + id.rawValue)
+        #expect(dashboard.identifier == "sidebar.dashboard")
+        #expect(tool.press())
+        #expect(dashboard.press())
+        #expect(settings.press())
+        #expect(selected == [id] && dashboardOpens == 1 && settingsOpens == 1)
+        host.rootView = content(enabled: false)
+        try await waitUntil(host, stage: "收起侧栏拒绝旧的辅助功能操作", diagnostics: {
+            "AX=\(accessibleText(in: window))"
+        }) { !tool.isEnabled && !dashboard.isEnabled && !settings.isEnabled }
+        #expect(!tool.press() && !dashboard.press() && !settings.press())
+        #expect(selected == [id] && dashboardOpens == 1 && settingsOpens == 1)
+    }
+
     @Test func ephemeralFeedbackWindowKeepsIndependentDeadlinesAndCancelsOnUnmount() async throws {
         let expectedHold: Duration = .milliseconds(1_200)
         let earlyTolerance: Duration = .milliseconds(25)

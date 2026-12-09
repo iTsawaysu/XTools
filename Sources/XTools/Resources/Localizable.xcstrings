@@ -3145,6 +3145,9 @@
     "版本 %@": {
       "extractionState": "manual"
     },
+    "搜索时保持展开": {
+      "extractionState": "manual"
+    },
     "主题，当前%@": {
       "extractionState": "manual"
     },

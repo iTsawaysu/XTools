@@ -1,10 +1,111 @@
 import AppKit
 import Foundation
 @testable import XTools
-import SwiftUI
 import Testing
 
 struct SidebarNavigationListTests {
+    @Test @MainActor func nativeRowsSeparateSelectionFavoritesAndContextActions() throws {
+        let coordinator = SidebarNavigationListCoordinator(pointerLocationProvider: { _ in nil })
+        let scroll = coordinator.makeScrollView()
+        let window = NSWindow(contentRect: scroll.frame, styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scroll
+        defer { window.close() }
+        let entries = Self.entries(groups: [
+            Self.group(section: .favorites, items: [Self.favoriteAlpha, Self.favoriteBeta]),
+            Self.group(section: .category(.web), items: [Self.gamma])
+        ])
+        var selected: [ToolID] = []
+        var toggled: [ToolID] = []
+        var moved: [Int] = []
+        var sections: [ToolNavigationSection] = []
+        let configuration = SidebarNavigationListConfiguration(
+            entries: entries, selectedToolID: .alpha, selectedSection: .favorites, favoriteOrder: [.alpha, .beta],
+            isSearchActive: false, reduceMotion: true, colorScheme: .light,
+            onSelectTool: { selected.append($0) }, onToggleFavorite: { toggled.append($0) },
+            onToggleSection: { sections.append($0) },
+            onMoveFavorite: { id, offset in
+                #expect(id == .alpha)
+                moved.append(offset)
+            }
+        )
+        coordinator.update(scrollView: scroll, configuration: configuration)
+        window.layoutIfNeeded()
+        let tracks = coordinator.documentView.subviews.compactMap { $0 as? SidebarNavigationTrackView }
+        let header = try #require(tracks.first { $0.trackID == "header.favorites" }?.row)
+        #expect(header.primary.accessibilityIdentifier() == "sidebar.group.favorites")
+        #expect(header.primary.accessibilityLabel() == "折叠收藏")
+        let chevron = try #require(header.primary.subviews.compactMap { $0 as? NSImageView }.first)
+        let tip = chevron.convert(NSPoint(x: chevron.bounds.maxX, y: chevron.bounds.midY), to: header.primary)
+        #expect(tip.y > header.primary.bounds.midY)
+        #expect(header.primary.sendAction(header.primary.action, to: header.primary.target))
+        #expect(sections == [.favorites])
+
+        let row = try #require(tracks.first { $0.trackID == "tool.list-alpha" }?.row)
+        let favorite = try #require(row.favorite)
+        #expect(row.primary.frame.maxX == favorite.frame.minX)
+        #expect(row.primary.frame.width > 0 && favorite.frame.width == 24)
+        #expect(row.primary.accessibilityIdentifier() == "sidebar.tool.list-alpha")
+        #expect(favorite.accessibilityLabel() == "取消收藏list-alpha")
+        #expect(!favorite.isAccessibilityHidden())
+        #expect(favorite.sendAction(favorite.action, to: favorite.target))
+        #expect(toggled == [.alpha] && selected.isEmpty)
+        #expect(row.primary.sendAction(row.primary.action, to: row.primary.target))
+        #expect(selected == [.alpha] && toggled == [.alpha])
+        let menu = try #require(row.primary.menu)
+        row.menuNeedsUpdate(menu)
+        let up = try #require(menu.item(withTitle: "上移收藏"))
+        let down = try #require(menu.item(withTitle: "下移收藏"))
+        #expect(!up.isEnabled && down.isEnabled)
+        let move = try #require(down.action)
+        #expect(NSApp.sendAction(move, to: down.target, from: down))
+        #expect(moved == [1])
+
+        let ordinary = try #require(tracks.first { $0.trackID == "tool.list-gamma" }?.row)
+        let star = try #require(ordinary.favorite)
+        #expect(star.isAccessibilityHidden() && star.toolTip == nil)
+        coordinator.updatePointerLocation(Self.center(of: "tool.list-gamma", in: entries))
+        #expect(!star.isAccessibilityHidden() && star.toolTip == "加入收藏")
+        #expect(star.sendAction(star.action, to: star.target))
+        #expect(toggled == [.alpha, .gamma] && selected == [.alpha])
+        coordinator.updatePointerLocation(nil)
+        #expect(star.isAccessibilityHidden() && star.toolTip == nil)
+
+        coordinator.update(scrollView: scroll, configuration: Self.configuration(entries: entries, isSearchActive: true))
+        #expect(!header.primary.isEnabled)
+        #expect(header.primary.accessibilityLabel() == "搜索时保持展开收藏")
+    }
+
+    @Test @MainActor func sidebarReusesRowsWithCurrentCallbacksAndDisablesActionsWhileHidden() throws {
+        let sidebar = SidebarContentView(frame: NSRect(x: 0, y: 0, width: SidebarView.idealWidth, height: 640))
+        let entries = Self.entries(groups: [Self.group(section: .category(.web), items: [Self.gamma])])
+        var calls: [Int] = []
+        let initial = Self.configuration(entries: entries, onSelectTool: { _ in calls.append(1) })
+        sidebar.update(initial, theme: .light, enabled: true)
+        sidebar.layoutSubtreeIfNeeded()
+        let tracks = sidebar.list.documentView.subviews.compactMap { $0 as? SidebarNavigationTrackView }
+        let row = try #require(tracks.first { $0.trackID == "tool.list-gamma" }?.row)
+        let updated = Self.configuration(entries: entries, onSelectTool: { _ in calls.append(2) })
+        sidebar.update(updated, theme: .dark, enabled: true)
+        #expect(row.primary.sendAction(row.primary.action, to: row.primary.target))
+        #expect(calls == [2])
+        let buttons = sidebar.subviews.compactMap { $0 as? NSButton }
+        #expect(buttons.contains { $0.accessibilityLabel() == "主题，当前深色" })
+        #expect(sidebar.search.field.accessibilityIdentifier() == "sidebar.search")
+        #expect(sidebar.search.frame.height == SidebarMetrics.searchSurfaceHeight)
+        #expect(sidebar.search.frame.width == SidebarView.idealWidth - SidebarMetrics.searchHorizontalPadding * 2)
+        sidebar.update(updated, theme: .dark, enabled: false)
+        #expect(!sidebar.search.field.isEnabled && !sidebar.list.documentView.isKeyboardNavigationEnabled)
+        #expect(!row.primary.isEnabled && row.favorite?.isEnabled == false)
+        #expect(sidebar.isAccessibilityHidden())
+        #expect(sidebar.hitTest(.zero) == nil)
+        let action = try #require(row.primary.action)
+        #expect(NSApp.sendAction(action, to: row.primary.target, from: row.primary))
+        #expect(calls == [2])
+        sidebar.update(updated, theme: .dark, enabled: true)
+        #expect(row.primary.isEnabled && row.favorite?.isEnabled == true)
+    }
+
     #if DEBUG
     @Test @MainActor func coordinatorOwnsOneFlippedDocumentAndReusesToolTrackAcrossFavoriteMigration() throws {
         let coordinator = SidebarNavigationListCoordinator()
@@ -1284,7 +1385,7 @@ struct SidebarNavigationListTests {
         selectedSection: ToolNavigationSection? = nil,
         isSearchActive: Bool = false,
         reduceMotion: Bool = true,
-        colorScheme: ColorScheme = .dark,
+        colorScheme: AppThemePreference = .dark,
         onSelectTool: @escaping (ToolID) -> Void = { _ in }
     ) -> SidebarNavigationListConfiguration {
         SidebarNavigationListConfiguration(

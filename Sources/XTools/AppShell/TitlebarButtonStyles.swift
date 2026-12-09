@@ -15,6 +15,8 @@ final class TitlebarButton: NSButton {
         self.isFavorite = isFavorite
         pointSize = size
         super.init(frame: CGRect(x: 0, y: 0, width: 28, height: 28))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
         title = ""
         isBordered = false
         imagePosition = .imageOnly
@@ -73,6 +75,8 @@ final class TitlebarButton: NSButton {
 final class CommandTriggerButton: NSButton {
     override init(frame: NSRect) {
         super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
         title = "跳转工具…"
         isBordered = false
         image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
@@ -107,13 +111,6 @@ final class CommandTriggerButton: NSButton {
         (title as NSString).draw(at: CGPoint(x: 30, y: (bounds.height - titleSize.height) / 2),
                                  withAttributes: [.font: ToolFonts.compactBody, .foregroundColor: ink])
         let key = CGRect(x: bounds.width - 42, y: bounds.midY - 9, width: 33, height: 18)
-        ToolPalette.keycapWall.setFill()
-        NSBezierPath(roundedRect: key, xRadius: 4, yRadius: 4).fill()
-        ToolPalette.keycapSurface.setFill()
-        NSBezierPath(roundedRect: key.insetBy(dx: 0, dy: 0.75).offsetBy(dx: 0, dy: -0.75), xRadius: 4, yRadius: 4).fill()
-        let text = "⌘\u{2009}K" as NSString
-        let attributes: [NSAttributedString.Key: Any] = [.font: ToolFonts.keycap, .foregroundColor: ToolPalette.textPrimary]
-        let size = text.size(withAttributes: attributes)
-        text.draw(at: CGPoint(x: key.midX - size.width / 2, y: key.midY - size.height / 2 - 1), withAttributes: attributes)
+        AppKitKeycap.draw("⌘K", in: key)
     }
 }

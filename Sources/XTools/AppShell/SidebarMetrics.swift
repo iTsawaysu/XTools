@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 enum SidebarMetrics {
     /// Local brand band under the native unified toolbar. Kept as a content-area

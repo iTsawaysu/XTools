@@ -1,4 +1,25 @@
+import AppKit
 import SwiftUI
+
+@MainActor
+enum AppKitKeycap {
+    static func draw(_ label: String, in key: NSRect) {
+        let radius = ToolMetrics.CornerRadius.keycap
+        ToolPalette.keycapWall.setFill()
+        NSBezierPath(roundedRect: key, xRadius: radius, yRadius: radius).fill()
+        ToolPalette.keycapSurface.setFill()
+        let surface = key.insetBy(dx: 0, dy: 0.75).offsetBy(dx: 0, dy: -0.75)
+        NSBezierPath(roundedRect: surface, xRadius: radius, yRadius: radius).fill()
+        let text = spacedLabel(label) as NSString
+        let attributes: [NSAttributedString.Key: Any] = [.font: ToolFonts.keycap, .foregroundColor: ToolPalette.textPrimary]
+        let size = text.size(withAttributes: attributes)
+        text.draw(at: CGPoint(x: key.midX - size.width / 2, y: key.midY - size.height / 2 - 1), withAttributes: attributes)
+    }
+
+    static func spacedLabel(_ label: String) -> String {
+        label.map(String.init).joined(separator: "\u{2009}")
+    }
+}
 
 // MARK: - IndexKeycap
 //
@@ -44,8 +65,7 @@ struct IndexKeycap: View {
     /// 双字符快捷键插入细空格，让 `⌘↩`/`⌘K` 不再挤在一起；
     /// 单字符键帽保持原样。字面仍走系统字体，避免 SF Symbol 比例失衡。
     private var spacedLabel: String {
-        guard label.count > 1 else { return label }
-        return label.map(String.init).joined(separator: "\u{2009}")
+        AppKitKeycap.spacedLabel(label)
     }
 
     var body: some View {

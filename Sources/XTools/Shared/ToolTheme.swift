@@ -24,6 +24,7 @@ enum ToolTheme {
 
     /// AppKit 和过渡中的 SwiftUI 页面从同一个动态颜色提供者取色。
     enum Palette {
+        static let chipBed = dynamicNSColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.07, darkAlpha: 0.10)
         static let subtleShadow = dynamicNSColor(light: 0x1A140E, dark: 0x000000, alpha: 0.18, darkAlpha: 0.55)
         static let popoverBackground = dynamicNSColor(light: 0xFDFCFA, dark: 0x242429)
         static let elevatedBackground = dynamicNSColor(light: 0xFDFCFA, dark: 0x242429)
@@ -121,7 +122,7 @@ enum ToolTheme {
     // #FCFCFC 面板上，约 8% 明度差，边缘 1px 直切无任何过渡线）。
 
     /// 行内图标色片的静息底（Raycast 式图标底座），半透明不抢内容。
-    static let chipBed = dynamicColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.07, darkAlpha: 0.10)
+    static let chipBed = Color(nsColor: Palette.chipBed)
 
     enum Keycap {
         /// 键帽顶面：浅色＝纯白（brew.sh 式键帽），深色＝比表面亮两档的灰。
@@ -191,6 +192,12 @@ enum ToolTheme {
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
+    }
+
+    static func categoryNSGradient(_ id: ToolCategoryID) -> NSGradient? {
+        let (from, to) = categoryGradientStops(id)
+        return NSGradient(starting: dynamicNSColor(light: from.0, dark: from.1),
+                          ending: dynamicNSColor(light: to.0, dark: to.1))
     }
 
     private static func categoryGradientStops(_ id: ToolCategoryID) -> ((UInt32, UInt32), (UInt32, UInt32)) {

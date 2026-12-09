@@ -22,12 +22,12 @@ final class SidebarNavigationTrackView: NSView {
     private(set) var naturalContentHeight: CGFloat
     private(set) var interaction: SidebarNavigationTrackInteraction
     let hostedContentView: NSView
-    let hoverState: SidebarNavigationTrackHoverState
     /// v3 full-row hit target: fires when any point of the row activates it.
-    /// The trailing favorite slot stays a SwiftUI pass-through.
+    /// The trailing favorite slot stays a separate button.
     var onActivateRow: (() -> Void)?
     var onActivateHeader: ((NSEvent) -> Void)?
 
+    var row: SidebarNavigationRow? { hostedContentView as? SidebarNavigationRow }
     override var isFlipped: Bool { true }
 
     init(
@@ -35,15 +35,13 @@ final class SidebarNavigationTrackView: NSView {
         groupID: String,
         kind: SidebarNavigationTrackKind,
         naturalContentHeight: CGFloat,
-        hostedContentView: NSView,
-        hoverState: SidebarNavigationTrackHoverState = SidebarNavigationTrackHoverState()
+        hostedContentView: NSView
     ) {
         self.trackID = trackID
         self.groupID = groupID
         self.kind = kind
         self.naturalContentHeight = naturalContentHeight
         self.hostedContentView = hostedContentView
-        self.hoverState = hoverState
         interaction = .finalized(targetExpanded: true)
         super.init(frame: .zero)
         wantsLayer = true
@@ -71,6 +69,13 @@ final class SidebarNavigationTrackView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard interaction.isInteractionEnabled else { return nil }
         return super.hitTest(point)
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if let document = superview as? SidebarNavigationDocumentView {
+            updateControls(in: document)
+        }
     }
 
     @discardableResult
@@ -112,19 +117,19 @@ final class SidebarNavigationTrackView: NSView {
     }
 
     func applyInteraction(_ next: SidebarNavigationTrackInteraction) {
-        // reconcileTracks applies the interaction twice around each content
-        // update; on a tool switch (contentOnly mode) the interaction is
-        // usually unchanged, and the AX/control walks below visit every
-        // hosted subview — skip them when nothing actually changed.
+        // 仅在交互状态改变时遍历控件，常规导航不会改动整棵子树。
         guard next != interaction else { return }
         interaction = next
         setAccessibilityHidden(next.isAccessibilityHidden)
-        // Hide the hosting container as one AX subtree. Recursively writing
-        // `false` here would erase child SwiftUI semantics such as a favorite
-        // button's conditional accessibilityHidden state.
-        applyAccessibilityHidden(next.isAccessibilityHidden, to: hostedContentView)
-        applyControlsEnabled(next.areControlsEnabled, to: hostedContentView)
+        // 隐藏整行，避免重置收藏按钮独立的可见状态。
+        hostedContentView.setAccessibilityHidden(next.isAccessibilityHidden)
+        updateControls(in: superview as? SidebarNavigationDocumentView)
         isHidden = next.isHidden
+    }
+
+    func updateControls(in document: SidebarNavigationDocumentView?) {
+        let enabled = interaction.areControlsEnabled && document?.isKeyboardNavigationEnabled != false
+        applyControlsEnabled(enabled, to: hostedContentView)
     }
 
     var presentationFrame: CGRect? {
@@ -147,18 +152,10 @@ final class SidebarNavigationTrackView: NSView {
             isAccessibilityHidden: interaction.isAccessibilityHidden,
             isHostedContentAccessibilityHidden: hostedContentView.isAccessibilityHidden(),
             areHostedControlsEnabled: controlsAreEnabled(in: hostedContentView),
-            isHovered: hoverState.isHovered
+            isHovered: row?.isHovered ?? false
         )
     }
     #endif
-
-    private func applyAccessibilityHidden(_ isHidden: Bool, to view: NSView) {
-        // NSAccessibilityHidden on a hosting container hides its complete
-        // subtree. Do not mutate descendants: SwiftUI owns their individual
-        // semantics and may intentionally hide controls (for example the
-        // hover-only favorite action).
-        view.setAccessibilityHidden(isHidden)
-    }
 
     private func applyControlsEnabled(_ isEnabled: Bool, to view: NSView) {
         (view as? NSControl)?.isEnabled = isEnabled
@@ -186,9 +183,12 @@ final class SidebarNavigationDocumentView: NSView {
     var onPointerLocationChange: ((CGPoint?) -> Void)?
     var isKeyboardNavigationEnabled = true {
         didSet {
-            if !isKeyboardNavigationEnabled, let window, window.firstResponder === self {
+            guard isKeyboardNavigationEnabled != oldValue else { return }
+            if !isKeyboardNavigationEnabled, let window, let view = window.firstResponder as? NSView,
+               view === self || view.isDescendant(of: self) {
                 window.makeFirstResponder(nil)
             }
+            for case let track as SidebarNavigationTrackView in subviews { track.updateControls(in: self) }
         }
     }
 
