@@ -419,10 +419,11 @@ extension ToolRegistry {
                 title: "HTTP 状态码",
                 categoryID: .web,
                 systemImage: "network",
-                keywords: ["http", "status", "code", "response"]
-            ) {
-                IndexHTTPStatusPage()
-            },
+                keywords: ["http", "status", "code", "response"],
+                pageFactory: .native { repository in
+                    HTTPStatusPageController(workspace: repository.model(for: HTTPStatusToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: UserAgentToolWorkspaceModel.toolID,
                 title: "User-Agent 解析",

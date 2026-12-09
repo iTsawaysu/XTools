@@ -90,4 +90,76 @@ struct NativeToolPageTests {
         #expect(editor.string == "pin")
         editor.unmarkText()
     }
+
+    @Test func statusSearchFiltersCopiesAndRestoresWithoutTouchingGlobalClipboard() async throws {
+        let repository = ToolWorkspaceRepository()
+        let model = repository.model(for: HTTPStatusToolWorkspaceModel.key)
+        let (window, controller) = try mount(HTTPStatusToolWorkspaceModel.toolID, repository: repository)
+        defer { window.orderOut(nil); window.contentViewController = nil }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        controller.pasteboard = pasteboard
+        let search = try #require(controller.initialFocus as? NSTextField)
+        try await waitUntil { search.currentEditor() != nil }
+        let table = try #require(all(NSTableView.self, in: controller.view).first)
+        #expect(table.numberOfRows == HTTPStatusCatalog.entries.count)
+        #expect(table.enclosingScrollView?.hasVerticalScroller == true)
+        #expect(table.frame.height > table.visibleRect.height)
+        let category = try #require(all(NSButton.self, in: controller.view).first { $0.title == "4xx 客户端错误" })
+        #expect(category.sendAction(category.action, to: category.target))
+        #expect(model.category == category.title)
+        #expect(table.numberOfRows == HTTPStatusCatalog.entries.filter { $0.family == 4 }.count)
+        window.makeFirstResponder(search)
+        let editor = try #require(search.currentEditor() as? NSTextView)
+        #expect(editor.allowsUndo)
+        #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
+        #expect(!editor.isAutomaticTextReplacementEnabled)
+        #expect(!editor.isAutomaticDashSubstitutionEnabled)
+        editor.insertText("404", replacementRange: NSRange(location: 0, length: 0))
+        try await waitUntil { model.query == "404" }
+        // 410 Gone 的说明同样提到了 404，搜索按完整描述匹配。
+        try #require(table.numberOfRows == 2)
+        let matches = try (0..<2).map { row in
+            let view = try #require(table.view(atColumn: 0, row: row, makeIfNecessary: true))
+            return try #require(all(NSButton.self, in: view).first?.accessibilityLabel())
+        }
+        #expect(matches == ["复制 404 状态码", "复制 410 状态码"])
+        let cell = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
+        let button = try #require(all(NSButton.self, in: cell).first { $0.accessibilityLabel() == "复制 404 状态码" })
+        let entry = try #require(HTTPStatusCatalog.entries.first { $0.code == 404 })
+        #expect(button.sendAction(button.action, to: button.target))
+        #expect(pasteboard.string(forType: .string) == "404 \(entry.name) \(entry.meaning)\n\(entry.detail)")
+        #expect(button.accessibilityLabel() == "已复制")
+        let clear = try #require(all(NSButton.self, in: controller.view).first { $0.title == "清空状态码搜索" })
+        let allCodes = try #require(all(NSButton.self, in: controller.view).first { $0.title == "全部" })
+        #expect(clear.toolTip == "清空状态码搜索")
+        #expect(category.toolTip == nil)
+        controller.setEntryGeneration(0)
+        #expect(search.currentEditor() == nil)
+        #expect(!search.isEditable)
+        #expect(clear.toolTip == nil && button.toolTip == nil)
+        pasteboard.clearContents()
+        #expect(button.sendAction(button.action, to: button.target))
+        #expect(pasteboard.string(forType: .string) == nil)
+        #expect(allCodes.sendAction(allCodes.action, to: allCodes.target))
+        #expect(clear.sendAction(clear.action, to: clear.target))
+        #expect(model.category == category.title && model.query == "404")
+        #expect(search.currentEditor() == nil)
+        controller.setEntryGeneration(2)
+        try await waitUntil { search.currentEditor() != nil }
+        #expect(search.stringValue == "404")
+        #expect(search.currentEditor()?.selectedRange == NSRange(location: 3, length: 0))
+        #expect(clear.toolTip == "清空状态码搜索")
+        search.currentEditor()?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(search.currentEditor() == nil)
+        model.query = "不存在的状态码"
+        #expect(table.numberOfRows == 0)
+        #expect(all(NSTextField.self, in: controller.view).contains {
+            $0.stringValue == "没有匹配的状态码" && !$0.isHiddenOrHasHiddenAncestor
+        })
+        #expect(clear.sendAction(clear.action, to: clear.target))
+        #expect(search.stringValue.isEmpty && model.query.isEmpty)
+        #expect(model.category == category.title)
+        #expect(table.numberOfRows > 0)
+    }
 }
