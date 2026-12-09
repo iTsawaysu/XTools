@@ -1,6 +1,22 @@
 import AppKit
 import SwiftUI
 
+/// 空闲后的首次输入立即交给后台。连续编辑仍合并到最后一次，避免每个按键都执行重任务。
+struct InputDebounce {
+    private let interval: Duration
+    private var previous: ContinuousClock.Instant?
+
+    init(_ interval: Duration) {
+        self.interval = interval
+    }
+
+    mutating func delay(at now: ContinuousClock.Instant = .now) -> Duration {
+        defer { previous = now }
+        guard let previous, now - previous < interval else { return .zero }
+        return interval
+    }
+}
+
 // MARK: - IndexDebouncer
 
 /// Trailing debounce for expensive transforms; cancels pending work on re-trigger and deinit.

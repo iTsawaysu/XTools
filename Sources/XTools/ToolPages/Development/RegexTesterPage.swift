@@ -13,6 +13,7 @@ final class RegexToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvict
     @Published var flags = "g"
     @Published var text = ""
     let debouncer = IndexDebouncer()
+    var inputDebounce = InputDebounce(IndexDebouncer.keystrokeDebounce)
     let execution = RegexExecutionSession()
     private var needsResultRestore = false
 
@@ -311,7 +312,7 @@ private struct IndexRegexWorkspaceContent: View {
         let patternSnapshot = input.pattern
         let textSnapshot = input.text
         let flagsSnapshot = input.flags
-        workspace.debouncer.schedule {
+        workspace.debouncer.schedule(workspace.inputDebounce.delay()) {
             execution.run(pattern: patternSnapshot, text: textSnapshot, flags: flagsSnapshot)
         }
     }

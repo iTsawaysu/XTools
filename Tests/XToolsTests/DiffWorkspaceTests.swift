@@ -5,6 +5,28 @@ import Testing
 
 @MainActor
 struct DiffWorkspaceTests {
+    @Test(arguments: [true, false])
+    func firstPasteOnEachSideRunsTogetherButTypingOnThatSideStillCoalesces(leftFirst: Bool) async throws {
+        let probe = DiffWorkspaceOperationProbe()
+        let workspace = DiffToolWorkspaceModel(debounce: .seconds(120)) { request, _ in
+            probe.recordStart(request)
+            return DiffExecutionBinding()
+        }
+        defer { workspace.clear() }
+        if leftFirst { workspace.left = "a" } else { workspace.right = "b" }
+        if leftFirst { workspace.right = "b" } else { workspace.left = "a" }
+        try await waitUntil(timeout: .seconds(5)) { !workspace.execution.isRunning }
+        #expect(probe.startedCount == 1)
+        #expect(probe.lastRequest?.left == "a")
+        #expect(probe.lastRequest?.right == "b")
+
+        workspace.left = "aa"
+        workspace.right = "bb"
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(workspace.execution.isRunning)
+        #expect(probe.startedCount == 1)
+    }
+
     @Test func clearDuringRunSynchronouslyEmptiesEveryStateAndRejectsLateResult() async throws {
         let probe = DiffWorkspaceOperationProbe()
         let workspace = DiffToolWorkspaceModel(

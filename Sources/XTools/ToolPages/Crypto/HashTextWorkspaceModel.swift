@@ -40,7 +40,7 @@ final class HashTextToolWorkspaceModel: ObservableObject {
     private let preferences: ToolPreferenceStore
     private let execution: SupersedingExecutionSession
     private let digestOperation: HashDigestOperation
-    private let debounce: Duration
+    private var debounce: InputDebounce
     private let realtimeUTF8ByteLimit: Int
 
     convenience init(preferences: ToolPreferenceStore) {
@@ -61,7 +61,7 @@ final class HashTextToolWorkspaceModel: ObservableObject {
         self.preferences = preferences
         self.digestOperation = digestOperation
         execution = SupersedingExecutionSession(cancelInFlight: true)
-        self.debounce = debounce
+        self.debounce = InputDebounce(debounce)
         self.realtimeUTF8ByteLimit = max(0, realtimeUTF8ByteLimit)
         encoding = preferences.value(for: SensitiveToolPreferenceKeys.hashDigestEncoding)
     }
@@ -93,7 +93,7 @@ final class HashTextToolWorkspaceModel: ObservableObject {
         }
 
         isComputing = true
-        runDigests(snapshot: snapshot, debounce: debounce)
+        runDigests(snapshot: snapshot, debounce: debounce.delay())
     }
 
     private func runDigests(snapshot: String, debounce: Duration) {

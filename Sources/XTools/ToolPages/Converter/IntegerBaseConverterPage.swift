@@ -32,7 +32,7 @@ final class IntegerBaseToolWorkspaceModel: ObservableObject {
 
     private let preferences: ToolPreferenceStore
     private let synchronousDigitLimit: Int
-    private let backgroundDebounce: Duration
+    private var backgroundDebounce: InputDebounce
     private let renderer: IntegerBasePreparedRenderer
     private let backgroundRenderer: IntegerBaseBackgroundRenderer
     private let workGate = AsyncWorkGate()
@@ -46,7 +46,7 @@ final class IntegerBaseToolWorkspaceModel: ObservableObject {
     ) {
         self.preferences = preferences
         self.synchronousDigitLimit = synchronousDigitLimit
-        self.backgroundDebounce = backgroundDebounce
+        self.backgroundDebounce = InputDebounce(backgroundDebounce)
         self.renderer = renderer
         self.backgroundRenderer = backgroundRenderer ?? { prepared in
             await Task.detached(priority: .userInitiated) {
@@ -102,7 +102,7 @@ final class IntegerBaseToolWorkspaceModel: ObservableObject {
         conversions = nil
         isProcessing = true
         let token = workGate.token
-        workGate.schedule(debounce: backgroundDebounce) { [weak self] in
+        workGate.schedule(debounce: backgroundDebounce.delay()) { [weak self] in
             guard let self, self.workGate.isCurrent(token) else { return }
             let result = await backgroundRenderer(prepared)
             guard self.workGate.isCurrent(token) else { return }

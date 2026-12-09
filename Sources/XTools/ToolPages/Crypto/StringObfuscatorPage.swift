@@ -68,7 +68,7 @@ final class StringObfuscatorToolWorkspaceModel: ObservableObject {
 
     private let preferences: ToolPreferenceStore
     private let synchronousInputByteLimit: Int
-    private let debounce: Duration
+    private var debounce: InputDebounce
     private let renderer: StringObfuscationRenderer
     private let backgroundRenderer: StringObfuscationBackgroundRenderer
     private let workGate = AsyncWorkGate()
@@ -91,7 +91,7 @@ final class StringObfuscatorToolWorkspaceModel: ObservableObject {
     ) {
         self.preferences = preferences
         self.synchronousInputByteLimit = max(0, synchronousInputByteLimit)
-        self.debounce = debounce
+        self.debounce = InputDebounce(debounce)
         self.renderer = renderer
         self.backgroundRenderer = backgroundRenderer ?? { request in
             await Self.renderInBackground(request)
@@ -152,7 +152,7 @@ final class StringObfuscatorToolWorkspaceModel: ObservableObject {
 
     private func scheduleBackgroundRender(for request: StringObfuscationRequest) {
         let token = workGate.token
-        workGate.schedule(debounce: debounce) { [weak self] in
+        workGate.schedule(debounce: debounce.delay()) { [weak self] in
             guard let self, self.workGate.isCurrent(token) else { return }
 
             let result = await backgroundRenderer(request)

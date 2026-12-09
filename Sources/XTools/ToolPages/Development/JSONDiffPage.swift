@@ -4,10 +4,14 @@ import SwiftUI
 @MainActor
 final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicting {
     @Published var left = "" {
-        didSet { draftDidChange() }
+        didSet {
+            if !isClearing { scheduleCurrent(delay: leftDebounce.delay()) }
+        }
     }
     @Published var right = "" {
-        didSet { draftDidChange() }
+        didSet {
+            if !isClearing { scheduleCurrent(delay: rightDebounce.delay()) }
+        }
     }
     @Published var ignoreWhitespace: Bool = false {
         didSet { optionDidChange() }
@@ -23,8 +27,10 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
     let execution: DiffExecutionSession
     let kind: DiffExecutionKind
     private let operation: DiffExecutionOperation
-    private let debounce: Duration
-    private var isMutatingDrafts = false
+    // 两边分别合并连续输入，粘贴另一份文档时不必等待第一栏的防抖。
+    private var leftDebounce: InputDebounce
+    private var rightDebounce: InputDebounce
+    private var isClearing = false
     private var needsResultRestore = false
 
     init(
@@ -33,7 +39,8 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
         operation: @escaping DiffExecutionOperation = DiffExecution.project
     ) {
         self.kind = kind
-        self.debounce = debounce
+        self.leftDebounce = InputDebounce(debounce)
+        self.rightDebounce = InputDebounce(debounce)
         self.operation = operation
         self.execution = DiffExecutionSession()
     }
@@ -42,7 +49,6 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
     var rightDisplayText: String? { execution.binding.rightDisplayText }
     var diffRows: [DiffAlignedRow] { execution.binding.rows }
     var error: String? { execution.binding.error }
-    var warning: String? { execution.binding.warning }
 
     var hasAnyContent: Bool {
         !left.isEmpty
@@ -54,10 +60,10 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
     func clear() {
         needsResultRestore = false
         execution.invalidate()
-        mutateDrafts {
-            left = ""
-            right = ""
-        }
+        isClearing = true
+        left = ""
+        right = ""
+        isClearing = false
     }
 
     func evictHeavyPayloads() {
@@ -72,23 +78,11 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
         scheduleCurrent(delay: .zero)
     }
 
-    private func draftDidChange() {
-        guard !isMutatingDrafts else { return }
-        scheduleCurrent()
-    }
-
     private func optionDidChange() {
-        guard !isMutatingDrafts else { return }
-        scheduleCurrent()
+        scheduleCurrent(delay: max(leftDebounce.delay(), rightDebounce.delay()))
     }
 
-    private func mutateDrafts(_ mutation: () -> Void) {
-        isMutatingDrafts = true
-        mutation()
-        isMutatingDrafts = false
-    }
-
-    private func scheduleCurrent(delay: Duration? = nil) {
+    private func scheduleCurrent(delay: Duration) {
         needsResultRestore = false
         let effectiveKind: DiffExecutionKind
         switch kind {
@@ -107,11 +101,7 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
             )
         }
         let request = DiffExecutionRequest(kind: effectiveKind, left: left, right: right)
-        execution.schedule(
-            request: request,
-            delay: delay ?? debounce,
-            operation: operation
-        )
+        execution.schedule(request: request, delay: delay, operation: operation)
     }
 }
 

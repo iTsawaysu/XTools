@@ -5,6 +5,49 @@ import Testing
 
 @MainActor
 struct HTMLToMarkdownSessionTests {
+    @Test func clearingALargePasteBeforeDebounceSkipsParsing() async throws {
+        let started = HTMLSessionAtomicCounter()
+        let session = HTMLToMarkdownSession(manualOperation: { _ in
+            started.increment()
+            return HTMLToMarkdownConversionResult(markdown: "late")
+        })
+        let threshold = try #require(HTMLToMarkdownInputBudget.manual.completedResultThreshold)
+        session.userEditedHTML(String(repeating: "x", count: threshold + 1))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(session.phase == .waitingForManualConversion)
+        session.clear()
+        try await Task.sleep(for: IndexDebouncer.keystrokeDebounce)
+        #expect(started.value == 0)
+        #expect(session.phase == .idle)
+        #expect(session.markdown.isEmpty)
+    }
+
+    @Test func manualParsingDoesNotOverlapWhenThePreviousParserCannotStopImmediately() async throws {
+        let started = HTMLSessionAtomicCounter()
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let session = HTMLToMarkdownSession(manualOperation: { html in
+            started.increment()
+            if html == "first" {
+                // 模拟尚未到达下一次取消检查的同步解析。
+                guard release.wait(timeout: .now() + 10) == .success else { throw TestTimeoutError() }
+            }
+            return HTMLToMarkdownConversionResult(markdown: html)
+        }, manualDebounce: .zero)
+        session.userEditedHTML("first")
+        try await waitUntil { started.value == 1 }
+        session.userEditedHTML("second")
+        try await waitUntil { session.phase != .waitingForManualConversion }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(started.value == 1)
+        #expect(session.markdown.isEmpty)
+        session.userEditedHTML("latest")
+        release.signal()
+        try await waitUntil { session.phase == .ready }
+        #expect(session.markdown == "latest")
+        #expect(started.value == 2)
+    }
+
     @Test func articleOptionStaysWithTheInFlightURLUntilItFinishes() async throws {
         let session = HTMLToMarkdownSession(urlOperation: { _, articleOnly, _ in
             let mode = articleOnly ? "article" : "full"

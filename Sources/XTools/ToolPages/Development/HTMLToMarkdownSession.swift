@@ -12,6 +12,15 @@ typealias HTMLToMarkdownManualOperation = @Sendable (
     _ html: String
 ) throws -> HTMLToMarkdownConversionResult
 
+// SwiftSoup 在同步解析期间可能来不及响应取消。一个会话内只允许一次解析，
+// 排队时已过期的输入在进入解析器前退出。
+private actor ManualHTMLParser {
+    func convert(_ html: String, with operation: HTMLToMarkdownManualOperation) throws -> HTMLToMarkdownConversionResult {
+        try Task.checkCancellation()
+        return try operation(html)
+    }
+}
+
 @MainActor
 final class HTMLToMarkdownSession: ObservableObject {
     @Published var urlText = "" {
@@ -40,14 +49,16 @@ final class HTMLToMarkdownSession: ObservableObject {
 
     private let urlOperation: HTMLToMarkdownURLOperation
     private let manualOperation: HTMLToMarkdownManualOperation
-    private let manualDebounce: Duration
+    private let parser = ManualHTMLParser()
+    private let manualDebounce: Duration?
+    private var edits = InputDebounce(IndexDebouncer.keystrokeDebounce)
     private let workGate = AsyncWorkGate()
 
     init(
         extractor: any HTMLReadableArticleExtracting = WebKitHTMLReadableArticleExtractor(),
         urlOperation: HTMLToMarkdownURLOperation? = nil,
         manualOperation: @escaping HTMLToMarkdownManualOperation = HTMLToMarkdownSession.defaultManualOperation,
-        manualDebounce: Duration = IndexDebouncer.keystrokeDebounce
+        manualDebounce: Duration? = nil
     ) {
         if let urlOperation {
             self.urlOperation = urlOperation
@@ -197,23 +208,16 @@ final class HTMLToMarkdownSession: ObservableObject {
 
         phase = .waitingForManualConversion
         let manualOperation = self.manualOperation
+        // 超过现有大文档提示阈值时，首次粘贴也留出合并编辑和清空的时间。
+        let isLarge = HTMLToMarkdownInputBudget.manual.completedResultThreshold.map { trimmed.utf8.count > $0 } ?? false
+        let delay = manualDebounce ?? (isLarge ? IndexDebouncer.keystrokeDebounce : edits.delay())
 
-        workGate.schedule(debounce: manualDebounce) { [weak self] in
-            guard let self, self.workGate.isCurrent(currentGeneration) else { return }
-            self.phase = .converting(.manual)
-
-            let convertTask = Task.detached(priority: .userInitiated) {
-                try manualOperation(trimmed)
-            }
-
+        workGate.schedule(debounce: delay) { [weak self, parser] in
+            guard self?.workGate.isCurrent(currentGeneration) == true else { return }
+            self?.phase = .converting(.manual)
             do {
-                let result = try await withTaskCancellationHandler {
-                    try await convertTask.value
-                } onCancel: {
-                    convertTask.cancel()
-                }
-
-                guard self.workGate.isCurrent(currentGeneration) else { return }
+                let result = try await parser.convert(trimmed, with: manualOperation)
+                guard let self, self.workGate.isCurrent(currentGeneration) else { return }
                 self.markdown = result.markdown
                 self.error = nil
                 self.warning = HTMLToMarkdownDiagnostics.conversionWarningMessage(
@@ -224,13 +228,13 @@ final class HTMLToMarkdownSession: ObservableObject {
             } catch is CancellationError {
                 // Superseded generation or explicit cancel — do not publish markdown.
             } catch let conversionError as HTMLToMarkdownConversionError {
-                self.finishFailure(
+                self?.finishFailure(
                     conversionError.localizedDescription,
                     generation: currentGeneration
                 )
             } catch {
                 DiagnosticFallbackLog.record(error, context: "HTMLToMarkdownSession.convert")
-                self.finishFailure(
+                self?.finishFailure(
                     "HTML 转换失败，输入内容无法解析。",
                     generation: currentGeneration
                 )

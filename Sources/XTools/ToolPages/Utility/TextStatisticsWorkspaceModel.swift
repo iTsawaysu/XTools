@@ -27,7 +27,7 @@ final class TextStatisticsWorkspaceModel: ObservableObject {
 
     private let execution = SupersedingExecutionSession(cancelInFlight: true)
     private let analysisOperation: TextStatisticsAnalysisOperation
-    private let debounce: Duration
+    private var debounce: InputDebounce
 
     convenience init() {
         self.init(
@@ -41,7 +41,7 @@ final class TextStatisticsWorkspaceModel: ObservableObject {
         debounce: Duration
     ) {
         self.analysisOperation = analysisOperation
-        self.debounce = debounce
+        self.debounce = InputDebounce(debounce)
     }
 
     private func scheduleAnalysis() {
@@ -55,7 +55,7 @@ final class TextStatisticsWorkspaceModel: ObservableObject {
 
         isAnalyzing = true
         let analysisOperation = analysisOperation
-        execution.schedule(debounce: debounce, operation: { shouldCancel in
+        execution.schedule(debounce: debounce.delay(), operation: { shouldCancel in
             try analysisOperation(input, shouldCancel)
         }) { [weak self] _, completedStats in
             guard let self, !self.text.isEmpty else { return }

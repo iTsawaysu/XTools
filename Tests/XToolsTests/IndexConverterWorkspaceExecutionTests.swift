@@ -3,6 +3,16 @@ import Foundation
 import Testing
 
 struct IndexConverterWorkspaceExecutionTests {
+    @Test func isolatedEditsRunImmediatelyAndRapidEditsStillCoalesce() {
+        let start = ContinuousClock.now
+        let interval = Duration.milliseconds(120)
+        var debounce = InputDebounce(interval)
+        #expect(debounce.delay(at: start) == .zero)
+        #expect(debounce.delay(at: start + .milliseconds(90)) == interval)
+        #expect(debounce.delay(at: start + .milliseconds(180)) == interval)
+        #expect(debounce.delay(at: start + .milliseconds(300)) == .zero)
+    }
+
     @MainActor
     @Test func defaultExecutionBoundaryUsesTheConservativeMeasuredLimit() {
         #expect(IndexConverterToolWorkspaceModel.defaultSynchronousInputByteLimit == 4 * 1024)
