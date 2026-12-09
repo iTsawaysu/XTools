@@ -1,5 +1,12 @@
 import AppKit
 
+extension NSEvent {
+    var isPlainEscape: Bool {
+        keyCode == 53 && modifierFlags.intersection(.deviceIndependentFlagsMask)
+            .subtracting([.capsLock, .function]).isEmpty
+    }
+}
+
 /// Global keyboard shortcuts that must work even while a text field owns the
 /// field editor. `NSTextView` consumes some command-key combinations (⌘K is
 /// "delete to end of paragraph" in the standard key bindings), so a menu key

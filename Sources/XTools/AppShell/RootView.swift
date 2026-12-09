@@ -13,13 +13,11 @@ struct RootView: View {
     @State private var smartPaste = SmartPasteMonitor()
     @StateObject private var hubSegmentEntryHint = HubSegmentEntryHint()
     @StateObject private var systemAppearanceSource: SystemAppearanceSource
-    @State private var showsPreferences = false
-    // 投影记忆化：RootView 会在无关 shell 抖动（toast、面板呈现、建议横幅）
-    // 时整体重估 body；查询、收藏、选择三者未变时重建整个过滤导航树是纯浪费。
+    // 查询、收藏、选择三者未变时复用导航投影。
     @State private var sidebarProjectionCache = SidebarProjectionCache()
     // detail 列的动作路由盒：见 DetailActionRouting 协议注释。
     @State private var detailRouting = DetailActionRoutingBox()
-    @AppStorage("dt.theme") private var themeName = AppThemePreference.system.preferenceValue
+    @AppStorage(AppThemePreference.defaultsKey) private var themeName = AppThemePreference.system.preferenceValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.toolPasteboard) private var toolPasteboard
 
@@ -34,8 +32,8 @@ struct RootView: View {
         toastCenter: ToolToastCenter? = nil
     ) {
         _themeName = AppStorage(
-            wrappedValue: defaults.string(forKey: "dt.theme") ?? AppThemePreference.system.preferenceValue,
-            "dt.theme",
+            wrappedValue: defaults.string(forKey: AppThemePreference.defaultsKey) ?? AppThemePreference.system.preferenceValue,
+            AppThemePreference.defaultsKey,
             store: defaults
         )
         let preferences = ToolPreferenceStore(defaults: defaults)
@@ -93,7 +91,6 @@ struct RootView: View {
                 detailColumn
             }
 
-
             CommandPaletteOverlayHost(
                 presentation: viewModel.commandPalettePresentation,
                 registry: registry,
@@ -125,28 +122,14 @@ struct RootView: View {
         .environmentObject(workspaceRepository)
         .environmentObject(hubSegmentEntryHint)
         .appThemeEnvironment(preference: themePreference, source: systemAppearanceSource)
-        .sheet(isPresented: $showsPreferences) {
-            RootPreferencesSheet(
-                themeName: $themeName,
-                autoResumeLastTool: $viewModel.autoResumeLastTool,
-                systemAppearanceSource: systemAppearanceSource
-            )
-        }
         .onAppear {
             smartPaste.noteSelectedTool(viewModel.selectedToolID)
             smartPaste.refresh(registry: registry, pasteboard: toolPasteboard ?? .general)
             navigationActions.selectDefaultToolIfNeeded(sidebarProjection.defaultToolID)
-            if PendingPreferencesPresentation.isPending {
-                PendingPreferencesPresentation.isPending = false
-                showPreferences()
-            }
             ToolPageEntryBenchmark.runIfRequested(
                 registry: registry,
                 navigationActions: navigationActions
             )
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .presentXToolsPreferences)) { _ in
-            showPreferences()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             smartPaste.refresh(registry: registry, pasteboard: toolPasteboard ?? .general)
@@ -317,8 +300,7 @@ struct RootView: View {
     }
 
     private func showPreferences() {
-        closeCommandPaletteAnimated()
-        showsPreferences = true
+        NotificationCenter.default.post(name: .openXToolsPreferences, object: nil)
     }
 
     private func toggleTheme() {

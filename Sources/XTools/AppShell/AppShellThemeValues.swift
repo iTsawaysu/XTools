@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 /// User-selected appearance preference. `system` defers to macOS appearance
 /// (the default); `light`/`dark` are explicit overrides.
@@ -16,12 +15,18 @@ enum AppThemePreference: String, CaseIterable {
         self = AppThemePreference(rawValue: preferenceValue) ?? .system
     }
 
-    var colorScheme: ColorScheme? {
+    static let defaultsKey = "dt.theme"
+
+    @MainActor
+    func apply(to window: NSWindow) {
+        let name: NSAppearance.Name?
         switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
+        case .system: name = nil
+        case .light: name = .aqua
+        case .dark: name = .darkAqua
         }
+        guard window.appearance?.name != name else { return }
+        window.appearance = name.flatMap { NSAppearance(named: $0) }
     }
 
     var next: AppThemePreference {

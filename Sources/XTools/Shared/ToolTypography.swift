@@ -106,6 +106,8 @@ enum ToolTypography {
     // this is the only sanctioned place to construct raw NSFont point sizes.
 
     enum AppKitMirror {
+        static var sectionHeader: NSFont { .systemFont(ofSize: 15, weight: .semibold) }
+        static var label: NSFont { .systemFont(ofSize: 12, weight: .medium) }
         static var sectionTitle: NSFont { .systemFont(ofSize: 14, weight: .semibold) }
         static var keycap: NSFont { .monospacedSystemFont(ofSize: 10.5, weight: .medium) }
         static var pageTitle: NSFont { NSFont.systemFont(ofSize: 18, weight: .semibold) }

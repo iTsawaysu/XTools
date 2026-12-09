@@ -393,9 +393,34 @@ enum ToolMotion {
     struct AppKitMotion {
         let duration: TimeInterval
         let timingFunction: CAMediaTimingFunction
+
+        @MainActor
+        func animate(_ changes: () -> Void, completion: (@MainActor @Sendable () -> Void)? = nil) {
+            NSAnimationContext.beginGrouping()
+            defer { NSAnimationContext.endGrouping() }
+            let context = NSAnimationContext.current
+            context.duration = duration
+            context.timingFunction = timingFunction
+            if let completion {
+                context.completionHandler = { Task { @MainActor in completion() } }
+            }
+            changes()
+        }
     }
 
     enum AppKitPreset {
+        private static func motion(
+            _ duration: TimeInterval,
+            _ curve: (x1: Double, y1: Double, x2: Double, y2: Double)
+        ) -> AppKitMotion {
+            AppKitMotion(duration: duration, timingFunction: CAMediaTimingFunction(
+                controlPoints: Float(curve.x1), Float(curve.y1), Float(curve.x2), Float(curve.y2)
+            ))
+        }
+
+        static var controlFeedback: AppKitMotion { motion(Duration.micro, Curve.standardControlPoints) }
+        static var segmentedCursor: AppKitMotion { motion(Duration.base, Curve.standardControlPoints) }
+
         static var accordion: AppKitMotion {
             let points = Curve.standardControlPoints
             return AppKitMotion(

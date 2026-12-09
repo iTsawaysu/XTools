@@ -205,13 +205,14 @@ final class ToolButtonStrip: ToolSurface {
 }
 
 final class ToolActionButton: NSButton {
-    enum Style { case secondary, icon, badge }
+    enum Style { case primary, secondary, icon, badge, segment }
     private let style: Style
     private let performAction: () -> Void
     private var hover: NSTrackingArea?
     private var hovered = false { didSet { needsDisplay = true } }
     private weak var page: ToolPageView?
-    var isLive: Bool { page?.isLive == true }
+    // 独立面板由窗口管理交互，工具页额外遵守自己的停靠状态。
+    var isLive: Bool { window != nil && (page?.isLive ?? true) }
     var onPark: (() -> Void)?
 
     init(_ title: String, symbol: String? = nil, style: Style, action: @escaping () -> Void) {
@@ -222,7 +223,12 @@ final class ToolActionButton: NSButton {
         target = self
         self.action = #selector(activate)
         isBordered = false
-        font = style == .badge ? ToolFonts.monoValueSmall : ToolFonts.buttonSmall
+        switch style {
+        case .badge: font = ToolFonts.monoValueSmall
+        case .segment: font = ToolFonts.label
+        case .primary: font = ToolFonts.bodyMedium()
+        case .icon, .secondary: font = ToolFonts.buttonSmall
+        }
         if let symbol {
             image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             imagePosition = style == .icon ? .imageOnly : .imageLeading
@@ -264,6 +270,10 @@ final class ToolActionButton: NSButton {
 
     override var intrinsicContentSize: NSSize {
         switch style {
+        case .primary, .segment:
+            let text = (title as NSString).size(withAttributes: [.font: font ?? ToolFonts.label])
+            return NSSize(width: ceil(text.width) + (style == .primary ? 24 : 26),
+                          height: style == .primary ? ToolMetrics.ControlHeight.cta32 : ToolMetrics.ControlHeight.compact28)
         case .badge: return NSSize(width: ceil((title as NSString).size(withAttributes: [.font: ToolFonts.monoValueSmall]).width) + 16, height: 24)
         case .secondary: return NSSize(width: max(60, super.intrinsicContentSize.width + 14), height: 28)
         case .icon: return NSSize(width: 24, height: 24)
@@ -285,6 +295,21 @@ final class ToolActionButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let selected = state == .on
         let highlighted = (hovered || isHighlighted) && isEnabled
+        if style == .primary || style == .segment {
+            let primary = style == .primary
+            let radius = primary ? ToolMetrics.CornerRadius.field : ToolMetrics.CornerRadius.nestedControl
+            if primary || (highlighted && !selected) {
+                let fill = primary ? (highlighted ? ToolPalette.accentHover : ToolPalette.accent) : ToolPalette.hoverFill
+                fill.setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+            }
+            let color = primary ? ToolPalette.onAccent : (selected ? ToolPalette.textPrimary : ToolPalette.textSecondary)
+            let attrs: [NSAttributedString.Key: Any] = [.font: font ?? ToolFonts.label, .foregroundColor: color]
+            let size = (title as NSString).size(withAttributes: attrs)
+            (title as NSString).draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2),
+                                     withAttributes: attrs)
+            return
+        }
         let resting: NSColor = style == .icon ? .clear : ToolPalette.editorBackground
         let color = selected ? ToolPalette.selectionFill : highlighted ? ToolPalette.hoverFill : resting
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: style == .badge ? 2 : 0.5),

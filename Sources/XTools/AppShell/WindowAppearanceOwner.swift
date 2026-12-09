@@ -1,6 +1,16 @@
 import AppKit
 import SwiftUI
 
+extension AppThemePreference {
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 @MainActor
 final class SystemAppearanceSource: ObservableObject {
     @Published private(set) var colorScheme: ColorScheme
@@ -131,25 +141,9 @@ final class WindowAppearanceOwnerView: NSView {
 
         trace("before preference=\(preference.rawValue)", window: window)
 
-        switch preference {
-        case .system:
-            // Clearing the property is essential: assigning nil to the
-            // SwiftUI environment alone does not undo NSWindow.appearance.
-            if window.appearance != nil {
-                window.appearance = nil
-            }
-        case .light:
-            apply(.aqua, to: window)
-        case .dark:
-            apply(.darkAqua, to: window)
-        }
+        preference.apply(to: window)
 
         trace("after preference=\(preference.rawValue)", window: window)
-    }
-
-    private func apply(_ name: NSAppearance.Name, to window: NSWindow) {
-        guard window.appearance?.name != name else { return }
-        window.appearance = NSAppearance(named: name)
     }
 
     private func trace(_ phase: String, window: NSWindow) {

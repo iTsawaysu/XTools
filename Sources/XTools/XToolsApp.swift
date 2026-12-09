@@ -6,8 +6,7 @@ extension Notification.Name {
     static let presentXToolsPreferences = Notification.Name("XTools.presentXToolsPreferences")
 }
 
-/// 关闭窗口后从菜单打开设置时，AppDelegate 会先创建主窗口；若 RootView
-/// 尚未安装，通知会丢失。RootView 首次出现时消费这个标记并打开设置。
+/// 主窗口重建期间保留一次设置请求，待控制器接管窗口后再呈现。
 @MainActor
 enum PendingPreferencesPresentation {
     static var isPending = false
@@ -90,6 +89,7 @@ final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
         }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
+        if PendingPreferencesPresentation.isPending { presentSettingsInMainWindow() }
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -131,11 +131,15 @@ final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
         presentPreferences()
     }
 
-    /// 设置菜单在窗口关闭后仍然可用：先恢复主窗口，再让 RootView 呈现 sheet。
+    private func presentSettingsInMainWindow() {
+        PendingPreferencesPresentation.isPending = false
+        NotificationCenter.default.post(name: .presentXToolsPreferences, object: mainController?.window)
+    }
+
+    /// 恢复主窗口后再打开设置，避免把面板挂在辅助窗口上。
     private func presentPreferences() {
         if showMainWindow() {
-            PendingPreferencesPresentation.isPending = false
-            NotificationCenter.default.post(name: .presentXToolsPreferences, object: nil)
+            presentSettingsInMainWindow()
             return
         }
 

@@ -24,6 +24,9 @@ enum ToolTheme {
 
     /// AppKit 和过渡中的 SwiftUI 页面从同一个动态颜色提供者取色。
     enum Palette {
+        static let elevatedBackground = dynamicNSColor(light: 0xFDFCFA, dark: 0x242429)
+        static let onAccent = dynamicNSColor(light: 0xFFF8F2, dark: 0x1A0F0A)
+        static let accentBorder = dynamicNSColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.34, darkAlpha: 0.36)
         static let keycapWall = dynamicNSColor(light: 0xC7C0B4, dark: 0x101014)
         static let keycapSurface = dynamicNSColor(light: 0xFFFFFF, dark: 0x54545C)
         static let commandTriggerChip = dynamicNSColor(light: 0xEAE6DE, dark: 0x0F0F11)
@@ -58,10 +61,10 @@ enum ToolTheme {
     static let accent = Color(nsColor: Palette.accent)          // §7.1 accent · Clay（浅色压深以过 AA）
     static let accentHover = Color(nsColor: Palette.accentHover)
     static let accentSoft = Color(nsColor: Palette.accentSoft)  // §7.1 accentSoft
-    static let accentBorder = dynamicColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.34, darkAlpha: 0.36) // §7.1 accentBorder
+    static let accentBorder = Color(nsColor: Palette.accentBorder) // §7.1 accentBorder
     /// Foreground that sits *on top of* an accent fill (status mode block, brand mark).
     /// Light accent is mid-dark → white text reads; dark accent is bright → deep-brown text reads.
-    static let onAccent = dynamicColor(light: 0xFFF8F2, dark: 0x1A0F0A)        // §7.1 onAccent
+    static let onAccent = Color(nsColor: Palette.onAccent)        // §7.1 onAccent
 
     // MARK: - Surfaces (暖近黑底层级，锚定 #151517)
     //
@@ -79,7 +82,7 @@ enum ToolTheme {
     /// 明度差才能读出 figure-ground 层次（见 `Keycap` 注释的实测锚）；深色沿用
     /// editorBackground 的近黑——亮灰键帽在近黑上已有足够分离。
     static let commandTriggerChip = Color(nsColor: Palette.commandTriggerChip)
-    static let elevatedBackground = dynamicColor(light: 0xFDFCFA, dark: 0x242429)
+    static let elevatedBackground = Color(nsColor: Palette.elevatedBackground)
     static let popoverBackground = dynamicColor(light: 0xFDFCFA, dark: 0x242429)
 
     // MARK: - Text (暖白 / 次要 / 弱)
