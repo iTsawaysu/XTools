@@ -167,8 +167,10 @@ struct IndexTimezoneViewerPage: View {
     private static let dateCalendar = Calendar(identifier: .gregorian)
 
     @MainActor static func clockText(at instant: Date, in timezone: TimeZone) -> (time: String, date: String) {
-        let time = instant.formatted(.verbatim(timeFormat, timeZone: timezone, calendar: .current))
-        let date = instant.formatted(.verbatim(dateFormat, locale: dateLocale, timeZone: timezone, calendar: dateCalendar))
+        // 按该时刻的实际偏移换算墙上时间，所有城市共享同一时区的格式化器。
+        let local = instant.addingTimeInterval(TimeInterval(timezone.secondsFromGMT(for: instant)))
+        let time = local.formatted(.verbatim(timeFormat, timeZone: .gmt, calendar: .current))
+        let date = local.formatted(.verbatim(dateFormat, locale: dateLocale, timeZone: .gmt, calendar: dateCalendar))
         return (time, date)
     }
 }

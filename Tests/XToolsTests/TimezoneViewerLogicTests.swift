@@ -16,6 +16,18 @@ struct TimezoneViewerLogicTests {
         #expect(IndexTimezoneViewerPage.clockText(at: nextDate, in: newYork).date == "2026-03-08 星期日")
     }
 
+    @Test @MainActor func fractionalOffsetsAndRepeatedHour() throws {
+        let kathmandu = try #require(TimeZone(identifier: "Asia/Kathmandu"))
+        let midnight = IndexTimezoneViewerPage.clockText(at: Self.instant("2026-01-31T18:15:00Z"), in: kathmandu)
+        #expect(midnight.time == "00:00:00")
+        #expect(midnight.date == "2026-02-01 星期日")
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        for hour in ["05", "06"] {
+            let date = Self.instant("2026-11-01T\(hour):30:00Z")
+            #expect(IndexTimezoneViewerPage.clockText(at: date, in: newYork).time == "01:30:00")
+        }
+    }
+
     @Test func defaultCatalogKeepsRegionOrderAndKeyCities() {
         let regions = TimezoneCityCatalog.defaultRegions
 

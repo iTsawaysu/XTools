@@ -191,7 +191,7 @@ public enum CronScheduler {
             guard let dayInterval = localClock.dateInterval(of: .day, for: cursor) else { break }
             let end = min(dayInterval.end, nextOffsetChange ?? horizon, horizon)
             guard end > cursor else { break }
-            let comps = localClock.dateComponents([.year, .month, .day, .weekday], from: cursor)
+            let comps = localClock.dateComponents([.month, .day, .weekday], from: cursor)
             guard let month = comps.month, let day = comps.day, let weekday = comps.weekday else { break }
 
             let dayMatches: Bool
@@ -207,16 +207,14 @@ public enum CronScheduler {
                 continue
             }
 
-            for hour in sortedHours {
+            // 固定偏移区间内按当地午夜计秒，跳过已经过去的时段。回拨后重新计算当天起点。
+            let elapsed = cursor.timeIntervalSince(dayInterval.start)
+            for hour in sortedHours where Double((hour + 1) * 3600) > elapsed {
                 for minute in sortedMinutes {
-                    var slot = comps
-                    slot.hour = hour
-                    slot.minute = minute
-                    slot.second = 0
-                    if let date = localClock.date(from: slot), date >= cursor, date > after, date < end {
-                        results.append(date)
-                        if results.count == count { return results }
-                    }
+                    let date = dayInterval.start.addingTimeInterval(Double(hour * 3600 + minute * 60))
+                    guard date >= cursor, date > after, date < end else { continue }
+                    results.append(date)
+                    if results.count == count { return results }
                 }
             }
             cursor = end

@@ -49,51 +49,57 @@ struct TimezoneGroup: Identifiable, Hashable {
 }
 
 enum TimezoneCityCatalog {
-    static let defaultRegions: [TimezoneRegion] = [
-        TimezoneRegion(region: "亚洲", timezones: [
-            TimezoneInfo(timezone: TimeZone(identifier: "Asia/Shanghai")!, name: "北京", region: "亚洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Asia/Tokyo")!, name: "东京", region: "亚洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Asia/Seoul")!, name: "首尔", region: "亚洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Asia/Singapore")!, name: "新加坡", region: "亚洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Asia/Hong_Kong")!, name: "香港", region: "亚洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Asia/Bangkok")!, name: "曼谷", region: "亚洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Asia/Kolkata")!, name: "加尔各答", region: "亚洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Asia/Dubai")!, name: "迪拜", region: "亚洲")
+    private static func region(_ name: String, _ cities: [(String, String)]) -> TimezoneRegion {
+        TimezoneRegion(region: name, timezones: cities.map { city, identifier in
+            TimezoneInfo(timezone: TimeZone(identifier: identifier)!, name: city, region: name)
+        })
+    }
+
+    static let defaultRegions = [
+        region("亚洲", [
+            ("北京", "Asia/Shanghai"),
+            ("东京", "Asia/Tokyo"),
+            ("首尔", "Asia/Seoul"),
+            ("新加坡", "Asia/Singapore"),
+            ("香港", "Asia/Hong_Kong"),
+            ("曼谷", "Asia/Bangkok"),
+            ("加尔各答", "Asia/Kolkata"),
+            ("迪拜", "Asia/Dubai")
         ]),
-        TimezoneRegion(region: "欧洲", timezones: [
-            TimezoneInfo(timezone: TimeZone(identifier: "Europe/London")!, name: "伦敦", region: "欧洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Europe/Paris")!, name: "巴黎", region: "欧洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Europe/Berlin")!, name: "柏林", region: "欧洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Europe/Moscow")!, name: "莫斯科", region: "欧洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Europe/Rome")!, name: "罗马", region: "欧洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Europe/Madrid")!, name: "马德里", region: "欧洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Europe/Amsterdam")!, name: "阿姆斯特丹", region: "欧洲")
+        region("欧洲", [
+            ("伦敦", "Europe/London"),
+            ("巴黎", "Europe/Paris"),
+            ("柏林", "Europe/Berlin"),
+            ("莫斯科", "Europe/Moscow"),
+            ("罗马", "Europe/Rome"),
+            ("马德里", "Europe/Madrid"),
+            ("阿姆斯特丹", "Europe/Amsterdam")
         ]),
-        TimezoneRegion(region: "北美", timezones: [
-            TimezoneInfo(timezone: TimeZone(identifier: "America/New_York")!, name: "纽约", region: "北美"),
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Los_Angeles")!, name: "洛杉矶", region: "北美"),
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Chicago")!, name: "芝加哥", region: "北美"),
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Toronto")!, name: "多伦多", region: "北美"),
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Mexico_City")!, name: "墨西哥城", region: "北美"),
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Vancouver")!, name: "温哥华", region: "北美")
+        region("北美", [
+            ("纽约", "America/New_York"),
+            ("洛杉矶", "America/Los_Angeles"),
+            ("芝加哥", "America/Chicago"),
+            ("多伦多", "America/Toronto"),
+            ("墨西哥城", "America/Mexico_City"),
+            ("温哥华", "America/Vancouver")
         ]),
-        TimezoneRegion(region: "南美", timezones: [
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Sao_Paulo")!, name: "圣保罗", region: "南美"),
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Buenos_Aires")!, name: "布宜诺斯艾利斯", region: "南美"),
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Lima")!, name: "利马", region: "南美"),
-            TimezoneInfo(timezone: TimeZone(identifier: "America/Bogota")!, name: "波哥大", region: "南美")
+        region("南美", [
+            ("圣保罗", "America/Sao_Paulo"),
+            ("布宜诺斯艾利斯", "America/Buenos_Aires"),
+            ("利马", "America/Lima"),
+            ("波哥大", "America/Bogota")
         ]),
-        TimezoneRegion(region: "非洲", timezones: [
-            TimezoneInfo(timezone: TimeZone(identifier: "Africa/Cairo")!, name: "开罗", region: "非洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Africa/Johannesburg")!, name: "约翰内斯堡", region: "非洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Africa/Lagos")!, name: "拉各斯", region: "非洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Africa/Nairobi")!, name: "内罗毕", region: "非洲")
+        region("非洲", [
+            ("开罗", "Africa/Cairo"),
+            ("约翰内斯堡", "Africa/Johannesburg"),
+            ("拉各斯", "Africa/Lagos"),
+            ("内罗毕", "Africa/Nairobi")
         ]),
-        TimezoneRegion(region: "大洋洲", timezones: [
-            TimezoneInfo(timezone: TimeZone(identifier: "Australia/Sydney")!, name: "悉尼", region: "大洋洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Australia/Melbourne")!, name: "墨尔本", region: "大洋洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Pacific/Auckland")!, name: "奥克兰", region: "大洋洲"),
-            TimezoneInfo(timezone: TimeZone(identifier: "Pacific/Fiji")!, name: "斐济", region: "大洋洲")
+        region("大洋洲", [
+            ("悉尼", "Australia/Sydney"),
+            ("墨尔本", "Australia/Melbourne"),
+            ("奥克兰", "Pacific/Auckland"),
+            ("斐济", "Pacific/Fiji")
         ])
     ]
 }
@@ -147,11 +153,7 @@ enum TimezoneViewerLogic {
         favoriteKeys: Set<String>,
         date: Date = Date()
     ) -> [TimezoneGroup] {
-        groupByOffset(
-            regions.flatMap(\.timezones)
-                .filter { favoriteKeys.contains($0.timezone.identifier) },
-            date: date
-        )
+        TimezoneViewerProjection(regions: regions, favoriteKeys: favoriteKeys, date: date).favoriteGroups
     }
 
     static func visibleRegionGroups(
@@ -159,13 +161,6 @@ enum TimezoneViewerLogic {
         favoriteKeys: Set<String>,
         date: Date = Date()
     ) -> [VisibleTimezoneRegion] {
-        regions.compactMap { region in
-            let groups = groupByOffset(
-                region.timezones.filter { !favoriteKeys.contains($0.timezone.identifier) },
-                date: date
-            )
-            guard !groups.isEmpty else { return nil }
-            return VisibleTimezoneRegion(region: region.region, groups: groups)
-        }
+        TimezoneViewerProjection(regions: regions, favoriteKeys: favoriteKeys, date: date).visibleRegions
     }
 }
