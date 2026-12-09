@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 /// Global keyboard shortcuts that must work even while a text field owns the
 /// field editor. `NSTextView` consumes some command-key combinations (⌘K is
@@ -45,9 +44,7 @@ final class AppShortcutRouter {
 
         switch characters {
         case "k":
-            withToolAnimation(ToolMotion.Preset.modal, reduceMotion: ToolMotion.systemReduceMotionEnabled) {
-                viewModel.toggleCommandPalette()
-            }
+            viewModel.togglePaletteWithMotion()
         case "f":
             // An editor with its native find bar keeps ⌘F for incremental
             // search; the Edit menu routes it there.

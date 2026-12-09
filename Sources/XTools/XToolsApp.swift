@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import XToolsCore
 
 extension Notification.Name {
@@ -66,18 +65,35 @@ enum AppKitUndoCommandRouter {
 
 @MainActor
 final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
-    var openWindowAction: OpenWindowAction?
-    /// Test seam for the Dock-reopen path; production uses `openWindowAction`.
+    private let menu = ApplicationMenu()
+    private(set) var mainController: MainWindowController?
+    /// Tests can intercept window creation without presenting a production session.
     var openWindowFallback: (() -> Void)?
-    /// Test seam for window discovery; production uses `NSApp.windows`.
+    var makeMainController: () -> MainWindowController = { MainWindowController() }
     var windowProvider: (() -> [NSWindow])?
 
-    private func windows() -> [NSWindow] {
-        windowProvider?() ?? NSApp.windows
+    private func requestMainWindow() {
+        if let openWindowFallback {
+            openWindowFallback()
+            return
+        }
+        if let mainController {
+            mainController.showWindow(nil)
+            return
+        }
+        let controller = makeMainController()
+        mainController = controller
+        menu.mainController = controller
+        controller.onClose = { [weak self] in
+            self?.menu.mainController = nil
+            self?.mainController = nil
+        }
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
     }
 
-    private func requestMainWindow() {
-        openWindowFallback?() ?? openWindowAction?(id: "main")
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if let application = notification.object as? NSApplication { menu.install(in: application) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -87,6 +103,10 @@ final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
             name: .openXToolsPreferences,
             object: nil
         )
+        if let application = notification.object as? NSApplication {
+            requestMainWindow()
+            application.activate()
+        }
     }
 
     deinit {
@@ -98,7 +118,7 @@ final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
+        if !flag || mainController == nil {
             if !showMainWindow() {
                 requestMainWindow()
             }
@@ -125,9 +145,8 @@ final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showMainWindow() -> Bool {
-        let availableWindows = windows()
-        let candidate = availableWindows.first(where: { !($0 is NSPanel) && $0.title == "Tools" })
-            ?? availableWindows.first(where: { !($0 is NSPanel) })
+        // 关于、帮助等窗口不承载工作区，不能代替已关闭的主窗口。
+        let candidate = mainController?.window ?? windowProvider?().first { !($0 is NSPanel) && $0.title == "Tools" }
         guard let window = candidate else { return false }
         if window.isMiniaturized {
             window.deminiaturize(nil)
@@ -140,11 +159,13 @@ final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct XToolsApp: App {
-    @NSApplicationDelegateAdaptor(XToolsAppDelegate.self) private var appDelegate
-    @Environment(\.openWindow) private var openWindow
-
-    init() {
+@MainActor
+enum XToolsApp {
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = XToolsAppDelegate()
+        application.delegate = delegate
+        application.setActivationPolicy(.regular)
         // Provide a snappy 400ms tooltip delay (default 1.5s is too slow).
         // This avoids instant-hover misfire while feeling much faster.
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 400])
@@ -162,45 +183,8 @@ struct XToolsApp: App {
         let initialTool = RootViewModel.startupSelection(preferences: ToolPreferenceStore()).toolID
         EmojiCatalog.prewarmCatalog(priority: initialTool == EmojiToolWorkspaceModel.key.toolID
             ? .userInitiated : .utility)
-    }
 
-    var body: some Scene {
-        Window("Tools", id: "main") {
-            RootView()
-                .frame(minWidth: 960, minHeight: 640)
-                .onAppear {
-                    appDelegate.openWindowAction = openWindow
-                }
-        }
-        .windowStyle(HiddenTitleBarWindowStyle())
-        // Compact unified chrome keeps the page identity and workspace close
-        // to the native titlebar instead of reserving a tall empty band.
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
-        .defaultSize(width: 1200, height: 800)
-        .windowResizability(.contentMinSize)
-        .commands {
-            SidebarMenuCommands()
-            CommandPaletteMenuCommands()
-            FindMenuCommands()
-
-            CommandGroup(replacing: .appSettings) {
-                Button("设置…") {
-                    NotificationCenter.default.post(name: .openXToolsPreferences, object: nil)
-                }
-                .keyboardShortcut(",", modifiers: .command)
-            }
-
-            CommandGroup(replacing: .undoRedo) {
-                Button("撤销") {
-                    AppKitUndoCommandRouter.perform(.undo)
-                }
-                .keyboardShortcut("z", modifiers: .command)
-
-                Button("重做") {
-                    AppKitUndoCommandRouter.perform(.redo)
-                }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-            }
-        }
+        // NSApplication.delegate 是弱引用，必须覆盖整个事件循环。
+        withExtendedLifetime(delegate) { application.run() }
     }
 }

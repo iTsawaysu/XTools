@@ -9,6 +9,7 @@ struct XToolsAppDelegateTests {
         defer { window.close() }
 
         let delegate = XToolsAppDelegate()
+        delegate.windowProvider = { [window] }
         prepare(delegate)
         defer { tearDown(delegate) }
 

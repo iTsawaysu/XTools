@@ -1,62 +1,119 @@
-import SwiftUI
+import AppKit
 
-/// Quiet square button for the sidebar toggle: transparent at rest, filled on
-/// hover/press.
-struct SidebarChromeButtonStyle: ButtonStyle {
-    let isHovered: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(isHovered || configuration.isPressed ? ToolTheme.textPrimary : ToolTheme.textSecondary)
-            .background(
-                backgroundFill(isPressed: configuration.isPressed),
-                in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous))
-            .toolAnimation(ToolMotion.Preset.controlFeedback, value: [isHovered, configuration.isPressed])
+final class TitlebarButton: NSButton {
+    private let pointSize: CGFloat
+    private let isFavorite: Bool
+    private var hovering = false {
+        didSet {
+            guard !isFavorite else { return }
+            contentTintColor = hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary
+            needsDisplay = true
+        }
     }
 
-    private func backgroundFill(isPressed: Bool) -> Color {
-        if isPressed {
-            return ToolTheme.activeFill
-        }
+    init(symbol: String, size: CGFloat, isFavorite: Bool = false) {
+        self.isFavorite = isFavorite
+        pointSize = size
+        super.init(frame: CGRect(x: 0, y: 0, width: 28, height: 28))
+        title = ""
+        isBordered = false
+        imagePosition = .imageOnly
+        wantsLayer = true
+        contentTintColor = ToolPalette.textSecondary
+        setSymbol(symbol)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                       owner: self, userInfo: nil))
+    }
 
-        if isHovered {
-            return ToolTheme.hoverFill
-        }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-        return .clear
+    func setSymbol(_ name: String) {
+        image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: pointSize, weight: isFavorite ? .medium : .regular))
+    }
+
+    func updateLabel(_ label: String) {
+        guard accessibilityLabel() != label else { return }
+        setAccessibilityLabel(label)
+        guard window != nil, !ToolMotion.systemReduceMotionEnabled else { return }
+        let fade = CATransition()
+        fade.duration = ToolMotion.Duration.quick
+        layer?.add(fade, forKey: "iconSwap")
+        let scale: CABasicAnimation
+        if isFavorite {
+            let spring = CASpringAnimation(keyPath: "transform.scale")
+            spring.stiffness = 340
+            spring.damping = 26.6
+            spring.duration = spring.settlingDuration
+            scale = spring
+        } else {
+            scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.duration = ToolMotion.Duration.quick
+        }
+        scale.fromValue = ToolMotion.Scale.iconInserted
+        scale.toValue = 1
+        layer?.add(scale, forKey: "scale")
+    }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: 28, height: 28) }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if (hovering && !isFavorite) || isHighlighted {
+            (isHighlighted ? ToolPalette.activeFill : ToolPalette.hoverFill).setFill()
+            let radius = ToolMetrics.CornerRadius.control
+            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        }
+        super.draw(dirtyRect)
     }
 }
 
-/// Borderless titlebar button (e.g. the favorite toggle): tints on press only.
-struct QuietTitlebarButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(configuration.isPressed ? ToolTheme.accent : ToolTheme.textSecondary)
-            .background(
-                configuration.isPressed ? ToolTheme.activeFill : Color.clear,
-                in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous))
-            .toolAnimation(ToolMotion.Preset.controlFeedback, value: configuration.isPressed)
+final class CommandTriggerButton: NSButton {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        title = "跳转工具…"
+        isBordered = false
+        image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        setAccessibilityLabel("跳转工具")
+        setAccessibilityHelp("打开命令面板，快捷键 Command-K")
+        sizeToFit()
     }
-}
 
-/// Bordered field-like button for the command-palette trigger in the titlebar.
-/// 顶栏 ⌘K 触发按钮。按钮住在原生工具栏（AppKit chrome 层），⌘K 的内容
-/// 遮罩盖不住它——面板打开时把按钮自身压暗淡化，视觉上与"被蒙层罩住"
-/// 一致。压暗状态由 `CommandTriggerLabel` 自行观察
-/// `CommandPalettePresentationModel`（工具栏内容不随面板开关重估，见
-/// TitlebarView），本样式只负责把按压态传进 label 并驱动按压动画。
-struct CommandTriggerButtonStyle: ButtonStyle {
-    var presentation: CommandPalettePresentationModel
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    func makeBody(configuration: Configuration) -> some View {
-        CommandTriggerLabel(
-            presentation: presentation,
-            isPressed: configuration.isPressed
+    private var titleSize: NSSize { (title as NSString).size(withAttributes: [.font: ToolFonts.compactBody]) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 80 + ceil(titleSize.width), height: 30) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dimmed = alphaValue < 1
+        let ink = isHighlighted && !dimmed ? ToolPalette.textPrimary : ToolPalette.textSecondary
+        let chip = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: 8, yRadius: 8)
+        (isHighlighted && !dimmed ? ToolPalette.activeFill : ToolPalette.commandTriggerChip).setFill()
+        chip.fill()
+        if !dimmed {
+            ToolPalette.border.setStroke()
+            chip.lineWidth = 0.5
+            chip.stroke()
+        }
+        let symbol = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.small, weight: .medium)
+            .applying(.init(paletteColors: [ink]))
+        image?.withSymbolConfiguration(symbol)?.draw(
+            in: CGRect(x: 9, y: bounds.midY - 6.5, width: 13, height: 13), from: .zero,
+            operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
         )
-        .toolAnimation(ToolMotion.Preset.controlFeedback, value: configuration.isPressed)
+        (title as NSString).draw(at: CGPoint(x: 30, y: (bounds.height - titleSize.height) / 2),
+                                 withAttributes: [.font: ToolFonts.compactBody, .foregroundColor: ink])
+        let key = CGRect(x: bounds.width - 42, y: bounds.midY - 9, width: 33, height: 18)
+        ToolPalette.keycapWall.setFill()
+        NSBezierPath(roundedRect: key, xRadius: 4, yRadius: 4).fill()
+        ToolPalette.keycapSurface.setFill()
+        NSBezierPath(roundedRect: key.insetBy(dx: 0, dy: 0.75).offsetBy(dx: 0, dy: -0.75), xRadius: 4, yRadius: 4).fill()
+        let text = "⌘\u{2009}K" as NSString
+        let attributes: [NSAttributedString.Key: Any] = [.font: ToolFonts.keycap, .foregroundColor: ToolPalette.textPrimary]
+        let size = text.size(withAttributes: attributes)
+        text.draw(at: CGPoint(x: key.midX - size.width / 2, y: key.midY - size.height / 2 - 1), withAttributes: attributes)
     }
 }

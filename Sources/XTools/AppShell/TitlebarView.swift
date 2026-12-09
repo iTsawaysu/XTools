@@ -1,149 +1,108 @@
-import SwiftUI
+import AppKit
+import Combine
 
-/// Native window toolbar content. The scene owns the toolbar chrome; this
-/// value only projects the current shell state into stable toolbar slots.
-struct WindowToolbarContent: ToolbarContent {
-    let selectedTool: RegisteredTool?
-    let isSidebarVisible: Bool
-    let isFavorite: Bool
-    /// 接收 presentation 模型**引用**（而非 RootViewModel 的计算属性）：
-    /// `CommandPalettePresentationModel` 与 RootViewModel 刻意隔离——面板
-    /// 开关不触发 RootView body 重估（rootBody=0 契约），所以工具栏内容
-    /// 永远不会因面板开关而重建。压暗观察下沉到 `CommandTriggerLabel`
-    /// 自身，只有按钮 label 随面板开关重估。
-    let presentation: CommandPalettePresentationModel
-    let onToggleSidebar: () -> Void
-    let onToggleFavorite: () -> Void
-    let onCommandPalette: () -> Void
-    let colorScheme: ColorScheme
+/// 主窗口独占工具栏与观察，命令面板的开关只更新触发按钮。
+@MainActor
+final class WindowToolbarController: NSObject, NSToolbarDelegate {
+    private static let sidebar = NSToolbarItem.Identifier("window.sidebar-toggle")
+    private static let favorite = NSToolbarItem.Identifier("window.favorite")
+    private static let command = NSToolbarItem.Identifier("window.command-palette")
+    let toolbar = NSToolbar(identifier: "XTools.main")
+    private let navigation: ToolNavigationActions
+    private let toastCenter: ToolToastCenter
+    private let sidebar = TitlebarButton(symbol: "sidebar.left", size: ToolMetrics.IconSize.large)
+    private let favorite = TitlebarButton(symbol: "star", size: ToolMetrics.IconSize.medium, isFavorite: true)
+    private let command = CommandTriggerButton()
+    private var subscriptions = Set<AnyCancellable>()
 
-    @ToolbarContentBuilder
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            SidebarToggleButton(
-                isSidebarVisible: isSidebarVisible,
-                action: onToggleSidebar,
-                colorScheme: colorScheme
-            )
-        }
-
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) {
-            ToolbarSpacer(.flexible)
-        }
-        #endif
-
-        ToolbarItemGroup(placement: .primaryAction) {
-            if selectedTool != nil {
-                Button(action: onToggleFavorite) {
-                    Image(systemName: isFavorite ? "star.fill" : "star")
-                        .font(.system(size: ToolMetrics.IconSize.medium, weight: .medium))
-                        .frame(
-                            width: WindowToolbarMetrics.iconButtonSize,
-                            height: WindowToolbarMetrics.iconButtonSize
-                        )
-                        .toolMotionFavoriteSwap(id: isFavorite)
-                }
-                .buttonStyle(QuietTitlebarButtonStyle())
-                .environment(\.colorScheme, colorScheme)
-                .foregroundStyle(isFavorite ? ToolTheme.accent : ToolTheme.textSecondary)
-                .indexTooltip(isFavorite ? "取消收藏" : "加入收藏")
-                .accessibilityLabel(isFavorite ? "取消收藏" : "加入收藏")
-            }
-
-            // 样式忽略 configuration.label（占位 EmptyView），自行构造会观察
-            // presentation 的 CommandTriggerLabel——压暗状态因此不经过工具栏
-            // 内容重估就能更新。
-            Button(action: onCommandPalette) {
-                EmptyView()
-            }
-            .buttonStyle(CommandTriggerButtonStyle(presentation: presentation))
-            .environment(\.colorScheme, colorScheme)
-            .accessibilityLabel("跳转工具")
-            .accessibilityHint("打开命令面板，快捷键 Command-K")
-        }
-    }
-}
-
-private enum WindowToolbarMetrics {
-    static let iconButtonSize: CGFloat = 28
-    static let commandHeight: CGFloat = 30
-    static let commandHorizontalPadding: CGFloat = 9
-}
-
-private struct SidebarToggleButton: View {
-    let isSidebarVisible: Bool
-    let action: () -> Void
-    let colorScheme: ColorScheme
-
-    @State private var isHovered = false
-
-    private var presentation: SidebarTogglePresentation {
-        isSidebarVisible ? .hide : .show
+    init(navigation: ToolNavigationActions, toastCenter: ToolToastCenter) {
+        self.navigation = navigation
+        self.toastCenter = toastCenter
+        super.init()
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.delegate = self
+        let model = navigation.viewModel
+        sidebar.identifier = NSUserInterfaceItemIdentifier(Self.sidebar.rawValue)
+        sidebar.setAccessibilityIdentifier(Self.sidebar.rawValue)
+        sidebar.setAccessibilityHelp(SidebarTogglePresentation.accessibilityHint)
+        sidebar.target = self
+        sidebar.action = #selector(toggleSidebar)
+        favorite.target = self
+        favorite.action = #selector(toggleFavorite)
+        command.target = self
+        command.action = #selector(toggleCommand)
+        model.$sidebarVisibility.sink { [weak self] visibility in
+            let presentation = visibility == .visible ? SidebarTogglePresentation.hide : .show
+            self?.sidebar.updateLabel(presentation.title)
+            self?.toolbar.items.first { $0.itemIdentifier == Self.sidebar }?.label = presentation.title
+            self?.sidebar.toolTip = presentation.help
+        }.store(in: &subscriptions)
+        model.$selectedToolID.combineLatest(navigation.favorites.$favoriteIDs).sink { [weak self] selected, favorites in
+            self?.updateFavorite(selected, favorites: favorites)
+        }.store(in: &subscriptions)
+        model.commandPalettePresentation.visibility.sink { [weak command] shown in
+            command?.alphaValue = shown ? 0.4 : 1
+            command?.needsDisplay = true
+        }.store(in: &subscriptions)
     }
 
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "sidebar.left")
-                .font(.system(size: ToolMetrics.IconSize.large, weight: .regular))
-                .symbolRenderingMode(.monochrome)
-                .frame(
-                    width: WindowToolbarMetrics.iconButtonSize,
-                    height: WindowToolbarMetrics.iconButtonSize
-                )
-                .toolMotionIconSwap(id: isSidebarVisible)
+    private func updateFavorite(_ selected: ToolID?, favorites: [ToolID]) {
+        let index = toolbar.items.firstIndex { $0.itemIdentifier == Self.favorite }
+        guard let selected, navigation.registry.tool(for: selected) != nil else {
+            if let index { toolbar.removeItem(at: index) }
+            return
         }
-        .buttonStyle(SidebarChromeButtonStyle(isHovered: isHovered))
-        .environment(\.colorScheme, colorScheme)
-        .indexTooltip(presentation.help)
-        .accessibilityLabel(presentation.title)
-        .accessibilityHint(SidebarTogglePresentation.accessibilityHint)
-        .accessibilityIdentifier("window.sidebar-toggle")
-        .onHover { isHovered = $0 }
+        let active = favorites.contains(selected)
+        favorite.setSymbol(active ? "star.fill" : "star")
+        favorite.contentTintColor = active ? ToolPalette.accent : ToolPalette.textSecondary
+        let title = active ? "取消收藏" : "加入收藏"
+        favorite.toolTip = title
+        favorite.updateLabel(title)
+        if let index { toolbar.items[index].label = title }
+        if index == nil, let position = toolbar.items.firstIndex(where: { $0.itemIdentifier == Self.command }) {
+            toolbar.insertItem(withItemIdentifier: Self.favorite, at: position)
+        }
     }
-}
 
-/// 顶栏 ⌘K 触发按钮的 label：内容与 chip 视觉（底色/描边/按压态）全部在这里，
-/// 并**自行观察** `CommandPalettePresentationModel`。
-///
-/// 按钮住在原生工具栏（AppKit chrome 层），⌘K 的内容遮罩盖不住它——面板
-/// 打开时把按钮自身压暗淡化（`presentation.shows` → opacity 0.4、去描边），
-/// 视觉上与"被蒙层罩住"一致。观察放在本视图而非工具栏内容上：模型与
-/// RootViewModel 刻意隔离（rootBody=0 契约），面板开关只重估这个 label，
-/// App shell 不受牵连。（internal：`CommandTriggerButtonStyle` 在
-/// TitlebarButtonStyles.swift 内构造它。）
-struct CommandTriggerLabel: View {
-    @ObservedObject var presentation: CommandPalettePresentationModel
-    let isPressed: Bool
-
-    private var isDimmed: Bool { presentation.shows }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: ToolMetrics.IconSize.small, weight: .medium))
-
-            Text("跳转工具…")
-                .font(ToolTypography.compactBody)
-
-            IndexKeycap(label: "⌘K")
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        var items: [NSToolbarItem.Identifier] = [Self.sidebar, .flexibleSpace]
+        if let selected = navigation.viewModel.selectedToolID, navigation.registry.tool(for: selected) != nil {
+            items.append(Self.favorite)
         }
-        .frame(height: WindowToolbarMetrics.commandHeight)
-        .padding(.horizontal, WindowToolbarMetrics.commandHorizontalPadding)
-        .fixedSize(horizontal: true, vertical: false)
-        .foregroundStyle(isPressed && !isDimmed ? ToolTheme.textPrimary : ToolTheme.textSecondary)
-        .background(
-            isPressed && !isDimmed ? ToolTheme.activeFill : ToolTheme.commandTriggerChip,
-            in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-        )
-        .overlay {
-            if !isDimmed {
-                RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                    .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-            }
-        }
-        .opacity(isDimmed ? 0.4 : 1)
-        .contentShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-        .toolAnimation(ToolMotion.Preset.controlFeedback, value: isDimmed)
+        items.append(Self.command)
+        return items
     }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Self.sidebar, .flexibleSpace, Self.favorite, Self.command]
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        let item = NSToolbarItem(itemIdentifier: id)
+        switch id {
+        case Self.sidebar: item.view = sidebar
+        case Self.favorite: item.view = favorite
+        case Self.command: item.view = command
+        default: return nil
+        }
+        item.label = item.view?.accessibilityLabel() ?? ""
+        item.isNavigational = id == Self.sidebar
+        item.autovalidates = false
+        if #available(macOS 26, *) { item.isBordered = false }
+        return item
+    }
+
+    @objc private func toggleSidebar() {
+        navigation.viewModel.toggleSidebar(reduceMotion: ToolMotion.systemReduceMotionEnabled)
+    }
+
+    @objc private func toggleFavorite() {
+        guard let selected = navigation.viewModel.selectedToolID,
+              let added = navigation.toggleFavorite(selected) else { return }
+        toastCenter.show(added ? "已加入收藏" : "已取消收藏", tone: .success)
+    }
+
+    @objc private func toggleCommand() { navigation.viewModel.togglePaletteWithMotion() }
 }

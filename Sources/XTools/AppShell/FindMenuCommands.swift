@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 /// Routes menu find commands into the focused `NSTextView`'s native find bar
 /// (the Safari/Xcode-style inline bar with incremental search). Text surfaces
@@ -39,36 +38,5 @@ enum AppKitFindCommandRouter {
         item.tag = action.finderAction.rawValue
         textView.performTextFinderAction(item)
         return true
-    }
-}
-
-struct FindMenuCommands: Commands {
-    @FocusedObject private var viewModel: RootViewModel?
-
-    var body: some Commands {
-        CommandGroup(after: .textEditing) {
-            // When a find-bar surface (editor, output viewer, diff pane) holds
-            // focus the command targets it; otherwise ⌘F keeps its historical
-            // meaning of jumping to the sidebar tool search.
-            Button("查找…") {
-                guard viewModel?.showsCommandPalette == true
-                    || !AppKitFindCommandRouter.perform(.showFindInterface) else { return }
-                viewModel?.focusSearch()
-            }
-            .keyboardShortcut("f", modifiers: .command)
-
-            // Next/previous stay enabled: Commands bodies do not re-evaluate on
-            // focus changes, and a stale disabled state would swallow ⌘G. They
-            // simply no-op until a find-bar surface owns focus.
-            Button("查找下一个") {
-                AppKitFindCommandRouter.perform(.nextMatch)
-            }
-            .keyboardShortcut("g", modifiers: .command)
-
-            Button("查找上一个") {
-                AppKitFindCommandRouter.perform(.previousMatch)
-            }
-            .keyboardShortcut("g", modifiers: [.command, .shift])
-        }
     }
 }

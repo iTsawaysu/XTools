@@ -3,10 +3,10 @@ import SwiftUI
 
 struct RootView: View {
     @StateObject private var viewModel: RootViewModel
-    @StateObject private var toastCenter = ToolToastCenter()
+    @StateObject private var toastCenter: ToolToastCenter
     @StateObject private var fileInputPanelCoordinator = FileInputPanelCoordinator()
     @StateObject private var fileOutputPanelCoordinator = FileOutputPanelCoordinator()
-    @StateObject private var favorites = FavoritesStore()
+    @StateObject private var favorites: FavoritesStore
     @StateObject private var sidebarSections: SidebarSectionExpansionStore
     @StateObject private var workspaceRepository: ToolWorkspaceRepository
     @StateObject private var launchHistory: ToolLaunchHistoryStore
@@ -21,7 +21,6 @@ struct RootView: View {
     @State private var detailRouting = DetailActionRoutingBox()
     @AppStorage("dt.theme") private var themeName = AppThemePreference.system.preferenceValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.toolPasteboard) private var toolPasteboard
 
     private let registry = ToolRegistry.default
@@ -30,7 +29,9 @@ struct RootView: View {
         viewModel: RootViewModel? = nil,
         defaults: UserDefaults = .standard,
         workspaceRepository: ToolWorkspaceRepository? = nil,
-        systemAppearanceSource: SystemAppearanceSource? = nil
+        systemAppearanceSource: SystemAppearanceSource? = nil,
+        navigation: ToolNavigationActions? = nil,
+        toastCenter: ToolToastCenter? = nil
     ) {
         _themeName = AppStorage(
             wrappedValue: defaults.string(forKey: "dt.theme") ?? AppThemePreference.system.preferenceValue,
@@ -38,18 +39,19 @@ struct RootView: View {
             store: defaults
         )
         let preferences = ToolPreferenceStore(defaults: defaults)
-        _viewModel = StateObject(wrappedValue: viewModel ?? RootViewModel(preferences: preferences))
+        _viewModel = StateObject(wrappedValue: navigation?.viewModel ?? viewModel ?? RootViewModel(preferences: preferences))
+        _toastCenter = StateObject(wrappedValue: toastCenter ?? ToolToastCenter())
         let validToolIDs = Set(
             ToolRegistry.default.categoryGroups().flatMap { $0.tools.map(\.id) }
         )
         _favorites = StateObject(
-            wrappedValue: FavoritesStore(defaults: defaults, validToolIDs: validToolIDs)
+            wrappedValue: navigation?.favorites ?? FavoritesStore(defaults: defaults, validToolIDs: validToolIDs)
         )
-        _sidebarSections = StateObject(wrappedValue: SidebarSectionExpansionStore(defaults: defaults))
+        _sidebarSections = StateObject(wrappedValue: navigation?.sidebarSections ?? SidebarSectionExpansionStore(defaults: defaults))
         _workspaceRepository = StateObject(
             wrappedValue: workspaceRepository ?? ToolWorkspaceRepository(preferences: preferences)
         )
-        _launchHistory = StateObject(wrappedValue: ToolLaunchHistoryStore(defaults: defaults))
+        _launchHistory = StateObject(wrappedValue: navigation?.launchHistory ?? ToolLaunchHistoryStore(defaults: defaults))
         _systemAppearanceSource = StateObject(
             wrappedValue: systemAppearanceSource ?? SystemAppearanceSource()
         )
@@ -57,13 +59,6 @@ struct RootView: View {
 
     private var themePreference: AppThemePreference {
         AppThemePreference(preferenceValue: themeName)
-    }
-
-    private var resolvedColorScheme: ColorScheme {
-        SystemAppearanceSource.resolvedColorScheme(
-            preference: themePreference,
-            systemColorScheme: systemAppearanceSource.colorScheme
-        )
     }
 
     var body: some View {
@@ -78,7 +73,7 @@ struct RootView: View {
                     searchFocusToken: viewModel.searchFocusToken,
                     onSelectTool: { _ = navigationActions.selectTool($0) },
                     onOpenDashboard: { navigationActions.openDashboard() },
-                    onToggleFavorite: { toggleFavorite($0, showsToast: false) },
+                    onToggleFavorite: { _ = navigationActions.toggleFavorite($0) },
                     onMoveFavorite: { toolID, offset in
                         _ = navigationActions.moveFavorite(toolID, by: offset)
                     },
@@ -117,8 +112,7 @@ struct RootView: View {
             ToolToastHost(center: toastCenter)
                 .zIndex(3)
         }
-        .focusedSceneObject(viewModel)
-        .frame(minWidth: 960, minHeight: 640)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ToolTheme.windowBackground)
         .background(WindowAppearanceOwner(preference: themePreference))
         .background(WindowChromeConfigurator(shortcutTarget: viewModel))
@@ -131,21 +125,6 @@ struct RootView: View {
         .environmentObject(workspaceRepository)
         .environmentObject(hubSegmentEntryHint)
         .appThemeEnvironment(preference: themePreference, source: systemAppearanceSource)
-        .toolbar {
-            WindowToolbarContent(
-                selectedTool: selectedTool,
-                isSidebarVisible: viewModel.sidebarVisibility == .visible,
-                isFavorite: selectedTool.map { favorites.isFavorite($0.id) } ?? false,
-                // 传模型引用（let 常量，不读计算属性）：读取 showsCommandPalette
-                // 会在 body 里依赖面板状态，而面板开关不触发 body 重估——压暗
-                // 观察在 CommandTriggerLabel 内完成。
-                presentation: viewModel.commandPalettePresentation,
-                onToggleSidebar: toggleSidebar,
-                onToggleFavorite: toggleFavorite,
-                onCommandPalette: { toggleCommandPaletteAnimated() },
-                colorScheme: resolvedColorScheme
-            )
-        }
         .sheet(isPresented: $showsPreferences) {
             RootPreferencesSheet(
                 themeName: $themeName,
@@ -169,10 +148,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .presentXToolsPreferences)) { _ in
             showPreferences()
         }
-        .onChange(of: scenePhase) { _, phase in
-            // Sample the clipboard only when the app comes forward — never in
-            // the background.
-            guard phase == .active else { return }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             smartPaste.refresh(registry: registry, pasteboard: toolPasteboard ?? .general)
         }
         .onChange(of: viewModel.selectedToolID) { _, newToolID in
@@ -229,10 +205,6 @@ struct RootView: View {
         )
     }
 
-    private var selectedTool: RegisteredTool? {
-        viewModel.selectedToolID.flatMap(registry.tool(for:))
-    }
-
     // MARK: - Palette launches
 
     /// Launch a tool from the command palette. A keyword-tier match carries
@@ -254,12 +226,6 @@ struct RootView: View {
 
     /// Palette open/close uses one explicit transaction shared by the stable
     /// presentation shell; AppKit field/session replacement stays inside it.
-    private func toggleCommandPaletteAnimated() {
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: reduceMotion) {
-            navigationActions.toggleCommandPalette()
-        }
-    }
-
     private func closeCommandPaletteAnimated() {
         withToolAnimation(ToolMotion.Preset.modal, reduceMotion: reduceMotion) {
             navigationActions.closeCommandPalette()
@@ -323,20 +289,9 @@ struct RootView: View {
         }
     }
 
-    private func toggleFavorite() {
-        guard let tool = selectedTool else { return }
-        toggleFavorite(tool.id, showsToast: true)
-    }
-
-    private func toggleFavorite(_ toolID: ToolID, showsToast: Bool) {
-        guard let nowFavorite = navigationActions.toggleFavorite(toolID) else { return }
-        guard showsToast else { return }
-        toastCenter.show(nowFavorite ? "已加入收藏" : "已取消收藏", tone: .success)
-    }
-
     private var keyboardShortcuts: some View {
         Group {
-            // ⌘F lives in the Edit menu (FindMenuCommands): it opens the
+            // ⌘F lives in the Edit menu (ApplicationMenu): it opens the
             // focused text surface's native find bar and falls back to the
             // sidebar tool search when no editor holds focus.
             Button("Workbench", action: { navigationActions.openDashboard() })

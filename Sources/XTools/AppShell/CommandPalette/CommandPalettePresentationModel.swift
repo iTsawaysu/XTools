@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUI
+import Combine
 
 @MainActor
 protocol CommandPalettePresentationLifecycle: AnyObject {
@@ -25,6 +25,9 @@ final class CommandPalettePresentationModel: ObservableObject {
     private var openingKeyDeadline: TimeInterval?
 
     var shows: Bool { state.shows }
+    var visibility: AnyPublisher<Bool, Never> {
+        $state.map(\.shows).removeDuplicates().eraseToAnyPublisher()
+    }
     var focusToken: Int { state.focusToken }
     var session: Int { state.session }
     var hasPresented: Bool { state.hasPresented }

@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUI
+import Combine
 
 @MainActor
 final class RootViewModel: ObservableObject {
@@ -84,6 +84,12 @@ final class RootViewModel: ObservableObject {
             closeCommandPalette()
         } else {
             openCommandPalette()
+        }
+    }
+
+    func togglePaletteWithMotion() {
+        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: ToolMotion.systemReduceMotionEnabled) {
+            toggleCommandPalette()
         }
     }
 

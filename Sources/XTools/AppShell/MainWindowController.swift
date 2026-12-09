@@ -1,0 +1,67 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class MainWindowController: NSWindowController, NSWindowDelegate {
+    private static let minimumContentSize = NSSize(width: 960, height: 640)
+    let model: RootViewModel
+    let navigation: ToolNavigationActions
+    private let titlebar: WindowToolbarController
+    var onClose: (() -> Void)?
+
+    init(defaults: UserDefaults = .standard, autosave: Bool = true, pasteboard: NSPasteboard? = nil) {
+        let preferences = ToolPreferenceStore(defaults: defaults)
+        let registry = ToolRegistry.default
+        let model = RootViewModel(preferences: preferences)
+        self.model = model
+        let favorites = FavoritesStore(defaults: defaults, validToolIDs: Set(registry.categoryGroups().flatMap { $0.tools.map(\.id) }))
+        navigation = ToolNavigationActions(
+            registry: registry, viewModel: model, favorites: favorites,
+            sidebarSections: SidebarSectionExpansionStore(defaults: defaults),
+            launchHistory: ToolLaunchHistoryStore(defaults: defaults)
+        )
+        let toastCenter = ToolToastCenter()
+        titlebar = WindowToolbarController(navigation: navigation, toastCenter: toastCenter)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        super.init(window: window)
+        window.isReleasedWhenClosed = false
+        window.title = "Tools"
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unifiedCompact
+        window.toolbar = titlebar.toolbar
+        let root = RootView(defaults: defaults, navigation: navigation, toastCenter: toastCenter)
+        let host = NSHostingController(rootView: root.environment(\.toolPasteboard, pasteboard))
+        host.sizingOptions = []
+        // 由 AppKit 持有尺寸约束。让过渡宿主直接充当窗口内容控制器时，
+        // 它会在布局时重新计算最小尺寸，还会把工具栏高度算入内容下限。
+        let container = NSViewController()
+        container.view = NSView(frame: window.contentView?.bounds ?? .zero)
+        container.addChild(host)
+        host.view.frame = container.view.bounds
+        host.view.autoresizingMask = [.width, .height]
+        container.view.addSubview(host.view)
+        window.contentViewController = container
+        let minimum = Self.minimumContentSize
+        NSLayoutConstraint.activate([
+            container.view.widthAnchor.constraint(greaterThanOrEqualToConstant: minimum.width),
+            container.view.heightAnchor.constraint(greaterThanOrEqualToConstant: minimum.height)
+        ])
+        window.setContentSize(NSSize(width: 1200, height: 800))
+        window.contentMinSize = minimum
+        window.center()
+        if autosave { window.setFrameAutosaveName("main") }
+        window.layoutIfNeeded()
+        window.delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func windowWillClose(_ notification: Notification) {
+        onClose?()
+    }
+}
