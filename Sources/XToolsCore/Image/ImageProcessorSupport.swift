@@ -15,9 +15,7 @@ private final class SharedCIContextBox: @unchecked Sendable {
 }
 
 extension ImageProcessor {
-    /// 为什么不按调用建 context：transparencyState 与 renderGrayscale 每次新建
-    /// 都付出 Metal 设备/管线编译的冷启动成本；输出均为纯函数 CGImage，共享
-    /// 无状态冲突。参考 EmojiStringCache 的 @unchecked Sendable 先例。
+    /// 高位深透明度检查和灰度渲染共享同一条 Metal 管线。
     fileprivate static let sharedCIContext = SharedCIContextBox().context
 }
 
@@ -277,37 +275,44 @@ extension ImageProcessor {
 
         let stripHeight = min(64, height)
         var alpha = [UInt8](repeating: 0, count: width * stripHeight)
-        let context = sharedCIContext
-        let ciImage = CIImage(cgImage: image)
-
-        var originY = 0
-        while originY < height {
-            try checkCancellation()
-            let rows = min(stripHeight, height - originY)
-            let sampleCount = width * rows
-
-            let didRender = alpha.withUnsafeMutableBytes { buffer -> Bool in
-                guard let baseAddress = buffer.baseAddress else { return false }
-                context.render(
-                    ciImage,
-                    toBitmap: baseAddress,
-                    rowBytes: width,
-                    bounds: CGRect(x: 0, y: originY, width: width, height: rows),
-                    format: .A8,
-                    colorSpace: nil
-                )
-                return true
+        return try alpha.withUnsafeMutableBytes { buffer in
+            guard let pixels = buffer.baseAddress else { return .unknown }
+            let draw: (Int, Int) -> Void
+            // 8 位图直接取 alpha，避免每 64 行向 GPU 请求一次回读。更高位深在
+            // 接近全不透明时量化规则不同，保留原有的 Core Image A8 转换。
+            if image.bitsPerComponent == 8, !image.isMask,
+               let bitmap = CGContext(
+                   data: pixels, width: width, height: stripHeight, bitsPerComponent: 8,
+                   bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                   bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
+               ) {
+                bitmap.setBlendMode(.copy)
+                bitmap.interpolationQuality = .none
+                draw = { y, _ in
+                    // 从上往下扫，将最后不足一块的有效行也对齐到缓冲区开头。
+                    bitmap.draw(image, in: CGRect(x: 0, y: stripHeight - height + y, width: width, height: height))
+                }
+            } else {
+                let source = CIImage(cgImage: image)
+                draw = { y, rows in
+                    sharedCIContext.render(
+                        source, toBitmap: pixels, rowBytes: width,
+                        bounds: CGRect(x: 0, y: y, width: width, height: rows),
+                        format: .A8, colorSpace: nil
+                    )
+                }
             }
-            guard didRender else { return .unknown }
-
-            for index in 0..<sampleCount {
-                if alpha[index] < 255 {
+            for y in stride(from: 0, to: height, by: stripHeight) {
+                try checkCancellation()
+                let rows = min(stripHeight, height - y)
+                draw(y, rows)
+                // 首字节为 255 且相邻字节全部相等，即整块不透明。
+                if buffer[0] != 255 || memcmp(pixels, pixels.advanced(by: 1), width * rows - 1) != 0 {
                     return .transparent
                 }
             }
-            originY += rows
+            return .opaque
         }
-        return .opaque
     }
 
     static func renderIcon(sourceImage: CGImage, size: Int) throws -> CGImage {

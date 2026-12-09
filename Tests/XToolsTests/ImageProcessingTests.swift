@@ -7,6 +7,22 @@ import UniformTypeIdentifiers
 @testable import XToolsCore
 
 struct ImageProcessingTests {
+    @Test func transparencyAtStripEdges() throws {
+        let bitmap = try #require(CGContext(
+            data: nil, width: 3, height: 129, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        bitmap.setBlendMode(.copy)
+        for y in [0, 63, 64, 65, 127, 128] {
+            bitmap.setFillColor(CGColor.white)
+            bitmap.fill(CGRect(x: 0, y: 0, width: 3, height: 129))
+            #expect(try ImageProcessor.transparencyState(for: #require(bitmap.makeImage())) == .opaque)
+            bitmap.setFillColor(red: 0, green: 0, blue: 0, alpha: 254.0 / 255)
+            bitmap.fill(CGRect(x: 2, y: y, width: 1, height: 1))
+            #expect(try ImageProcessor.transparencyState(for: #require(bitmap.makeImage())) == .transparent)
+        }
+    }
+
     @Test func supportedOutputFormatsFollowDestinationIdentifiers() {
         let formats = ImageFileFormat.supportedOutputFormats(destinationTypeIdentifiers: [
             UTType.jpeg.identifier,

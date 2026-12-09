@@ -7,20 +7,17 @@ enum ImageOutputPresentation {
     }
 
     static func sizeChangeText(_ assessment: ImageOutputAssessment) -> String {
-        let percent = assessment.sizeDeltaPercent
-        if percent < 0 {
-            return "减少 \(abs(percent))%"
-        }
-        if percent > 0 {
-            return "增大 \(percent)%"
-        }
-        return "无变化"
+        sizeChangeText(percent: assessment.sizeDeltaPercent)
     }
 
     /// 字节数直接比较的同一套措辞（批量行与检查器聚合行共用）。
     static func sizeChangeText(sourceBytes: Int, outputBytes: Int) -> String {
         guard sourceBytes > 0 else { return "—" }
         let percent = Int(((Double(outputBytes) - Double(sourceBytes)) / Double(sourceBytes) * 100).rounded())
+        return sizeChangeText(percent: percent)
+    }
+
+    private static func sizeChangeText(percent: Int) -> String {
         if percent < 0 {
             return "减少 \(abs(percent))%"
         }
@@ -75,5 +72,25 @@ enum ImageOutputPresentation {
         case .warning, .blocked:
             return ToolTheme.warning
         }
+    }
+}
+
+struct ImagePreviewSize: View {
+    let label: LocalizedStringKey
+    let text: String
+    let tone: Color
+
+    var body: some View {
+        HStack(spacing: ToolMetrics.Spacing.sm) {
+            Text(label)
+                .font(ToolTypography.caption)
+                .foregroundStyle(ToolTheme.textSecondary)
+            Spacer(minLength: 8)
+            Text(text)
+                .font(ToolTypography.monoLabel)
+                .foregroundStyle(tone)
+                .toolNumericTransition(value: text)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

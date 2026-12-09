@@ -103,10 +103,8 @@ public enum ImageProcessor {
         try ImageProcessingBudget.validateInputByteCount(data.count)
         let decoded = try makeImage(from: try makeSource(from: data), maxPixelLength: maxPixelLength)
         try checkCancellation()
-        let transparency = try transparencyState(for: decoded.image)
-        if !format.preservesAlpha,
-           transparency != .opaque,
-           transparencyFill == nil {
+        if !format.preservesAlpha, transparencyFill == nil,
+           try transparencyState(for: decoded.image) != .opaque {
             throw ImageProcessorError.missingTransparencyFill
         }
         let outputQuality = format.supportsLossyQuality ? clampedQuality(quality ?? format.defaultConversionQuality ?? 0.82) : nil
@@ -146,7 +144,6 @@ public enum ImageProcessor {
             let candidates: [Double?] = format.supportsLossyQuality
                 ? qualityCandidates(maximum: maximumQuality, minimum: minimumQuality).map(Optional.some)
                 : [nil]
-            var bestForFormat: ProcessedImage?
 
             for candidate in candidates {
                 try checkCancellation()
@@ -176,9 +173,6 @@ public enum ImageProcessor {
                     if best.map({ output.byteCount < $0.byteCount }) ?? true {
                         best = output
                     }
-                    if bestForFormat.map({ output.byteCount < $0.byteCount }) ?? true {
-                        bestForFormat = output
-                    }
                 } catch let cancellation as CancellationError {
                     throw cancellation
                 } catch {
@@ -186,9 +180,8 @@ public enum ImageProcessor {
                 }
             }
 
-            if let bestForFormat, bestForFormat.isSmallerThanOriginal {
-                return bestForFormat
-            }
+            // 前面的格式若有更小输出已提前返回，保留当前全局最小值即可。
+            if let best, best.isSmallerThanOriginal { return best }
         }
 
         if let best {

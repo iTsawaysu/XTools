@@ -135,7 +135,7 @@ private struct IndexImageGrayscaleWorkspaceContent: View {
                     placeholder: "等待原图预览",
                     stageHeight: comparisonStageHeight
                 ) {
-                    sourceCardFacts
+                    ImagePreviewSize(label: "原始大小", text: sourceByteText, tone: ToolTheme.textPrimary)
                 }
 
                 Rectangle()
@@ -151,7 +151,7 @@ private struct IndexImageGrayscaleWorkspaceContent: View {
                     isProcessing: session.isProcessing,
                     stageHeight: comparisonStageHeight
                 ) {
-                    resultCardFacts
+                    ImagePreviewSize(label: "输出大小", text: resultByteText, tone: resultByteTone)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -163,34 +163,6 @@ private struct IndexImageGrayscaleWorkspaceContent: View {
             )
         }
         .contentInsets(EdgeInsets())
-    }
-
-    private var sourceCardFacts: some View {
-        HStack(spacing: ToolMetrics.Spacing.sm) {
-            Text("原始大小")
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-            Spacer(minLength: 8)
-            Text(sourceByteText)
-                .font(ToolTypography.monoLabel)
-                .foregroundStyle(ToolTheme.textPrimary)
-                .toolNumericTransition(value: sourceByteText)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var resultCardFacts: some View {
-        HStack(spacing: ToolMetrics.Spacing.sm) {
-            Text("输出大小")
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-            Spacer(minLength: 8)
-            Text(resultByteText)
-                .font(ToolTypography.monoLabel)
-                .foregroundStyle(resultByteTone)
-                .toolNumericTransition(value: resultByteText)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private var sourceByteText: String {
