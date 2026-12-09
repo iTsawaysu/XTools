@@ -208,7 +208,6 @@ public enum CSSColorGamutMapping {
 
 public enum CSSColorMath {
     private static let d50 = SIMD3(0.3457 / 0.3585, 1.0, (1 - 0.3457 - 0.3585) / 0.3585)
-    private static let d65 = SIMD3(0.3127 / 0.3290, 1.0, (1 - 0.3127 - 0.3290) / 0.3290)
 
     static func linearizeSRGB(_ value: SIMD3<Double>) -> SIMD3<Double> {
         value.map { transfer($0, threshold: 0.04045, slope: 12.92, exponent: 2.4, offset: 0.055, scale: 1.055) }

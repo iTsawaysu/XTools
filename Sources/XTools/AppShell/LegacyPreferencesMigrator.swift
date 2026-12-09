@@ -27,10 +27,6 @@ struct LegacyPreferencesMigrator {
         var status: Status
         var copiedKeys: [String]
         var skippedExistingKeys: [String]
-
-        var didPerformMigration: Bool {
-            status == .migrated
-        }
     }
 
     private let readSourceValues: () -> [String: Any]

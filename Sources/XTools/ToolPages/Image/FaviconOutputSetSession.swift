@@ -50,10 +50,6 @@ final class FaviconOutputSetSession: ObservableObject {
         icons.first { $0.size == outputSpec.size }
     }
 
-    func artifact(_ id: FaviconArtifactID) -> FaviconArtifact? {
-        package?.artifact(id)
-    }
-
     var sourceWarning: String? {
         source.map(\.metadata).flatMap(FaviconPackageBuilder.sourceWarning(metadata:))
     }

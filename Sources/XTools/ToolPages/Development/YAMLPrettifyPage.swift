@@ -24,10 +24,6 @@ final class YAMLPrettifyToolWorkspaceModel: ObservableObject {
     let execution = IndexFormatExecutionSession()
     private let preferences: ToolPreferenceStore
 
-    var output: String { execution.binding.output }
-    var error: String? { execution.binding.error }
-    var warning: String? { execution.binding.warning }
-
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences
         sortKeys = preferences.value(for: TextDevelopmentToolPreferenceKeys.yamlSortKeys)

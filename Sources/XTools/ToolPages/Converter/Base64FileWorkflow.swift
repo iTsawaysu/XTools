@@ -325,14 +325,6 @@ struct Base64FileWorkflowProcessing: Sendable {
         await fullOutput(selection, mode)
     }
 
-    func serializeUTF8(_ text: String) async -> Data {
-        await serializeUTF8(text)
-    }
-
-    func decodePayload(_ input: String) async -> Result<Base64Conversion.FilePayload, Base64FileWorkflowFailure> {
-        await decodePayload(input)
-    }
-
     func decodedPayload(for selection: Base64FileSelection) async -> Base64Conversion.FilePayload {
         await decodedPayload(selection)
     }

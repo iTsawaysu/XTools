@@ -7,86 +7,86 @@ import Testing
 /// 因此每个 `ToolWorkspaceKey` 声明点的 toolID 必须能在
 /// `ToolRegistry.default` 中解析。槽位由各工具独立定义。
 ///
-/// 新增工具页时，请把它的 workspace key 声明点加入 `declaredKeys`
+/// 新增工具页时，把它的 workspace key 加到下方对应的登记表，并核对总数
 /// （与 `rg "ToolWorkspaceKey<" Sources/XTools` 保持同步）。
 @MainActor
 @Suite(.serialized)
 struct ToolWorkspaceKeyRegistryAlignmentTests {
+    private struct Registration {
+        let toolID: ToolID
+        let slot: String
+        let owner: String
+        let rawID: String
+        let expectedSlot: String
+
+        @MainActor
+        init<Model>(_ key: ToolWorkspaceKey<Model>, _ rawID: String, _ expectedSlot: String = "main") {
+            toolID = key.toolID
+            slot = key.slot
+            owner = String(describing: Model.self)
+            self.rawID = rawID
+            self.expectedSlot = expectedSlot
+        }
+    }
+
+    private var remaining: [(ownerID: ToolID, key: Registration)] {
+        [
+            (Base64FileWorkflowSession.toolID, .init(Base64FileWorkflowSession.workspaceKey, "base64-file-converter")),
+            (EncodingHubWorkspaceModel.toolID, .init(EncodingHubWorkspaceModel.key, "text-encoding")),
+            (IntegerBaseToolWorkspaceModel.toolID, .init(IntegerBaseToolWorkspaceModel.key, "integer-base-converter")),
+            (RomanNumeralToolWorkspaceModel.toolID, .init(RomanNumeralToolWorkspaceModel.key, "roman-numeral-converter")),
+            (CaseConverterToolWorkspaceModel.toolID, .init(CaseConverterToolWorkspaceModel.key, "case-converter")),
+            (HashTextToolWorkspaceModel.toolID, .init(HashTextToolWorkspaceModel.key, "hash-text")),
+            (TextEncryptionToolWorkspaceModel.toolID, .init(TextEncryptionToolWorkspaceModel.key, "text-encryption")),
+            (StringObfuscatorToolWorkspaceModel.toolID, .init(StringObfuscatorToolWorkspaceModel.key, "string-obfuscator")),
+            (GeneratorHubWorkspaceModel.toolID, .init(GeneratorHubWorkspaceModel.key, "generator")),
+            (RegexToolWorkspaceModel.toolID, .init(RegexToolWorkspaceModel.key, "regex-tester")),
+            (DockerConversionToolWorkspaceModel.toolID, .init(DockerConversionToolWorkspaceModel.key, "docker-run-to-docker-compose-converter")),
+            (HTMLToMarkdownToolWorkspaceModel.toolID, .init(HTMLToMarkdownToolWorkspaceModel.key, "html-to-markdown")),
+            (JWTToolWorkspaceModel.toolID, .init(JWTToolWorkspaceModel.key, "jwt-parser")),
+            (BasicAuthToolWorkspaceModel.toolID, .init(BasicAuthToolWorkspaceModel.key, "basic-auth-generator")),
+            (UserAgentToolWorkspaceModel.toolID, .init(UserAgentToolWorkspaceModel.key, "useragent-parser")),
+            (KeycodeToolWorkspaceModel.toolID, .init(KeycodeToolWorkspaceModel.key, "keycode-info")),
+            (ImageHubWorkspaceModel.toolID, .init(ImageHubWorkspaceModel.key, "image-tools")),
+            (ColorToolWorkspaceModel.toolID, .init(ColorToolWorkspaceModel.key, "color-picker")),
+            (DateTimeToolWorkspaceModel.toolID, .init(DateTimeToolWorkspaceModel.key, "date-time-converter")),
+            (DateCalcToolWorkspaceModel.toolID, .init(DateCalcToolWorkspaceModel.key, "date-calculator")),
+            (ChronometerToolWorkspaceModel.toolID, .init(ChronometerToolWorkspaceModel.key, "chronometer")),
+            (FileTypeDetectorSession.toolID, .init(FileTypeDetectorSession.workspaceKey, "file-type-detector")),
+            (MathToolWorkspaceModel.toolID, .init(MathToolWorkspaceModel.key, "math-evaluator")),
+            (TextStatisticsWorkspaceModel.toolID, .init(TextStatisticsWorkspaceModel.key, "text-statistics")),
+            (EmojiToolWorkspaceModel.toolID, .init(EmojiToolWorkspaceModel.key, "emoji-picker")),
+            (GeneratorHubWorkspaceModel.toolID, .init(TokenGeneratorToolWorkspaceModel.key, "generator", "token")),
+            (GeneratorHubWorkspaceModel.toolID, .init(UUIDGeneratorToolWorkspaceModel.key, "generator", "uuid")),
+            (GeneratorHubWorkspaceModel.toolID, .init(PasswordGeneratorToolWorkspaceModel.key, "generator", "password")),
+            (ImageHubWorkspaceModel.toolID, .init(ImageConverterToolWorkspaceModel.key, "image-tools", "converter")),
+            (ImageHubWorkspaceModel.toolID, .init(ImageCompressorToolWorkspaceModel.key, "image-tools", "compressor")),
+            (ImageHubWorkspaceModel.toolID, .init(ImageProcessedOutputSession.grayscaleWorkspaceKey, "image-tools", "grayscale")),
+            (ImageHubWorkspaceModel.toolID, .init(ImageWatermarkToolWorkspaceModel.key, "image-tools", "watermark")),
+            (ImageHubWorkspaceModel.toolID, .init(FaviconOutputSetSession.workspaceKey, "image-tools", "favicon"))
+        ]
+    }
+
+    private var formattersAndUtilities: [Registration] {
+        [
+            .init(FormatterHubWorkspaceModel.key, "formatter"),
+            .init(JSONFormatterToolWorkspaceModel.key, "formatter", "json"),
+            .init(XMLFormatterToolWorkspaceModel.key, "formatter", "xml"),
+            .init(YAMLPrettifyToolWorkspaceModel.key, "formatter", "yaml"),
+            .init(SQLPrettifyToolWorkspaceModel.key, "formatter", "sql"),
+            .init(CrontabToolWorkspaceModel.key, "crontab-generator"),
+            .init(ChmodToolWorkspaceModel.key, "chmod-calculator"),
+            .init(RandomPortToolWorkspaceModel.key, "random-port-generator")
+        ]
+    }
+
     @Test func remainingWorkspacesPreserveOriginalIdentitiesAndSlots() {
         let registry = ToolRegistry.default
-        let examples: [(ownerID: ToolID, keyID: ToolID, slot: String, rawID: String, expectedSlot: String)] = [
-            (Base64FileWorkflowSession.toolID, Base64FileWorkflowSession.workspaceKey.toolID,
-             Base64FileWorkflowSession.workspaceKey.slot, "base64-file-converter", "main"),
-            (EncodingHubWorkspaceModel.toolID, EncodingHubWorkspaceModel.key.toolID,
-             EncodingHubWorkspaceModel.key.slot, "text-encoding", "main"),
-            (IntegerBaseToolWorkspaceModel.toolID, IntegerBaseToolWorkspaceModel.key.toolID,
-             IntegerBaseToolWorkspaceModel.key.slot, "integer-base-converter", "main"),
-            (RomanNumeralToolWorkspaceModel.toolID, RomanNumeralToolWorkspaceModel.key.toolID,
-             RomanNumeralToolWorkspaceModel.key.slot, "roman-numeral-converter", "main"),
-            (CaseConverterToolWorkspaceModel.toolID, CaseConverterToolWorkspaceModel.key.toolID,
-             CaseConverterToolWorkspaceModel.key.slot, "case-converter", "main"),
-            (HashTextToolWorkspaceModel.toolID, HashTextToolWorkspaceModel.key.toolID,
-             HashTextToolWorkspaceModel.key.slot, "hash-text", "main"),
-            (TextEncryptionToolWorkspaceModel.toolID, TextEncryptionToolWorkspaceModel.key.toolID,
-             TextEncryptionToolWorkspaceModel.key.slot, "text-encryption", "main"),
-            (StringObfuscatorToolWorkspaceModel.toolID, StringObfuscatorToolWorkspaceModel.key.toolID,
-             StringObfuscatorToolWorkspaceModel.key.slot, "string-obfuscator", "main"),
-            (GeneratorHubWorkspaceModel.toolID, GeneratorHubWorkspaceModel.key.toolID,
-             GeneratorHubWorkspaceModel.key.slot, "generator", "main"),
-            (RegexToolWorkspaceModel.toolID, RegexToolWorkspaceModel.key.toolID,
-             RegexToolWorkspaceModel.key.slot, "regex-tester", "main"),
-            (DockerConversionToolWorkspaceModel.toolID, DockerConversionToolWorkspaceModel.key.toolID,
-             DockerConversionToolWorkspaceModel.key.slot, "docker-run-to-docker-compose-converter", "main"),
-            (HTMLToMarkdownToolWorkspaceModel.toolID, HTMLToMarkdownToolWorkspaceModel.key.toolID,
-             HTMLToMarkdownToolWorkspaceModel.key.slot, "html-to-markdown", "main"),
-            (JWTToolWorkspaceModel.toolID, JWTToolWorkspaceModel.key.toolID,
-             JWTToolWorkspaceModel.key.slot, "jwt-parser", "main"),
-            (BasicAuthToolWorkspaceModel.toolID, BasicAuthToolWorkspaceModel.key.toolID,
-             BasicAuthToolWorkspaceModel.key.slot, "basic-auth-generator", "main"),
-            (UserAgentToolWorkspaceModel.toolID, UserAgentToolWorkspaceModel.key.toolID,
-             UserAgentToolWorkspaceModel.key.slot, "useragent-parser", "main"),
-            (KeycodeToolWorkspaceModel.toolID, KeycodeToolWorkspaceModel.key.toolID,
-             KeycodeToolWorkspaceModel.key.slot, "keycode-info", "main"),
-            (ImageHubWorkspaceModel.toolID, ImageHubWorkspaceModel.key.toolID,
-             ImageHubWorkspaceModel.key.slot, "image-tools", "main"),
-            (ColorToolWorkspaceModel.toolID, ColorToolWorkspaceModel.key.toolID,
-             ColorToolWorkspaceModel.key.slot, "color-picker", "main"),
-            (DateTimeToolWorkspaceModel.toolID, DateTimeToolWorkspaceModel.key.toolID,
-             DateTimeToolWorkspaceModel.key.slot, "date-time-converter", "main"),
-            (DateCalcToolWorkspaceModel.toolID, DateCalcToolWorkspaceModel.key.toolID,
-             DateCalcToolWorkspaceModel.key.slot, "date-calculator", "main"),
-            (ChronometerToolWorkspaceModel.toolID, ChronometerToolWorkspaceModel.key.toolID,
-             ChronometerToolWorkspaceModel.key.slot, "chronometer", "main"),
-            (FileTypeDetectorSession.toolID, FileTypeDetectorSession.workspaceKey.toolID,
-             FileTypeDetectorSession.workspaceKey.slot, "file-type-detector", "main"),
-            (MathToolWorkspaceModel.toolID, MathToolWorkspaceModel.key.toolID,
-             MathToolWorkspaceModel.key.slot, "math-evaluator", "main"),
-            (TextStatisticsWorkspaceModel.toolID, TextStatisticsWorkspaceModel.key.toolID,
-             TextStatisticsWorkspaceModel.key.slot, "text-statistics", "main"),
-            (EmojiToolWorkspaceModel.toolID, EmojiToolWorkspaceModel.key.toolID,
-             EmojiToolWorkspaceModel.key.slot, "emoji-picker", "main"),
-            (GeneratorHubWorkspaceModel.toolID, TokenGeneratorToolWorkspaceModel.key.toolID,
-             TokenGeneratorToolWorkspaceModel.key.slot, "generator", "token"),
-            (GeneratorHubWorkspaceModel.toolID, UUIDGeneratorToolWorkspaceModel.key.toolID,
-             UUIDGeneratorToolWorkspaceModel.key.slot, "generator", "uuid"),
-            (GeneratorHubWorkspaceModel.toolID, PasswordGeneratorToolWorkspaceModel.key.toolID,
-             PasswordGeneratorToolWorkspaceModel.key.slot, "generator", "password"),
-            (ImageHubWorkspaceModel.toolID, ImageConverterToolWorkspaceModel.key.toolID,
-             ImageConverterToolWorkspaceModel.key.slot, "image-tools", "converter"),
-            (ImageHubWorkspaceModel.toolID, ImageCompressorToolWorkspaceModel.key.toolID,
-             ImageCompressorToolWorkspaceModel.key.slot, "image-tools", "compressor"),
-            (ImageHubWorkspaceModel.toolID, ImageProcessedOutputSession.grayscaleWorkspaceKey.toolID,
-             ImageProcessedOutputSession.grayscaleWorkspaceKey.slot, "image-tools", "grayscale"),
-            (ImageHubWorkspaceModel.toolID, ImageWatermarkToolWorkspaceModel.key.toolID,
-             ImageWatermarkToolWorkspaceModel.key.slot, "image-tools", "watermark"),
-            (ImageHubWorkspaceModel.toolID, FaviconOutputSetSession.workspaceKey.toolID,
-             FaviconOutputSetSession.workspaceKey.slot, "image-tools", "favicon")
-        ]
-        for example in examples {
-            #expect(example.ownerID.rawValue == example.rawID)
-            #expect(example.keyID == example.ownerID)
-            #expect(example.slot == example.expectedSlot)
-            #expect(registry.tool(for: example.ownerID)?.id.rawValue == example.rawID)
+        for (ownerID, key) in remaining {
+            #expect(ownerID.rawValue == key.rawID)
+            #expect(key.toolID == ownerID)
+            #expect(key.slot == key.expectedSlot)
+            #expect(registry.tool(for: ownerID)?.id.rawValue == key.rawID)
         }
     }
 
@@ -160,25 +160,7 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
 
     @Test func formatterAndUtilityWorkspacesPreserveRegisteredIdentitiesAndSlots() {
         let registry = ToolRegistry.default
-        let examples: [(owner: String, toolID: ToolID, slot: String, rawID: String, expectedSlot: String)] = [
-            ("FormatterHubWorkspaceModel", FormatterHubWorkspaceModel.key.toolID,
-             FormatterHubWorkspaceModel.key.slot, "formatter", "main"),
-            ("JSONFormatterToolWorkspaceModel", JSONFormatterToolWorkspaceModel.key.toolID,
-             JSONFormatterToolWorkspaceModel.key.slot, "formatter", "json"),
-            ("XMLFormatterToolWorkspaceModel", XMLFormatterToolWorkspaceModel.key.toolID,
-             XMLFormatterToolWorkspaceModel.key.slot, "formatter", "xml"),
-            ("YAMLPrettifyToolWorkspaceModel", YAMLPrettifyToolWorkspaceModel.key.toolID,
-             YAMLPrettifyToolWorkspaceModel.key.slot, "formatter", "yaml"),
-            ("SQLPrettifyToolWorkspaceModel", SQLPrettifyToolWorkspaceModel.key.toolID,
-             SQLPrettifyToolWorkspaceModel.key.slot, "formatter", "sql"),
-            ("CrontabToolWorkspaceModel", CrontabToolWorkspaceModel.key.toolID,
-             CrontabToolWorkspaceModel.key.slot, "crontab-generator", "main"),
-            ("ChmodToolWorkspaceModel", ChmodToolWorkspaceModel.key.toolID,
-             ChmodToolWorkspaceModel.key.slot, "chmod-calculator", "main"),
-            ("RandomPortToolWorkspaceModel", RandomPortToolWorkspaceModel.key.toolID,
-             RandomPortToolWorkspaceModel.key.slot, "random-port-generator", "main")
-        ]
-        for example in examples {
+        for example in formattersAndUtilities {
             #expect(example.toolID.rawValue == example.rawID, Comment(rawValue: example.owner))
             #expect(example.slot == example.expectedSlot, Comment(rawValue: example.owner))
             #expect(registry.tool(for: example.toolID)?.id.rawValue == example.rawID, Comment(rawValue: example.owner))
@@ -270,64 +252,18 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
     @Test func everyDeclaredWorkspaceKeyResolvesARegisteredTool() {
         let registry = ToolRegistry.default
 
-        // (声明点, toolID) —— 逐个引用 Sources 中的静态 key，防止有人把
-        // toolID 改回遗留字符串（如 "json-diff"）而测试仍然通过。
-        let declaredKeys: [(owner: String, toolID: ToolID)] = [
-            // 转换器
-            ("EncodingHubWorkspaceModel.key", EncodingHubWorkspaceModel.key.toolID),
-            ("Base64FileWorkflowSession.workspaceKey", Base64FileWorkflowSession.workspaceKey.toolID),
-            ("IntegerBaseToolWorkspaceModel.key", IntegerBaseToolWorkspaceModel.key.toolID),
-            ("CaseConverterToolWorkspaceModel.key", CaseConverterToolWorkspaceModel.key.toolID),
-            ("RomanNumeralToolWorkspaceModel.key", RomanNumeralToolWorkspaceModel.key.toolID),
-            // 开发
-            ("FormatterHubWorkspaceModel.key", FormatterHubWorkspaceModel.key.toolID),
-            ("JSONFormatterToolWorkspaceModel.key", JSONFormatterToolWorkspaceModel.key.toolID),
-            ("XMLFormatterToolWorkspaceModel.key", XMLFormatterToolWorkspaceModel.key.toolID),
-            ("YAMLPrettifyToolWorkspaceModel.key", YAMLPrettifyToolWorkspaceModel.key.toolID),
-            ("SQLPrettifyToolWorkspaceModel.key", SQLPrettifyToolWorkspaceModel.key.toolID),
-            ("DiffHubWorkspaceModel.key", DiffHubWorkspaceModel.key.toolID),
-            ("IndexJSONDiffSegment.key", IndexJSONDiffSegment.key.toolID),
-            ("IndexTextDiffSegment.key", IndexTextDiffSegment.key.toolID),
-            ("RegexToolWorkspaceModel.key", RegexToolWorkspaceModel.key.toolID),
-            ("HTMLToMarkdownToolWorkspaceModel.key", HTMLToMarkdownToolWorkspaceModel.key.toolID),
-            ("DockerConversionToolWorkspaceModel.key", DockerConversionToolWorkspaceModel.key.toolID),
-            ("CrontabToolWorkspaceModel.key", CrontabToolWorkspaceModel.key.toolID),
-            ("ChmodToolWorkspaceModel.key", ChmodToolWorkspaceModel.key.toolID),
-            ("RandomPortToolWorkspaceModel.key", RandomPortToolWorkspaceModel.key.toolID),
-            // 加密与生成
-            ("GeneratorHubWorkspaceModel.key", GeneratorHubWorkspaceModel.key.toolID),
-            ("TokenGeneratorToolWorkspaceModel.key", TokenGeneratorToolWorkspaceModel.key.toolID),
-            ("UUIDGeneratorToolWorkspaceModel.key", UUIDGeneratorToolWorkspaceModel.key.toolID),
-            ("PasswordGeneratorToolWorkspaceModel.key", PasswordGeneratorToolWorkspaceModel.key.toolID),
-            ("HashTextToolWorkspaceModel.key", HashTextToolWorkspaceModel.key.toolID),
-            ("TextEncryptionToolWorkspaceModel.key", TextEncryptionToolWorkspaceModel.key.toolID),
-            ("StringObfuscatorToolWorkspaceModel.key", StringObfuscatorToolWorkspaceModel.key.toolID),
-            // 图片
-            ("ImageHubWorkspaceModel.key", ImageHubWorkspaceModel.key.toolID),
-            ("ImageConverterToolWorkspaceModel.key", ImageConverterToolWorkspaceModel.key.toolID),
-            ("ImageCompressorToolWorkspaceModel.key", ImageCompressorToolWorkspaceModel.key.toolID),
-            ("ImageWatermarkToolWorkspaceModel.key", ImageWatermarkToolWorkspaceModel.key.toolID),
-            ("ImageProcessedOutputSession.grayscaleWorkspaceKey", ImageProcessedOutputSession.grayscaleWorkspaceKey.toolID),
-            ("FaviconOutputSetSession.workspaceKey", FaviconOutputSetSession.workspaceKey.toolID),
-            ("ColorToolWorkspaceModel.key", ColorToolWorkspaceModel.key.toolID),
-            // Web
-            ("JWTToolWorkspaceModel.key", JWTToolWorkspaceModel.key.toolID),
-            ("BasicAuthToolWorkspaceModel.key", BasicAuthToolWorkspaceModel.key.toolID),
-            ("HTTPStatusToolWorkspaceModel.key", HTTPStatusToolWorkspaceModel.key.toolID),
-            ("UserAgentToolWorkspaceModel.key", UserAgentToolWorkspaceModel.key.toolID),
-            ("KeycodeToolWorkspaceModel.key", KeycodeToolWorkspaceModel.key.toolID),
-            // 时间
-            ("DateTimeToolWorkspaceModel.key", DateTimeToolWorkspaceModel.key.toolID),
-            ("DateCalcToolWorkspaceModel.key", DateCalcToolWorkspaceModel.key.toolID),
-            ("ChronometerToolWorkspaceModel.key", ChronometerToolWorkspaceModel.key.toolID),
-            // 实用
-            ("MathToolWorkspaceModel.key", MathToolWorkspaceModel.key.toolID),
-            ("TextStatisticsWorkspaceModel.key", TextStatisticsWorkspaceModel.key.toolID),
-            ("EmojiToolWorkspaceModel.key", EmojiToolWorkspaceModel.key.toolID),
-            ("FileTypeDetectorSession.workspaceKey", FileTypeDetectorSession.workspaceKey.toolID),
+        let declaredKeys = remaining.map(\.key) + formattersAndUtilities + [
+            Registration(HTTPStatusToolWorkspaceModel.key, "http-status-codes"),
+            Registration(DiffHubWorkspaceModel.key, "diff"),
+            Registration(IndexJSONDiffSegment.key, "diff", "json"),
+            Registration(IndexTextDiffSegment.key, "diff", "text")
         ]
-
+        #expect(declaredKeys.count == 45)
+        let identities = declaredKeys.map { ($0.toolID.rawValue + "/" + $0.slot) }
+        #expect(Set(identities).count == declaredKeys.count)
         for declared in declaredKeys {
+            #expect(declared.toolID.rawValue == declared.rawID)
+            #expect(declared.slot == declared.expectedSlot)
             #expect(
                 registry.tool(for: declared.toolID) != nil,
                 Comment(

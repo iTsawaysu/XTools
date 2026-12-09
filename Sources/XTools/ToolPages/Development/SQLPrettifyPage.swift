@@ -33,7 +33,6 @@ final class SQLPrettifyToolWorkspaceModel: ObservableObject {
 
     var output: String { execution.binding.output }
     var error: String? { execution.binding.error }
-    var warning: String? { execution.binding.warning }
 
     init(preferences: ToolPreferenceStore) {
         self.preferences = preferences

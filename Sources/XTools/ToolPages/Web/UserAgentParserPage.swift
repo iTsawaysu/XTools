@@ -14,10 +14,6 @@ final class UserAgentToolWorkspaceModel: ObservableObject {
     @Published private(set) var error: String?
 
     var browser: String { result?.browser ?? "" }
-    var browserVersion: String { result?.browserVersion ?? "" }
-    var os: String { result?.os ?? "" }
-    var osVersion: String { result?.osVersion ?? "" }
-    var device: String { result?.device ?? "" }
 
     var hasAnyContent: Bool {
         !input.isEmpty
