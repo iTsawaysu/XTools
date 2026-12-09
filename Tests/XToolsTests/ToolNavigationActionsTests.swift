@@ -251,6 +251,22 @@ struct ToolNavigationActionsTests {
         #expect(!favorites.move(.regex, by: -1))
         #expect(!favorites.move(.jwt, by: 1))
         #expect(favorites.favoriteIDs == [.regex, .json, .jwt])
+        #expect(favorites.move(.jwt, by: -2))
+        #expect(FavoritesStore(defaults: defaults).favoriteIDs == [.jwt, .regex, .json])
+    }
+
+    @MainActor
+    @Test func extremeFavoriteOffsetsLeavePersistedOrderUnchanged() {
+        let defaults = Self.defaults()
+        let stored = ["json", "jwt", "json", "missing"]
+        defaults.set(stored, forKey: "tools.favorites.v1")
+        let favorites = FavoritesStore(defaults: defaults, validToolIDs: [.json, .jwt])
+
+        for offset in [Int.max, Int.min] {
+            #expect(!favorites.move(.jwt, by: offset))
+            #expect(favorites.favoriteIDs == [.json, .jwt])
+            #expect(defaults.stringArray(forKey: "tools.favorites.v1") == stored)
+        }
     }
 
     @MainActor
