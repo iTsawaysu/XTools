@@ -104,13 +104,11 @@ struct RootView: View {
                 onDismiss: closeCommandPaletteAnimated
             )
             .zIndex(2)
-
-            keyboardShortcuts
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ToolTheme.windowBackground)
         .background(WindowAppearanceOwner(preference: themePreference))
-        .background(WindowChromeConfigurator(shortcutTarget: viewModel))
+        .background(WindowEventBridge(navigation: navigationActions))
         .background(FileInputPanelWindowBinder(coordinator: fileInputPanelCoordinator))
         .background(FileOutputPanelWindowBinder(coordinator: fileOutputPanelCoordinator))
         .tint(ToolTheme.accent)
@@ -270,33 +268,6 @@ struct RootView: View {
         }
     }
 
-    private var keyboardShortcuts: some View {
-        Group {
-            // ⌘F lives in the Edit menu (ApplicationMenu): it opens the
-            // focused text surface's native find bar and falls back to the
-            // sidebar tool search when no editor holds focus.
-            Button("Workbench", action: { navigationActions.openDashboard() })
-                .keyboardShortcut("0", modifiers: .command)
-
-            ForEach(Array(registry.categoryGroups().enumerated()), id: \.offset) { index, group in
-                // 只给前 9 个分类赋 ⌘1-⌘9：第 10 个分类的 Character("10")
-                // 会在 body 求值期触发 precondition 崩溃。
-                if index < 9 {
-                    Button("Category \(group.category.title)") {
-                        _ = navigationActions.selectCategory(at: index)
-                    }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-                }
-            }
-
-            Button("Cancel", action: cancelCurrentMode)
-                .keyboardShortcut(.cancelAction)
-        }
-        .opacity(0)
-        .frame(width: 0, height: 0)
-        .accessibilityHidden(true)
-    }
-
     private func showPreferences() {
         NotificationCenter.default.post(name: .openXToolsPreferences, object: nil)
     }
@@ -319,16 +290,22 @@ struct RootView: View {
     private func toggleSidebar() {
         viewModel.toggleSidebar(reduceMotion: reduceMotion)
     }
+}
 
-    private func cancelCurrentMode() {
-        if viewModel.showsCommandPalette {
-            closeCommandPaletteAnimated()
-            return
-        }
+/// 保留在过渡宿主内的窗口绑定，实际事件处理由 AppKit 拥有。
+private struct WindowEventBridge: NSViewRepresentable {
+    let navigation: ToolNavigationActions
 
-        if !viewModel.searchText.isEmpty {
-            viewModel.searchText = ""
-        }
+    func makeNSView(context: Context) -> WindowChromeConfigurator {
+        WindowChromeConfigurator(navigation: navigation)
+    }
+
+    func updateNSView(_ view: WindowChromeConfigurator, context: Context) {
+        view.navigation = navigation
+    }
+
+    static func dismantleNSView(_ view: WindowChromeConfigurator, coordinator: ()) {
+        view.detach()
     }
 }
 

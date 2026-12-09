@@ -5,6 +5,78 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct MainWindowControllerTests {
+    @Test func windowRoutesNumberShortcutsAndHonorsAttachedSheets() async throws {
+        let domain = "XTools.WindowKeys.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let clipboard = NSPasteboard.withUniqueName()
+        let controller = MainWindowController(defaults: defaults, autosave: false, pasteboard: clipboard)
+        let window = try #require(controller.window)
+        controller.showWindow(nil)
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            if let panel = window.attachedSheet { window.endSheet(panel) }
+            window.close()
+            clipboard.releaseGlobally()
+            defaults.removePersistentDomain(forName: domain)
+        }
+        await Task.yield()
+        func send(_ character: String, _ code: UInt16, flags: NSEvent.ModifierFlags = .command) throws {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: code
+            ))
+            NSApp.sendEvent(event)
+        }
+        let groups = controller.navigation.registry.categoryGroups()
+        let keyCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+        for (index, group) in groups.prefix(9).enumerated() {
+            let first = try #require(group.tools.first)
+            try send(String(index + 1), keyCodes[index])
+            #expect(controller.model.selectedToolID == first.id)
+        }
+        let last = try #require(controller.model.selectedToolID)
+        try send("1", 18, flags: [.command, .shift])
+        #expect(controller.model.selectedToolID == last)
+        try send("0", 29)
+        #expect(controller.model.selectedToolID == nil)
+        controller.model.searchText = "键盘"
+        let capture = KeyCaptureNSView(frame: NSRect(x: 0, y: 0, width: 160, height: 152))
+        var capturedKeys: [UInt16] = []
+        capture.onEvent = { capturedKeys.append($0.keyCode) }
+        window.contentView?.addSubview(capture)
+        capture.setActive(true)
+        try #require(window.makeFirstResponder(capture))
+        try send("\u{1B}", 53, flags: [])
+        #expect(capturedKeys == [53])
+        #expect(window.firstResponder !== capture)
+        #expect(controller.model.searchText == "键盘")
+        capture.removeFromSuperview()
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 160, height: 32))
+        window.contentView?.addSubview(editor)
+        try #require(window.makeFirstResponder(editor))
+        editor.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0),
+                             replacementRange: NSRange(location: 0, length: 0))
+        try #require(editor.hasMarkedText())
+        try send("1", 18)
+        #expect(controller.model.selectedToolID == nil)
+        #expect(editor.hasMarkedText())
+        editor.unmarkText()
+        editor.removeFromSuperview()
+        controller.model.searchText = "HTTP"
+        window.makeFirstResponder(nil)
+        try send("\u{1B}", 53, flags: [])
+        #expect(controller.model.searchText.isEmpty)
+        try send("k", 40)
+        #expect(controller.model.showsCommandPalette)
+        try send("0", 29)
+        #expect(!controller.model.showsCommandPalette)
+        NotificationCenter.default.post(name: .presentXToolsPreferences, object: window)
+        try #require(window.attachedSheet is RootPreferencesSheet)
+        try send("1", 18)
+        #expect(controller.model.selectedToolID == nil)
+    }
+
     @Test func windowAndToolbarUseTheSameNavigationSession() async throws {
         let domain = "XTools.MainWindowTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))

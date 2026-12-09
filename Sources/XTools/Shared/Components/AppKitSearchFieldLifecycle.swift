@@ -73,6 +73,10 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
         sidebarSearchCoordinator = coordinator
     }
 
+    static func isEditingSidebarSearch(_ editor: NSTextView) -> Bool {
+        sidebarSearchField?.currentEditor() === editor
+    }
+
     static func unregisterSidebarSearch() {
         sidebarSearchField = nil
         sidebarSearchCoordinator = nil

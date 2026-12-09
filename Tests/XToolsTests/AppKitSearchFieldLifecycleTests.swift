@@ -4,6 +4,52 @@ import SwiftUI
 import Testing
 
 struct AppKitSearchFieldLifecycleTests {
+    @Test @MainActor
+    func escapeKeepsMarkedTextAndOtherEditorsAheadOfSidebarSearch() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 160),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let search = AppKitSearchFieldCoordinator(text: .constant(""), processedFocusToken: 0, focusRetryDelays: [])
+        let field = AppKitSearchFieldLifecycle.makeTextField(
+            configuration: .init(placeholder: "Search", font: .systemFont(ofSize: 12)),
+            text: .constant(""), focusToken: 0, coordinator: search
+        )
+        field.frame = NSRect(x: 10, y: 110, width: 300, height: 26)
+        let editor = NSTextView(frame: NSRect(x: 10, y: 10, width: 300, height: 80))
+        window.contentView?.addSubview(field)
+        window.contentView?.addSubview(editor)
+        window.makeKeyAndOrderFront(nil)
+        let root = RootViewModel()
+        root.searchText = "HTTP"
+        let shortcuts = AppShortcutRouter()
+        shortcuts.install(viewModel: root, window: window)
+        AppKitSearchFieldCoordinator.registerSidebarSearch(field: field, coordinator: search)
+        defer {
+            shortcuts.uninstall()
+            AppKitSearchFieldCoordinator.unregisterSidebarSearch()
+            window.close()
+        }
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{1B}",
+            charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+        ))
+        window.makeFirstResponder(editor)
+        #expect(!shortcuts.handle(escape))
+        #expect(root.searchText == "HTTP")
+        field.selectText(nil)
+        let fieldEditor = try #require(field.currentEditor() as? NSTextView)
+        fieldEditor.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0),
+                                  replacementRange: NSRange(location: 0, length: 0))
+        try #require(fieldEditor.hasMarkedText())
+        #expect(!shortcuts.handle(escape))
+        #expect(root.searchText == "HTTP")
+        fieldEditor.unmarkText()
+        #expect(shortcuts.handle(escape))
+        #expect(root.searchText.isEmpty)
+        #expect(!shortcuts.handle(escape))
+    }
+
     @Test(arguments: [false, true])
     @MainActor func replayKeepsNewKeysBehindTheBufferedPrefix(invalidate: Bool) async throws {
         let application = NSApplication.shared
