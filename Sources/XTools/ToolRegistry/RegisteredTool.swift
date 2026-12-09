@@ -1,7 +1,4 @@
-import SwiftUI
 import XToolsCore
-
-typealias ToolPageFactory = @MainActor () -> AnyView
 
 /// A named capability of a tool that search can surface as a match reason.
 ///
@@ -42,9 +39,9 @@ struct RegisteredTool: Identifiable, Hashable {
     let keywords: [String]
     let aliases: [ToolAlias]
     let pasteRoutes: [PasteRoute]
-    private let pageFactory: ToolPageFactory
+    let pageFactory: ToolPageFactory
 
-    init<Page: View>(
+    init(
         id: ToolID,
         title: String,
         categoryID: ToolCategoryID,
@@ -52,7 +49,7 @@ struct RegisteredTool: Identifiable, Hashable {
         keywords: [String],
         aliases: [ToolAlias] = [],
         pasteRoutes: [PasteRoute] = [],
-        @ViewBuilder page: @escaping @MainActor () -> Page
+        pageFactory: ToolPageFactory
     ) {
         self.id = id
         self.title = title
@@ -61,12 +58,7 @@ struct RegisteredTool: Identifiable, Hashable {
         self.keywords = keywords
         self.aliases = aliases
         self.pasteRoutes = pasteRoutes
-        self.pageFactory = { AnyView(page()) }
-    }
-
-    @MainActor
-    func makePage() -> AnyView {
-        pageFactory()
+        self.pageFactory = pageFactory
     }
 
     static func == (lhs: RegisteredTool, rhs: RegisteredTool) -> Bool {

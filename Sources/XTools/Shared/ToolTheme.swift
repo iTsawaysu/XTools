@@ -22,11 +22,42 @@ enum ToolTheme {
         static let textFaint = ToolTheme.textTertiary
     }
 
+    /// AppKit 和过渡中的 SwiftUI 页面从同一个动态颜色提供者取色。
+    enum Palette {
+        static let keycapWall = dynamicNSColor(light: 0xC7C0B4, dark: 0x101014)
+        static let keycapSurface = dynamicNSColor(light: 0xFFFFFF, dark: 0x54545C)
+        static let commandTriggerChip = dynamicNSColor(light: 0xEAE6DE, dark: 0x0F0F11)
+        static let panelShadow = dynamicNSColor(light: 0x1A140E, dark: 0x000000, alpha: 0.05, darkAlpha: 0.32)
+        static let accent = dynamicNSColor(light: 0xB4532F, dark: 0xD97757)
+        static let accentHover = dynamicNSColor(light: 0x9E4628, dark: 0xE38A6D)
+        static let accentSoft = dynamicNSColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.10, darkAlpha: 0.12)
+        static let textPrimary = dynamicNSColor(light: 0x2A2520, dark: 0xE4E2DC)
+        static let textSecondary = dynamicNSColor(light: 0x6B645C, dark: 0x928C84)
+        static let textTertiary = dynamicNSColor(light: 0x7A736A, dark: 0x7E7870)
+        static let editorBackground = dynamicNSColor(light: 0xF5F2EC, dark: 0x0F0F11)
+        static let workspaceBackground = dynamicNSColor(light: 0xF4F1EB, dark: 0x151517)
+        static let panelBackground = dynamicNSColor(light: 0xFDFCFA, dark: 0x1E1E22)
+        static let utilityBackground = dynamicNSColor(light: 0xF5F2EC, dark: 0x242429)
+        static let selectionFill = dynamicNSColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.10, darkAlpha: 0.12)
+        static let selectionStroke = dynamicNSColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.22, darkAlpha: 0.30)
+        static let border = dynamicNSColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.08, darkAlpha: 0.07)
+        static let strongBorder = dynamicNSColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.13, darkAlpha: 0.11)
+        static let hoverFill = dynamicNSColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.045, darkAlpha: 0.045)
+        static let focusRing = dynamicNSColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.30, darkAlpha: 0.50)
+        static let activeFill = dynamicNSColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.07, darkAlpha: 0.07)
+        static let success = dynamicNSColor(light: 0x477247, dark: 0x8FBC8F)
+        static let successSoft = dynamicNSColor(light: 0x477247, dark: 0x8FBC8F, alpha: 0.12, darkAlpha: 0.14)
+        static let warning = dynamicNSColor(light: 0xB58105, dark: 0xD8B156)
+        static let warningSoft = dynamicNSColor(light: 0xB58105, dark: 0xD8B156, alpha: 0.11, darkAlpha: 0.13)
+        static let error = dynamicNSColor(light: 0xBC3029, dark: 0xE5635C)
+        static let errorSoft = dynamicNSColor(light: 0xBC3029, dark: 0xE5635C, alpha: 0.11, darkAlpha: 0.13)
+    }
+
     // MARK: - Accent (Claude 黏土橙)
 
-    static let accent = dynamicColor(light: 0xB4532F, dark: 0xD97757)          // §7.1 accent · Clay（浅色压深以过 AA）
-    static let accentHover = dynamicColor(light: 0x9E4628, dark: 0xE38A6D)
-    static let accentSoft = dynamicColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.10, darkAlpha: 0.12)  // §7.1 accentSoft
+    static let accent = Color(nsColor: Palette.accent)          // §7.1 accent · Clay（浅色压深以过 AA）
+    static let accentHover = Color(nsColor: Palette.accentHover)
+    static let accentSoft = Color(nsColor: Palette.accentSoft)  // §7.1 accentSoft
     static let accentBorder = dynamicColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.34, darkAlpha: 0.36) // §7.1 accentBorder
     /// Foreground that sits *on top of* an accent fill (status mode block, brand mark).
     /// Light accent is mid-dark → white text reads; dark accent is bright → deep-brown text reads.
@@ -38,36 +69,36 @@ enum ToolTheme {
     // （editor 最沉 < workspace < panel < utility/popover）。
 
     static let windowBackground = dynamicColor(light: 0xE8E4DC, dark: 0x0E0F11)     // §7.1 surfaceWindow
-    static let workspaceBackground = dynamicColor(light: 0xF4F1EB, dark: 0x151517)  // previous palette
+    static let workspaceBackground = Color(nsColor: Palette.workspaceBackground)  // previous palette
     static let sidebarBackground = dynamicColor(light: 0xEAE6DE, dark: 0x121214)    // §7.1 surfaceSidebar
-    static let panelBackground = dynamicColor(light: 0xFDFCFA, dark: 0x1E1E22)      // previous palette
-    static let utilityBackground = dynamicColor(light: 0xF5F2EC, dark: 0x242429)    // previous palette
-    static let editorBackground = dynamicColor(light: 0xF5F2EC, dark: 0x0F0F11)     // previous palette
+    static let panelBackground = Color(nsColor: Palette.panelBackground)      // previous palette
+    static let utilityBackground = Color(nsColor: Palette.utilityBackground)    // previous palette
+    static let editorBackground = Color(nsColor: Palette.editorBackground)     // previous palette
     /// 顶栏 ⌘K 触发按钮的 chip 底。浅色比 `editorBackground` 深一档：统一键帽
     /// `IndexKeycap` 的白色顶面落在过浅的 chip 上会白对白糊成一团，需要约 8%
     /// 明度差才能读出 figure-ground 层次（见 `Keycap` 注释的实测锚）；深色沿用
     /// editorBackground 的近黑——亮灰键帽在近黑上已有足够分离。
-    static let commandTriggerChip = dynamicColor(light: 0xEAE6DE, dark: 0x0F0F11)
+    static let commandTriggerChip = Color(nsColor: Palette.commandTriggerChip)
     static let elevatedBackground = dynamicColor(light: 0xFDFCFA, dark: 0x242429)
     static let popoverBackground = dynamicColor(light: 0xFDFCFA, dark: 0x242429)
 
     // MARK: - Text (暖白 / 次要 / 弱)
 
-    static let textPrimary = dynamicColor(light: 0x2A2520, dark: 0xE4E2DC)     // §7.1 textPrimary · 暖白
-    static let textSecondary = dynamicColor(light: 0x6B645C, dark: 0x928C84)   // previous palette
-    static let textTertiary = dynamicColor(light: 0x7A736A, dark: 0x7E7870)    // previous palette
+    static let textPrimary = Color(nsColor: Palette.textPrimary)     // §7.1 textPrimary · 暖白
+    static let textSecondary = Color(nsColor: Palette.textSecondary)   // previous palette
+    static let textTertiary = Color(nsColor: Palette.textTertiary)    // previous palette
 
     // MARK: - Lines & fills
 
-    static let border = dynamicColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.08, darkAlpha: 0.07)        // §7.1 border
-    static let strongBorder = dynamicColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.13, darkAlpha: 0.11)  // §7.1 border2
-    static let hoverFill = dynamicColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.045, darkAlpha: 0.045)   // §7.1 hover
-    static let activeFill = dynamicColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.07, darkAlpha: 0.07)
-    static let selectionFill = dynamicColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.10, darkAlpha: 0.12)     // §7.1 selection
-    static let selectionStroke = dynamicColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.22, darkAlpha: 0.30)   // §7.1 selectionBorder
-    static let focusRing = dynamicColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.30, darkAlpha: 0.50)
+    static let border = Color(nsColor: Palette.border)        // §7.1 border
+    static let strongBorder = Color(nsColor: Palette.strongBorder)  // §7.1 border2
+    static let hoverFill = Color(nsColor: Palette.hoverFill)   // §7.1 hover
+    static let activeFill = Color(nsColor: Palette.activeFill)
+    static let selectionFill = Color(nsColor: Palette.selectionFill)     // §7.1 selection
+    static let selectionStroke = Color(nsColor: Palette.selectionStroke)   // §7.1 selectionBorder
+    static let focusRing = Color(nsColor: Palette.focusRing)
     static let subtleShadow = dynamicColor(light: 0x1A140E, dark: 0x000000, alpha: 0.18, darkAlpha: 0.55)
-    static let panelShadow = dynamicColor(light: 0x1A140E, dark: 0x000000, alpha: 0.05, darkAlpha: 0.32)
+    static let panelShadow = Color(nsColor: Palette.panelShadow)
     /// Persistent cards sit one step above the workspace. Keep the lift
     /// visible but restrained so cards never read as floating dialogs.
     static let cardShadow = dynamicColor(light: 0x1A140E, dark: 0x000000, alpha: 0.075, darkAlpha: 0.38)
@@ -89,9 +120,9 @@ enum ToolTheme {
 
     enum Keycap {
         /// 键帽顶面：浅色＝纯白（brew.sh 式键帽），深色＝比表面亮两档的灰。
-        static let surface = dynamicColor(light: 0xFFFFFF, dark: 0x54545C)
+        static let surface = Color(nsColor: Palette.keycapSurface)
         /// 键帽侧壁（厚度）：浅色＝暖灰一档半，深色＝近黑。
-        static let wall = dynamicColor(light: 0xC7C0B4, dark: 0x101014)
+        static let wall = Color(nsColor: Palette.keycapWall)
         /// onAccent 变体（实心 accent 主按钮内）：onAccent 同色系顶面。
         static let onAccentSurface = dynamicColor(light: 0xFFF8F2, dark: 0x2A1D15, alpha: 0.95, darkAlpha: 0.95)
         /// The keycap has its own surface; its glyph must contrast with that surface.
@@ -131,12 +162,12 @@ enum ToolTheme {
     // MARK: - Status (红黄绿灯 / 状态)
 
     static let info = accent
-    static let success = dynamicColor(light: 0x477247, dark: 0x8FBC8F)   // §7.1 statusGreen · 柔橄榄绿
-    static let warning = dynamicColor(light: 0xB58105, dark: 0xD8B156)   // §7.1 statusAmber
-    static let error = dynamicColor(light: 0xBC3029, dark: 0xE5635C)     // §7.1 statusRed
-    static let successSoft = dynamicColor(light: 0x477247, dark: 0x8FBC8F, alpha: 0.12, darkAlpha: 0.14)
-    static let warningSoft = dynamicColor(light: 0xB58105, dark: 0xD8B156, alpha: 0.11, darkAlpha: 0.13)
-    static let errorSoft = dynamicColor(light: 0xBC3029, dark: 0xE5635C, alpha: 0.11, darkAlpha: 0.13)
+    static let success = Color(nsColor: Palette.success)   // §7.1 statusGreen · 柔橄榄绿
+    static let warning = Color(nsColor: Palette.warning)   // §7.1 statusAmber
+    static let error = Color(nsColor: Palette.error)     // §7.1 statusRed
+    static let successSoft = Color(nsColor: Palette.successSoft)
+    static let warningSoft = Color(nsColor: Palette.warningSoft)
+    static let errorSoft = Color(nsColor: Palette.errorSoft)
 
     // MARK: - Diff 行内片段强调(三层差异标记的片段层,比 soft 强一档)
 
@@ -185,7 +216,7 @@ enum ToolTheme {
         static let number = dynamicNSColor(light: 0x2563A8, dark: 0x6FB8E0)
         static let bool = dynamicNSColor(light: 0x875B2E, dark: 0xC99A6B)
         static let punctuation = dynamicNSColor(light: 0x6F6961, dark: 0x827C73)
-        static let textPrimary = dynamicNSColor(light: 0x2A2520, dark: 0xE4E2DC)
+        static let textPrimary = Palette.textPrimary
     }
 
     /// AppKit twin of the sidebar selection tokens for the flat navigation

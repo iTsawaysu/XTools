@@ -1,4 +1,27 @@
-import SwiftUI
+import Combine
+
+/// Whole-page identity for the 01 景深沉降 transition: a tool page, the
+/// personal dashboard, or the empty selection state. The stage treats every
+/// branch as one page kind so all four navigation paths (sidebar row, ⌘0,
+/// dashboard shortcut card, ⌘K) share one choreography — the dashboard used
+/// to fall back to a bare crossfade because it sat outside the tool-page
+/// branch.
+struct ToolPageKey: Hashable {
+    enum Payload: Hashable {
+        case tool(ToolID)
+        case dashboard
+        case emptySelection
+    }
+
+    let payload: Payload
+
+    static func tool(_ id: ToolID) -> ToolPageKey {
+        ToolPageKey(payload: .tool(id))
+    }
+
+    static let dashboard = ToolPageKey(payload: .dashboard)
+    static let emptySelection = ToolPageKey(payload: .emptySelection)
+}
 
 /// ToolPageStage 的挂载簿记：显示中的页面 + 有界 LRU 停靠页。
 ///
@@ -35,16 +58,12 @@ final class ToolPageStageModel: ObservableObject {
     /// 首次挂载或 Reduce Motion：无动画直达。停靠页全部释放（Reduce Motion
     /// 路径不保留渲染树，回到单页挂载的最小形态）。
     func swapImmediately(to key: ToolPageKey) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            mounted = [key]
-            parked = []
-            pendingArrivals = []
-            displayOrder = [key]
-            displayed = key
-            generation &+= 1
-        }
+        mounted = [key]
+        parked = []
+        pendingArrivals = []
+        displayOrder = [key]
+        displayed = key
+        generation &+= 1
     }
 
     /// 离开事务（pageDeparture）内调用：旧页从显示转为停靠。
@@ -78,16 +97,12 @@ final class ToolPageStageModel: ObservableObject {
     /// 超出停靠容量的页面按 LRU 静默淘汰（透明页移除无可见过渡）。
     func evictOverflow() {
         guard parked.count > Self.parkedCapacity else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            while parked.count > Self.parkedCapacity,
-                  let victim = displayOrder.first(where: parked.contains) ?? parked.first {
-                parked.remove(victim)
-                pendingArrivals.remove(victim)
-                mounted.removeAll { $0 == victim }
-                displayOrder.removeAll { $0 == victim }
-            }
+        while parked.count > Self.parkedCapacity,
+              let victim = displayOrder.first(where: parked.contains) ?? parked.first {
+            parked.remove(victim)
+            pendingArrivals.remove(victim)
+            mounted.removeAll { $0 == victim }
+            displayOrder.removeAll { $0 == victim }
         }
     }
 }

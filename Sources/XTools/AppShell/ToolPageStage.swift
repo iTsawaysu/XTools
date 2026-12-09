@@ -1,29 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Whole-page identity for the 01 景深沉降 transition: a tool page, the
-/// personal dashboard, or the empty selection state. The stage treats every
-/// branch as one page kind so all four navigation paths (sidebar row, ⌘0,
-/// dashboard shortcut card, ⌘K) share one choreography — the dashboard used
-/// to fall back to a bare crossfade because it sat outside the tool-page
-/// branch.
-struct ToolPageKey: Hashable {
-    enum Payload: Hashable {
-        case tool(ToolID)
-        case dashboard
-        case emptySelection
-    }
-
-    let payload: Payload
-
-    static func tool(_ id: ToolID) -> ToolPageKey {
-        ToolPageKey(payload: .tool(id))
-    }
-
-    static let dashboard = ToolPageKey(payload: .dashboard)
-    static let emptySelection = ToolPageKey(payload: .emptySelection)
-}
-
 /// 01 景深沉降 stage (PAGE-TRANSITIONS t-1): the incoming page fades in while
 /// rising 10pt and settling from 99.5% scale (300ms smoothOut); the outgoing
 /// page sinks to 99.2% while fading (220ms productiveExit). Both arcs run at
@@ -133,17 +110,19 @@ struct ToolPageStage<Page: View>: View {
             model.depart(oldKey)
         }
         model.arrive(newKey)
-        model.evictOverflow()
+        withoutAnimations { model.evictOverflow() }
     }
 
     /// Direct swap with animations disabled: first mount and Reduce Motion.
     private func swapImmediately(to newKey: ToolPageKey) {
         NSCursor.arrow.set()
+        withoutAnimations { model.swapImmediately(to: newKey) }
+    }
+
+    private func withoutAnimations(_ action: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            model.swapImmediately(to: newKey)
-        }
+        withTransaction(transaction, action)
     }
 }
 

@@ -180,3 +180,68 @@ struct IndexWorkspaceBehaviorContract: Equatable {
         usesNaturalHeightSurface: false
     )
 }
+
+/// 工具页的布局范式及布局安全护栏。
+///
+/// ## 默认值安全规则
+/// 默认值 `fill` 确保未点名页面不会被自动迁移到外层滚动模型。
+///
+/// ## 布局安全合同
+/// 受保护：固定输入工作区、复制型转换工作区、查询列表工作区。
+/// 不通过 spacer、空白占位、额外容器或整体下移制造外层滚动效果。
+enum IndexPageLayout: Equatable {
+    /// 固定铺满视口、整页不滚动。默认值。未点名页面不会被自动迁移。
+    case fill
+    /// 由外层 ScrollView 承载整页滚动。须显式选择。
+    case scroll
+}
+
+enum IndexPageChrome: Equatable {
+    case standard
+    case compactWorkspace
+
+    var horizontalPadding: CGFloat { 30 }
+
+    /// Space between the native unified toolbar bottom and the page title.
+    /// Asymmetric from bottom padding so identity sits tighter under chrome
+    /// without pinching the workbench against the window edge.
+    var topPadding: CGFloat {
+        switch self {
+        case .standard: return 6
+        case .compactWorkspace: return 5
+        }
+    }
+
+    var bottomPadding: CGFloat {
+        switch self {
+        case .standard: return ToolMetrics.Spacing.panelSection
+        case .compactWorkspace: return 8
+        }
+    }
+
+    var sectionSpacing: CGFloat {
+        switch self {
+        case .standard: return 10
+        case .compactWorkspace: return 9
+        }
+    }
+
+    var headerBottomPadding: CGFloat {
+        switch self {
+        case .standard: return 5
+        case .compactWorkspace: return 4
+        }
+    }
+
+    /// Small identity rail keeps the page title anchored without adding a
+    /// second toolbar or competing with the native window chrome.
+    var headerLeadingPadding: CGFloat { ToolMetrics.Spacing.sm }
+    var headerRailWidth: CGFloat { ToolMetrics.Spacing.xs / 2 }
+}
+
+enum IndexPanelMetrics {
+    static let headerHeight: CGFloat = 38
+    static let headerHorizontalPadding: CGFloat = ToolMetrics.Spacing.panelInset
+    static let contentPadding: CGFloat = ToolMetrics.Spacing.panelInset
+    static var cornerRadius: CGFloat { ToolMetrics.CornerRadius.panel }
+}
