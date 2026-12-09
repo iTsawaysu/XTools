@@ -40,7 +40,6 @@ struct CommandPaletteOverlayHost: View {
                             registry: registry,
                             actions: baseActions,
                             isPresented: presentation.shows,
-                            reduceMotion: reduceMotion,
                             focusToken: presentation.focusToken,
                             presentationSession: presentationSession,
                             canRequestSearchFocus: {
@@ -72,9 +71,6 @@ struct CommandPaletteOverlayHost: View {
                 presentationProgress = shows ? 1 : 0
             }
         }
-        .onAppear {
-            CommandPaletteTrace.presentationShellMounted()
-        }
     }
 }
 
@@ -96,16 +92,10 @@ private struct CommandPalettePresentationMotionModifier<
         get { progress }
         set {
             progress = newValue
-            let geometry = CommandPaletteVisibilityGeometry.resolve(
-                progress: newValue,
-                reduceMotion: reduceMotion
-            )
             CommandPaletteTrace.presentationProgress(
                 session: traceSession,
                 isPresented: isPresented,
-                progress: newValue,
-                reduceMotion: reduceMotion,
-                geometry: geometry
+                progress: newValue
             )
         }
     }

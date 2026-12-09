@@ -544,16 +544,6 @@ enum AppKitSearchFieldLifecycle {
         return makeFirstResponderResult == true && firstResponderIsFieldEditor
     }
 
-    /// Accept the complete proposed height for hit testing instead of the
-    /// NSTextField intrinsic 15pt line height.
-    static func sizeThatFits(
-        _ proposal: ProposedViewSize,
-        textField: NSTextField
-    ) -> CGSize? {
-        guard let height = proposal.height else { return nil }
-        return CGSize(width: proposal.width ?? textField.fittingSize.width, height: height)
-    }
-
     private static func configure(
         _ textField: NSTextField,
         with configuration: AppKitSearchFieldConfiguration

@@ -5,8 +5,6 @@
 // document app-specific decisions. The parsed-shape parity with the vendored
 // 2.4.1 snapshot is locked by HTMLToMarkdownConverterTests' GFM oracle.
 
-import Foundation
-
 /// GFM 文档模型由 `MarkdownDocument.parse` 产出，供 `IndexMarkdownPreviewContent` 渲染。
 enum MarkdownBlock: Hashable, Sendable {
     case blockquote(children: [MarkdownBlock])
@@ -66,40 +64,7 @@ struct MarkdownImageData: Hashable, Sendable {
     var destination: String?
 }
 
-extension MarkdownBlock {
-    var childBlocks: [MarkdownBlock] {
-        switch self {
-        case .blockquote(let children):
-            return children
-        case .bulletedList(_, let items):
-            return items.flatMap(\.children)
-        case .numberedList(_, _, let items):
-            return items.flatMap(\.children)
-        case .taskList(_, let items):
-            return items.flatMap(\.children)
-        default:
-            return []
-        }
-    }
-
-    var isParagraph: Bool {
-        guard case .paragraph = self else { return false }
-        return true
-    }
-}
-
 extension MarkdownInline {
-    var childInlines: [MarkdownInline] {
-        switch self {
-        case .emphasis(let children), .strong(let children), .strikethrough(let children):
-            return children
-        case .link(_, let children), .image(_, let children):
-            return children
-        default:
-            return []
-        }
-    }
-
     /// 顶层图片或"链接恰好只包一张图片"的复合图片；其余嵌套位置返回 nil。
     var imageData: MarkdownImageData? {
         switch self {

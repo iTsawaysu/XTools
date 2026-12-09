@@ -388,11 +388,6 @@ final class SidebarNavigationListCoordinator {
         tracksByID[trackID]?.debugState
     }
 
-    /// Test-support: track alpha for Reduce Motion fade assertions.
-    func debugTrackAlpha(for trackID: String) -> CGFloat? {
-        tracksByID[trackID]?.alphaValue
-    }
-
     /// Test-support: resolved sliding-selection chrome state, mirroring
     /// `debugTrackState` for the indicator lane.
     var debugSelectionIndicatorState: (frame: CGRect, isVisible: Bool) {

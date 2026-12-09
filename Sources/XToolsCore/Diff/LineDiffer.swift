@@ -517,14 +517,12 @@ public enum LineDiffer {
 }
 
 private struct FlatLCSMatrix {
-    let rows: Int
     let cols: Int
     // A cell is at most min(rows, cols). The validated cell count fits Int,
     // so that minimum is below UInt32.max even with an unlimited custom budget.
     private var storage: [UInt32]
 
     init(rows: Int, cols: Int) {
-        self.rows = rows
         self.cols = cols
         self.storage = Array(repeating: 0, count: (rows + 1) * (cols + 1))
     }

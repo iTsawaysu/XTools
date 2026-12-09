@@ -24,7 +24,6 @@ struct CommandPaletteView: View {
     let presentation: CommandPalettePresentationModel
     let actions: [CommandActionEntry]
     let isPresented: Bool
-    let reduceMotion: Bool
     let focusToken: Int
     let presentationSession: Int
     let canRequestSearchFocus: AppKitSearchFieldCoordinator.FocusRequestValidity
@@ -41,14 +40,12 @@ struct CommandPaletteView: View {
     /// Row selection frames published by the list and resolved behind the
     /// rows by the floating highlight layer.
     @State private var rowAnchors: [String: Anchor<CGRect>] = [:]
-    let usage: any PaletteUsageScoring
 
     init(
         presentation: CommandPalettePresentationModel,
         registry: ToolRegistry,
         actions: [CommandActionEntry],
         isPresented: Bool,
-        reduceMotion: Bool,
         focusToken: Int,
         presentationSession: Int,
         canRequestSearchFocus: @escaping AppKitSearchFieldCoordinator.FocusRequestValidity,
@@ -61,11 +58,9 @@ struct CommandPaletteView: View {
         self.presentation = presentation
         self.actions = actions
         self.isPresented = isPresented
-        self.reduceMotion = reduceMotion
         self.focusToken = focusToken
         self.presentationSession = presentationSession
         self.canRequestSearchFocus = canRequestSearchFocus
-        self.usage = usage
         self.onSelectTool = onSelectTool
         self.onRunCommand = onRunCommand
         self.onRequestFocus = onRequestFocus

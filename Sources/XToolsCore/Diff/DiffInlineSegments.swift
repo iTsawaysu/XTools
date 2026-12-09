@@ -1,12 +1,6 @@
 import Foundation
 
 extension DiffAlignedRow {
-    static func inlineSegments(left: String, right: String) -> (left: [DiffTextSegment], right: [DiffTextSegment]) {
-        LineDiffer.withoutCancellation {
-            try inlineSegments(left: left, right: right, cancellation: $0)
-        }
-    }
-
     static func inlineSegments(
         left: String,
         right: String,
@@ -156,12 +150,6 @@ extension DiffAlignedRow {
         }
     }
 
-    static func inlineLCSLengths<Element: Equatable>(left: [Element], right: [Element]) -> [[Int]] {
-        LineDiffer.withoutCancellation {
-            try inlineLCSLengths(left: left, right: right, cancellation: $0)
-        }
-    }
-
     static func inlineLCSLengths<Element: Equatable>(
         left: [Element],
         right: [Element],
@@ -195,12 +183,6 @@ extension DiffAlignedRow {
 
     private static func scalarText<S: Sequence>(_ scalars: S) -> String where S.Element == Unicode.Scalar {
         String(String.UnicodeScalarView(scalars))
-    }
-
-    static func cleanupInlineOperations(_ operations: [InlineDiffOperation]) -> [InlineDiffOperation] {
-        LineDiffer.withoutCancellation {
-            try cleanupInlineOperations(operations, cancellation: $0)
-        }
     }
 
     static func cleanupInlineOperations(

@@ -303,10 +303,6 @@ final class IndexDroppedTextFile: ObservableObject {
         rejection = nil
     }
 
-    func rejectUnreadableDrop() {
-        rejection = .unreadable
-    }
-
     func rejectMultipleFiles() {
         gate.invalidate()
         rejection = .multipleFiles
@@ -325,8 +321,6 @@ final class IndexDroppedTextFile: ObservableObject {
     func invalidate(ownedBy view: NSTextView) {
         if self.view === view { gate.invalidate() }
     }
-
-    func isCurrent(_ token: Int) -> Bool { gate.isCurrent(token) }
 
     func start(
         url: URL,
@@ -385,4 +379,3 @@ extension NSTextView {
         string = newValue
     }
 }
-

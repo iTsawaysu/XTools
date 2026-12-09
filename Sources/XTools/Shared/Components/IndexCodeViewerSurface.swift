@@ -129,7 +129,6 @@ struct IndexCodeViewerSurface: View {
                     lineNumbers: lineNumbers,
                     syntax: syntax,
                     lineBreakMode: lineBreakMode,
-                    embedsFlat: embedsFlat,
                     permitsFullText: fullTextSource == text,
                     bottomInset: footerOverlayHeight,
                     onPreviewChange: { source, count in
@@ -380,7 +379,6 @@ private struct IndexCodeViewerTextView: NSViewRepresentable {
     var lineNumbers: Bool
     var syntax: IndexSyntaxKind?
     var lineBreakMode: NSLineBreakMode
-    var embedsFlat: Bool
     var permitsFullText: Bool
     var bottomInset: CGFloat
     var onPreviewChange: (IndexCodeViewerText, Int?) -> Void
