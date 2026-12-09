@@ -1,4 +1,3 @@
-import XToolsCore
 import Foundation
 
 guard let outputPath = CommandLine.arguments.dropFirst().first else {
@@ -8,30 +7,19 @@ guard let outputPath = CommandLine.arguments.dropFirst().first else {
     exit(EXIT_FAILURE)
 }
 
+// 更新原文时用 xz -6 --check=crc32 -c 压缩，Foundation 在编译目录时解压。
+func source(_ name: String) throws -> String {
+    guard let url = Bundle.module.url(forResource: name, withExtension: "xz") else {
+        FileHandle.standardError.write(Data("缺少编译输入 \(name).xz。\n".utf8))
+        exit(EXIT_FAILURE)
+    }
+    return try EmojiCatalogCompiler.readSource(at: url)
+}
+
 do {
-    // emoji-test.txt 随编译工具 bundle（Package.swift 的 .copy）提供：
-    // 数据注入 EmojiCatalog，XToolsCore 运行时资源不再包含该 txt。
-    guard let sourceURL = Bundle.module.url(forResource: "emoji-test", withExtension: "txt") else {
-        FileHandle.standardError.write(
-            Data("缺少编译输入 emoji-test.txt：应位于 tools/EmojiCatalogCompiler 并随工具 bundle 提供。\n".utf8)
-        )
-        exit(EXIT_FAILURE)
-    }
-    let sourceData = try String(contentsOf: sourceURL, encoding: .utf8)
-
-    // CLDR zh 注解（LDML annotations）同样只随编译工具 bundle 提供：
-    // 解析出的中文关键词并入 searchText，使目录支持中文搜索。
-    guard let annotationsURL = Bundle.module.url(forResource: "zh-annotations", withExtension: "xml") else {
-        FileHandle.standardError.write(
-            Data("缺少编译输入 zh-annotations.xml：应位于 tools/EmojiCatalogCompiler 并随工具 bundle 提供。\n".utf8)
-        )
-        exit(EXIT_FAILURE)
-    }
-    let annotationsXML = try String(contentsOf: annotationsURL, encoding: .utf8)
-
     let data = try EmojiCatalogCompiler.compilePrecompiledCatalogData(
-        sourceData: sourceData,
-        chineseAnnotationsXML: annotationsXML
+        sourceData: source("emoji-test.txt"),
+        chineseAnnotationsXML: source("zh-annotations.xml")
     )
     let outputURL = URL(fileURLWithPath: outputPath)
     try FileManager.default.createDirectory(

@@ -1,7 +1,15 @@
 import Foundation
-import XToolsCore
+import EmojiModel
 
 package enum EmojiCatalogCompiler {
+    package static func readSource(at url: URL) throws -> String {
+        let bytes = try NSData(contentsOf: url, options: []).decompressed(using: .lzma)
+        guard let text = String(data: bytes as Data, encoding: .utf8) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
+        return text
+    }
+
     package static func compilePrecompiledCatalogData(
         sourceData: String,
         chineseAnnotationsXML: String? = nil

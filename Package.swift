@@ -18,9 +18,11 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0")
     ],
     targets: [
+        .target(name: "EmojiModel"),
         .target(
             name: "XToolsCore",
             dependencies: [
+                "EmojiModel",
                 .product(name: "SwiftSoup", package: "SwiftSoup"),
                 .product(name: "Yams", package: "Yams")
             ],
@@ -29,7 +31,8 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedLibrary("icucore")
-            ]
+            ],
+            plugins: ["CompileEmoji"]
         ),
         .executableTarget(
             name: "XTools",
@@ -44,16 +47,18 @@ let package = Package(
         ),
         .executableTarget(
             name: "EmojiCatalogCompiler",
-            dependencies: ["XToolsCore"],
+            dependencies: ["EmojiModel"],
             path: "tools/EmojiCatalogCompiler",
             resources: [
-                // emoji-test.txt 只随编译工具携带：运行时 bundle 不再包含该
-                // 669KB 的 Unicode 数据源（plist 才是运行时目录）。
-                // zh-annotations.xml（CLDR zh 注解）同样只作编译输入，
-                // 其关键词在编译期并入 plist 的 searchText。
-                .copy("emoji-test.txt"),
-                .copy("zh-annotations.xml")
+                // Unicode 和 CLDR 原文仅随离线编译器提供，应用仍读取预编译目录。
+                .copy("emoji-test.txt.xz"),
+                .copy("zh-annotations.xml.xz")
             ]
+        ),
+        .plugin(
+            name: "CompileEmoji",
+            capability: .buildTool(),
+            dependencies: ["EmojiCatalogCompiler"]
         ),
         .testTarget(
             name: "XToolsTests",

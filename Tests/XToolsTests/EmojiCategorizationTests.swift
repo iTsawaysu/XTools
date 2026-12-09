@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XToolsCore
 import EmojiCatalogCompiler
@@ -8,16 +9,19 @@ struct EmojiCategorizationTests {
         let data = try #require(EmojiCatalog.bundledPrecompiledCatalogData())
         let decoded = try #require(EmojiCatalog.decodePrecompiledCatalog(data))
 
-        // emoji-test.txt 已移出运行时 bundle：交叉校验从仓库编译工具目录读取
-        // 后经编译器重建。若 plist 与 Unicode 源数据/编译管线漂移，此断言必须
-        // 变红（decoded == groups 是同源自比，无法发现漂移）。
-        // zh-annotations.xml（CLDR zh 注解）与 plist 编译管线同步注入，二者缺一不可。
-        let sourceURL = try sourcePackageRoot()
-            .appendingPathComponent("tools/EmojiCatalogCompiler/emoji-test.txt")
-        let sourceData = try String(contentsOf: sourceURL, encoding: .utf8)
-        let annotationsURL = try sourcePackageRoot()
-            .appendingPathComponent("tools/EmojiCatalogCompiler/zh-annotations.xml")
-        let annotationsXML = try String(contentsOf: annotationsURL, encoding: .utf8)
+        // 独立比对移出仓库前的 v1 目录。固定键顺序，排除二进制 plist 编码差异。
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let digest = try SHA256.hash(data: encoder.encode(decoded))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        #expect(hex == "9b4f78b5328cb7ccb134f29679200af4f6c6e0af5bc68724704b4a94d8c5b28c")
+
+        // 再从编译输入独立重建，捕获资源复制、插件依赖或增量构建错误。
+        let inputs = try sourcePackageRoot().appendingPathComponent("tools/EmojiCatalogCompiler")
+        let sourceData = try EmojiCatalogCompiler.readSource(at: inputs.appendingPathComponent("emoji-test.txt.xz"))
+        let annotationsXML = try EmojiCatalogCompiler.readSource(at: inputs.appendingPathComponent("zh-annotations.xml.xz"))
+        #expect(sourceData.utf8.count == 669_326)
+        #expect(annotationsXML.utf8.count == 292_459)
 
         let compiled = try EmojiCatalogCompiler.compilePrecompiledCatalogData(
             sourceData: sourceData,
