@@ -7,6 +7,16 @@ import XToolsCore
 @MainActor
 @Suite(.serialized)
 struct PageExactByteRegressionTests {
+    @Test func exactIdentityHandlesIndependentBuffersAndEmbeddedNulls() {
+        let text = String(repeating: "中😀\0", count: 4096)
+        let copy = String(decoding: Array(text.utf8), as: UTF8.self)
+        #expect(ExactUTF8Identity.isExactlyEqual("", ""))
+        #expect(Set([ExactUTF8Identity(text), ExactUTF8Identity(copy)]).count == 1)
+        #expect(!ExactUTF8Identity.isExactlyEqual(text + "a", copy + "b"))
+        // 相同字节长度、规范等价，组合标记顺序不同。
+        #expect(!ExactUTF8Identity.isExactlyEqual("a\u{301}\u{327}", "a\u{327}\u{301}"))
+    }
+
     @Test func converterRefreshesForCanonicalEquivalentUTF8AndRequestKeysRemainDistinct() {
         let workspace = IndexConverterToolWorkspaceModel(initialMode: "enc", convert: { input, _ in
             Data(input.utf8).base64EncodedString()

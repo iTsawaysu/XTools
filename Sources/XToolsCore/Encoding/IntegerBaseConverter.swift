@@ -30,10 +30,6 @@ public enum IntegerBaseConverter {
         fileprivate let isNegative: Bool
         fileprivate let digits: [Int]
         fileprivate let base: Int
-
-        fileprivate var isZero: Bool {
-            digits.count == 1 && digits[0] == 0
-        }
     }
 
     public enum ValidationIssue: LocalizedError, Equatable, Sendable {
@@ -104,7 +100,7 @@ public enum IntegerBaseConverter {
         }
 
         var digits: [Int] = []
-        digits.reserveCapacity(min(trimmed.count, maximumInputDigitCount))
+        digits.reserveCapacity(min(trimmed.utf8.count, maximumInputDigitCount))
         var digitCount = 0
 
         for character in trimmed {
@@ -116,68 +112,73 @@ public enum IntegerBaseConverter {
             guard digitCount <= maximumInputDigitCount else {
                 throw ValidationIssue.inputTooLong(maxDigits: maximumInputDigitCount)
             }
-            digits.append(digit)
+            if digit != 0 || !digits.isEmpty { digits.append(digit) }
         }
 
-        let normalized = stripLeadingZeros(digits)
         return PreparedInput(
             digitCount: digitCount,
-            isNegative: isNegative && !(normalized.count == 1 && normalized[0] == 0),
-            digits: normalized,
+            isNegative: isNegative && !digits.isEmpty,
+            digits: digits,
             base: fromBase
         )
     }
 
     public static func conversions(from prepared: PreparedInput) -> Conversions {
-        Conversions(
-            binary: render(prepared, toBase: 2),
-            octal: render(prepared, toBase: 8),
-            decimal: render(prepared, toBase: 10),
-            hex: render(prepared, toBase: 16).uppercased()
+        // 36 位恰好对应 12 位八进制、9 位十六进制。只需在二进制和十进制间换基一次。
+        let binaryRadix = 1 << 36
+        let decimalRadix = 100_000_000
+        let isDecimal = prepared.base == 10
+        let width = isDecimal ? 8 : 36 / prepared.base.trailingZeroBitCount
+        var words: [Int] = []
+        for end in stride(from: prepared.digits.count, to: 0, by: -width) {
+            let chunk = prepared.digits[max(0, end - width)..<end]
+            words.append(chunk.reduce(0) { $0 * prepared.base + $1 })
+        }
+
+        let binary = isDecimal ? convert(words, from: decimalRadix, to: binaryRadix) : words
+        let decimal = isDecimal ? words : convert(words, from: binaryRadix, to: decimalRadix)
+        let sign = prepared.isNegative ? "-" : ""
+        func render(_ chunks: [Int], base: Int, width: Int) -> String {
+            guard let first = chunks.last else { return "0" }
+            var result = sign + String(first, radix: base, uppercase: true)
+            result.reserveCapacity(chunks.count * width + sign.utf8.count)
+            for chunk in chunks.dropLast().reversed() {
+                let part = String(chunk, radix: base, uppercase: true)
+                result += String(repeating: "0", count: width - part.utf8.count)
+                result += part
+            }
+            return result
+        }
+
+        return Conversions(
+            binary: render(binary, base: 2, width: 36),
+            octal: render(binary, base: 8, width: 12),
+            decimal: render(decimal, base: 10, width: 8),
+            hex: render(binary, base: 16, width: 9)
         )
     }
 
-    private static func render(_ integer: PreparedInput, toBase: Int) -> String {
-        guard !integer.isZero else { return "0" }
-
-        var sourceDigits = integer.digits
-        var outputDigits: [Int] = []
-
-        while !sourceDigits.isEmpty {
-            let division = divide(sourceDigits, sourceBase: integer.base, divisor: toBase)
-            outputDigits.append(division.remainder)
-            sourceDigits = division.quotient
-        }
-
-        let magnitude = outputDigits.reversed().map(digitCharacter).map(String.init).joined()
-        return integer.isNegative ? "-\(magnitude)" : magnitude
-    }
-
-    private static func divide(
-        _ digits: [Int],
-        sourceBase: Int,
-        divisor: Int
-    ) -> (quotient: [Int], remainder: Int) {
-        var quotient: [Int] = []
-        quotient.reserveCapacity(digits.count)
-
-        var remainder = 0
-        for digit in digits {
-            let accumulator = remainder * sourceBase + digit
-            let quotientDigit = accumulator / divisor
-            remainder = accumulator % divisor
-            if !quotient.isEmpty || quotientDigit != 0 {
-                quotient.append(quotientDigit)
+    // 低位块在前。逐块乘加的最大中间值为 2^36 × 10^8 − 1，小于 Int64.max。
+    private static func convert(_ words: [Int], from source: Int, to target: Int) -> [Int] {
+        var result: [Int] = []
+        for word in words.reversed() {
+            var carry = word
+            // 内层乘加不改变数组长度，进位在归还缓冲区后追加。
+            result.withUnsafeMutableBufferPointer { digits in
+                var i = 0
+                while i < digits.count {
+                    let value = digits[i] * source + carry
+                    digits[i] = value % target
+                    carry = value / target
+                    i += 1
+                }
+            }
+            while carry > 0 {
+                result.append(carry % target)
+                carry /= target
             }
         }
-
-        return (quotient, remainder)
-    }
-
-    private static func stripLeadingZeros(_ digits: [Int]) -> [Int] {
-        let firstNonZero = digits.firstIndex { $0 != 0 }
-        guard let firstNonZero else { return [0] }
-        return Array(digits[firstNonZero...])
+        return result
     }
 
     private static func digitValue(_ character: Character) -> Int? {
@@ -196,9 +197,5 @@ public enum IntegerBaseConverter {
         default:
             return nil
         }
-    }
-
-    private static func digitCharacter(_ digit: Int) -> Character {
-        Character(String(digit, radix: 16))
     }
 }

@@ -13,7 +13,17 @@ public struct ExactUTF8Identity: Hashable, Comparable, Sendable {
     /// 大文本的"是否需要 setText"守卫应走这条零分配路径。
     public static func isExactlyEqual(_ left: String, _ right: String) -> Bool {
         guard left.utf8.count == right.utf8.count else { return false }
-        return left.utf8.elementsEqual(right.utf8)
+        guard left.isContiguousUTF8, right.isContiguousUTF8 else {
+            return left.utf8.elementsEqual(right.utf8)
+        }
+        var lhs = left
+        var rhs = right
+        return lhs.withUTF8 { a in
+            rhs.withUTF8 { b in
+                guard !a.isEmpty, a.baseAddress != b.baseAddress else { return true }
+                return memcmp(a.baseAddress!, b.baseAddress!, a.count) == 0
+            }
+        }
     }
 
     public static func == (left: Self, right: Self) -> Bool {
@@ -22,9 +32,8 @@ public struct ExactUTF8Identity: Hashable, Comparable, Sendable {
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(text.utf8.count)
-        for byte in text.utf8 {
-            hasher.combine(byte)
-        }
+        var value = text
+        value.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
     }
 
     public static func < (left: Self, right: Self) -> Bool {

@@ -15,7 +15,7 @@ public enum DigestEncoding {
     public static func format(_ digest: [UInt8], mode: Mode) -> String {
         switch mode {
         case .binary:
-            return digest.map(\.binaryByteString).joined(separator: " ")
+            return digest.binaryString()
         case .base64:
             return Data(digest).base64EncodedString()
         case .base64url:
@@ -27,7 +27,7 @@ public enum DigestEncoding {
 }
 
 extension Array where Element == UInt8 {
-    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+    static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
 
     func toHexStringLowercased() -> String {
         guard !isEmpty else { return "" }

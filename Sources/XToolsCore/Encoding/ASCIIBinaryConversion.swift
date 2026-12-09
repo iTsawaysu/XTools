@@ -31,7 +31,7 @@ public enum ASCIIBinaryConversion {
     }
 
     public static func textToBinary(_ input: String) -> String {
-        input.utf8.map(\.binaryByteString).joined(separator: " ")
+        input.utf8.binaryString()
     }
 
     public static func validatedTextToASCII(_ input: String) throws -> String {
@@ -73,40 +73,26 @@ public enum ASCIIBinaryConversion {
     }
 
     public static func validatedBinaryToText(_ input: String) throws -> String {
-        let bytes = try validatedBinaryBytes(from: input)
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(input.utf8.count / 8)
+        var byte: UInt8 = 0
+        var bitCount = 0
+        for character in input {
+            if character.isWhitespace || character == "," { continue }
+            guard character == "0" || character == "1" else {
+                throw ConversionError.invalidBinaryCharacter
+            }
+            byte = byte << 1 | (character == "1" ? 1 : 0)
+            bitCount += 1
+            if bitCount == 8 {
+                bytes.append(byte)
+                bitCount = 0
+            }
+        }
+        guard bitCount == 0 else { throw ConversionError.incompleteBinaryByte }
         guard let text = String(data: Data(bytes), encoding: .utf8) else {
             throw ConversionError.invalidUTF8
         }
         return text
-    }
-
-    private static func validatedBinaryBytes(from input: String) throws -> [UInt8] {
-        // 与 ASCII 十进制分词同一规则：空白或逗号均为分隔符（与自家
-        // validatedASCIIToText 统一，逗号在两个方向行为一致）。
-        let bits = input.split { character in
-            character.isWhitespace || character == ","
-        }.joined()
-        guard !bits.isEmpty else { return [] }
-        guard bits.allSatisfy({ $0 == "0" || $0 == "1" }) else {
-            throw ConversionError.invalidBinaryCharacter
-        }
-        guard bits.count.isMultiple(of: 8) else {
-            throw ConversionError.incompleteBinaryByte
-        }
-
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(bits.count / 8)
-
-        var start = bits.startIndex
-        while start < bits.endIndex {
-            let end = bits.index(start, offsetBy: 8)
-            guard let byte = UInt8(bits[start..<end], radix: 2) else {
-                throw ConversionError.invalidBinaryCharacter
-            }
-            bytes.append(byte)
-            start = end
-        }
-
-        return bytes
     }
 }

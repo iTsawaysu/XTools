@@ -135,6 +135,28 @@ struct IntegerBaseConverterTests {
 }
 
 struct IntegerBaseConverterBoundaryTests {
+    @Test func zeroFilledChunksSurviveEveryBaseAndSign() throws {
+        // -(2^108 + 1)，跨越多个全零块。
+        let expected = IntegerBaseConverter.Conversions(
+            binary: "-1" + String(repeating: "0", count: 107) + "1",
+            octal: "-1" + String(repeating: "0", count: 35) + "1",
+            decimal: "-324518553658426726783156020576257",
+            hex: "-1" + String(repeating: "0", count: 26) + "1"
+        )
+        for (base, text) in [(2, expected.binary), (8, expected.octal), (10, expected.decimal), (16, expected.hex)] {
+            #expect(try IntegerBaseConverter.validatedConversions(input: text, fromBase: base) == expected)
+        }
+    }
+
+    @Test func fullWidthHexadecimalCarriesAcrossAllChunks() throws {
+        let input = String(repeating: "f", count: 4096)
+        let result = try IntegerBaseConverter.validatedConversions(input: input, fromBase: 16)
+        #expect(result.binary == String(repeating: "1", count: 16384))
+        #expect(result.octal == "1" + String(repeating: "7", count: 5461))
+        #expect(result.decimal.count == 4933)
+        #expect(result.hex == input.uppercased())
+    }
+
     @Test func preparesNamedSendableConversionsWithoutChangingValues() throws {
         let prepared = try IntegerBaseConverter.prepare(input: "-000FF", fromBase: 16)
         let result = IntegerBaseConverter.conversions(from: prepared)

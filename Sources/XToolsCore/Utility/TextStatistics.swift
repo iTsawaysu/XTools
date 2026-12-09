@@ -70,7 +70,7 @@ public enum TextStatistics {
             words: words,
             // 对齐 wc：末尾换行是行终止符而非新行（"a\n" = 1 行、"\n" = 0 行、
             // 空文本 = 0 行）；无末尾换行时最后一行仍需计数。
-            lines: wcStyleLineCount(isEmpty: input.isEmpty, inputCount: input.count, lineBreaks: lineBreaks, endsWithLineBreak: endsWithLineBreak),
+            lines: wcStyleLineCount(isEmpty: input.isEmpty, inputCount: characters, lineBreaks: lineBreaks, endsWithLineBreak: endsWithLineBreak),
             sentences: sentences,
             bytes: bytes
         )

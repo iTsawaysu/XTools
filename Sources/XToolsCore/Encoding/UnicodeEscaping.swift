@@ -22,155 +22,87 @@ public enum UnicodeEscaping {
     }
 
     public static func encode(_ input: String) -> String {
-        guard !input.isEmpty else { return "" }
-        var output = ""
-        output.reserveCapacity(input.utf16.count * 6)
-        for codeUnit in input.utf16 {
-            // 复用 DigestEncoding 的共享小写 hex 编码；大端字节序保证 \uXXXX 高位在前。
-            output.append("\\u")
-            output.append(
-                [UInt8(codeUnit >> 8), UInt8(truncatingIfNeeded: codeUnit)]
-                    .toHexStringLowercased()
-            )
+        let digits = [UInt8].hexDigits
+        let length = input.utf16.count * 6
+        return String(unsafeUninitializedCapacity: length) { output in
+            var offset = 0
+            for unit in input.utf16 {
+                output[offset] = 0x5C
+                output[offset + 1] = 0x75
+                output[offset + 2] = digits[Int(unit >> 12)]
+                output[offset + 3] = digits[Int(unit >> 8 & 15)]
+                output[offset + 4] = digits[Int(unit >> 4 & 15)]
+                output[offset + 5] = digits[Int(unit & 15)]
+                offset += 6
+            }
+            return offset
         }
-        return output
     }
 
     public static func decode(_ value: String) -> String {
-        var output = ""
-        output.reserveCapacity(value.count)
+        decode(value) { _ in } // 宽松模式保留不完整的转义和单独的代理项。
+    }
 
+    public static func decodeValidated(_ value: String) throws -> String {
+        try decode(value) { throw $0 }
+    }
+
+    private static func decode(_ value: String, report: (DecodingError) throws -> Void) rethrows -> String {
+        guard value.utf8.contains(0x5C) else { return value }
+        var output = ""
+        output.reserveCapacity(value.utf8.count)
         var index = value.startIndex
         while index < value.endIndex {
-            guard let escape = parseEscape(in: value, at: index) else {
+            guard let escape = try parseEscape(in: value, at: index, report: report) else {
                 output.append(value[index])
-                index = value.index(after: index)
+                value.formIndex(after: &index)
                 continue
             }
 
-            if isHighSurrogate(escape.codeUnit),
-               let lowEscape = parseEscape(in: value, at: escape.endIndex),
-               isLowSurrogate(lowEscape.codeUnit) {
-                let scalarValue = 0x10000
-                    + ((UInt32(escape.codeUnit) - 0xD800) << 10)
-                    + (UInt32(lowEscape.codeUnit) - 0xDC00)
-                if let scalar = UnicodeScalar(scalarValue) {
-                    output.append(Character(scalar))
-                    index = lowEscape.endIndex
+            let unit = escape.codeUnit
+            if let scalar = UnicodeScalar(unit) {
+                output.unicodeScalars.append(scalar)
+            } else if unit < 0xDC00 {
+                // 高代理项后的不完整转义，优先报告前一个代理项缺少配对。
+                if let low = parseEscape(in: value, at: escape.endIndex, report: { _ in }),
+                   (0xDC00...0xDFFF).contains(low.codeUnit) {
+                    let code = 0x10000 + (UInt32(unit - 0xD800) << 10) + UInt32(low.codeUnit - 0xDC00)
+                    output.unicodeScalars.append(UnicodeScalar(code)!)
+                    index = low.endIndex
                     continue
                 }
-            }
-
-            if isSurrogate(escape.codeUnit) {
+                try report(.isolatedHighSurrogate)
                 output.append(contentsOf: value[index..<escape.endIndex])
-            } else if let scalar = UnicodeScalar(UInt32(escape.codeUnit)) {
-                output.append(Character(scalar))
             } else {
+                try report(.isolatedLowSurrogate)
                 output.append(contentsOf: value[index..<escape.endIndex])
             }
             index = escape.endIndex
         }
-
         return output
     }
 
-    public static func decodeValidated(_ value: String) throws -> String {
-        try validateEscapes(in: value)
-        return decode(value)
-    }
-
-    private struct Escape {
-        let codeUnit: UInt16
-        let endIndex: String.Index
-    }
-
-    private static func parseEscape(in value: String, at index: String.Index) -> Escape? {
-        guard index < value.endIndex,
-              value[index] == "\\",
-              let uIndex = value.index(index, offsetBy: 1, limitedBy: value.endIndex),
-              uIndex < value.endIndex,
-              value[uIndex] == "u" else {
-            return nil
-        }
-
-        var hexStart = value.index(after: uIndex)
-        var hex = ""
-        hex.reserveCapacity(4)
-
+    private static func parseEscape(
+        in value: String,
+        at index: String.Index,
+        report: (DecodingError) throws -> Void
+    ) rethrows -> (codeUnit: UInt16, endIndex: String.Index)? {
+        guard index < value.endIndex, value[index] == "\\" else { return nil }
+        var cursor = value.index(after: index)
+        guard cursor < value.endIndex, value[cursor] == "u" else { return nil }
+        value.formIndex(after: &cursor)
+        var unit: UInt16 = 0
         for _ in 0..<4 {
-            guard hexStart < value.endIndex,
-                  value[hexStart].isASCIIHexDigit else {
+            guard cursor < value.endIndex else {
+                try report(.incompleteEscape)
                 return nil
             }
-            hex.append(value[hexStart])
-            hexStart = value.index(after: hexStart)
+            // 非十六进制内容按字面量保留，例如 Windows 路径中的 \u。
+            let digit = value[cursor]
+            guard digit.isASCII, let hex = digit.hexDigitValue else { return nil }
+            unit = unit << 4 | UInt16(hex)
+            value.formIndex(after: &cursor)
         }
-
-        guard let codeUnit = UInt16(hex, radix: 16) else {
-            return nil
-        }
-        return Escape(codeUnit: codeUnit, endIndex: hexStart)
-    }
-
-    private static func validateEscapes(in value: String) throws {
-        var index = value.startIndex
-        while index < value.endIndex {
-            guard value[index] == "\\",
-                  let uIndex = value.index(index, offsetBy: 1, limitedBy: value.endIndex),
-                  uIndex < value.endIndex,
-                  value[uIndex] == "u" else {
-                index = value.index(after: index)
-                continue
-            }
-
-            var cursor = value.index(after: uIndex)
-            var hex = ""
-            for _ in 0..<4 {
-                guard cursor < value.endIndex else {
-                    // 输入在四位十六进制写完前结束：真正的截断，仍报错。
-                    throw DecodingError.incompleteEscape
-                }
-                guard value[cursor].isASCIIHexDigit else {
-                    // `\u` 后跟非十六进制（如 C:\users\tmp）：不是转义序列，
-                    // 按字面量放行——与宽松 decode 的 parseEscape 判定一致。
-                    break
-                }
-                hex.append(value[cursor])
-                cursor = value.index(after: cursor)
-            }
-
-            guard hex.count == 4 else {
-                // 字面量 `\u`：从 u 之后继续扫描，后续仍可能有完整转义。
-                index = value.index(after: uIndex)
-                continue
-            }
-
-            guard let codeUnit = UInt16(hex, radix: 16) else {
-                throw DecodingError.invalidHexEscape
-            }
-            if isHighSurrogate(codeUnit) {
-                guard let lowEscape = parseEscape(in: value, at: cursor),
-                      isLowSurrogate(lowEscape.codeUnit) else {
-                    throw DecodingError.isolatedHighSurrogate
-                }
-                index = lowEscape.endIndex
-            } else if isLowSurrogate(codeUnit) {
-                throw DecodingError.isolatedLowSurrogate
-            } else {
-                index = cursor
-            }
-        }
-    }
-
-    private static func isSurrogate(_ codeUnit: UInt16) -> Bool {
-        isHighSurrogate(codeUnit) || isLowSurrogate(codeUnit)
-    }
-
-    private static func isHighSurrogate(_ codeUnit: UInt16) -> Bool {
-        (0xD800...0xDBFF).contains(codeUnit)
-    }
-
-    private static func isLowSurrogate(_ codeUnit: UInt16) -> Bool {
-        (0xDC00...0xDFFF).contains(codeUnit)
+        return (unit, cursor)
     }
 }
