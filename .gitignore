@@ -92,3 +92,7 @@ PROJECT_INDEX.md
 
 # Python 工具模块缓存
 __pycache__/
+
+# generate.sh 生成的中间图，打包只读取 XTools.icns
+/Assets/AppIcon/XTools.iconset/
+/Assets/AppIcon/XToolsIcon.png
