@@ -35,106 +35,63 @@ struct IndexEmojiPage: View {
     }
 }
 
+/// 保留分类快照和正在显示的查询。复制提示、焦点等界面变化无需重新搜索和构造字形。
+@MainActor
+final class EmojiDisplayCache {
+    struct Display {
+        let panelTitle: String
+        let isSearching: Bool
+        let isTruncated: Bool
+        let showsSkinToneControl: Bool
+        let isEmpty: Bool
+        let snapshot: IndexEmojiCollectionSnapshot
+    }
+
+    private typealias Cached = (name: String, toneIndex: Int, display: Display)
+    private var category: Cached?
+    private var search: Cached?
+
+    func display(query: String, category name: String, toneIndex: Int) -> Display {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let searching = !text.isEmpty
+        let key = searching ? text : name
+        if !searching { search = nil }
+        if let cached = searching ? search : category, cached.name == key, cached.toneIndex == toneIndex {
+            return cached.display
+        }
+
+        let tone = EmojiCatalog.skinTones[safe: toneIndex]?.scalar
+        let group = searching ? nil : EmojiCatalog.groups.first { $0.name == name }
+        let result = searching ? EmojiCatalog.search(matching: text, limit: 200) : nil
+        let entries = result?.entries ?? group?.entries ?? []
+        let snapshot: IndexEmojiCollectionSnapshot
+        if let group, group.name == EmojiCatalog.specialSymbolGroupName {
+            snapshot = .sectioned(sections: group.sections, tone: tone)
+        } else {
+            snapshot = .flat(entries: entries, tone: tone)
+        }
+        let display = Display(
+            panelTitle: searching ? "搜索结果" : name,
+            isSearching: searching,
+            isTruncated: result?.isTruncated ?? false,
+            showsSkinToneControl: entries.contains(where: \.skinToneCapable),
+            isEmpty: entries.isEmpty,
+            snapshot: snapshot
+        )
+        if searching { search = (key, toneIndex, display) }
+        else { category = (key, toneIndex, display) }
+        return display
+    }
+}
+
 private struct IndexEmojiWorkspaceContent: View {
     @ObservedObject var workspace: EmojiToolWorkspaceModel
     @Environment(\.toolToastCenter) private var toastCenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.toolInteractionIsLive) private var isLive
 
-    private var trimmedQuery: String {
-        workspace.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-
-    /// Upper bound on rendered cells. A broad query (e.g. "a") matches hundreds
-    /// of entries; capping keeps the ForEach diff and grid layout cheap on every
-    /// keystroke. A category never exceeds this, so it only ever clips search.
-    private static let displayLimit = 200
     private static let skinToneItems = EmojiCatalog.skinTones.enumerated().map { (String($0.offset), $0.element.label) }
-
-    /// One body-pass projection so the capped Core search runs once even though
-    /// the header, grid, skin-tone control, and empty state share its result.
-    /// Carrying the collection snapshot here keeps the per-entry glyph/helpText
-    /// mapping to exactly one build per distinct (query|category, tone) input.
-    private struct DisplayState {
-        let panelTitle: String
-        let entries: [EmojiEntry]
-        let isSearching: Bool
-        let isTruncated: Bool
-        let snapshot: IndexEmojiCollectionSnapshot
-        let selectedGroup: EmojiGroup?
-
-        var showsSkinToneControl: Bool {
-            entries.contains(where: \.skinToneCapable)
-        }
-    }
-
-    /// 分类视图的 displayState 只依赖 (category, toneIndex)，但 body 会在无关
-    /// workspace 抖动（复制 toast、环境翻转）时重估；命中缓存可跳过整组
-    /// glyph/helpText 重映射。搜索路径逐键必然变化，不经过缓存。
-    @State private var categoryDisplayCache = CategoryDisplayStateCache()
-
-    private var displayState: DisplayState {
-        let query = trimmedQuery
-        if !query.isEmpty {
-            let result = EmojiCatalog.search(matching: query, limit: Self.displayLimit)
-            return DisplayState(
-                panelTitle: "搜索结果",
-                entries: result.entries,
-                isSearching: true,
-                isTruncated: result.isTruncated,
-                snapshot: .flat(entries: result.entries, tone: tone),
-                selectedGroup: nil
-            )
-        }
-
-        return categoryDisplayCache.displayState(
-            category: workspace.category,
-            toneIndex: workspace.toneIndex
-        ) {
-            let selectedGroup = EmojiCatalog.groups.first { $0.name == workspace.category }
-            let entries = selectedGroup?.entries ?? []
-            let snapshot: IndexEmojiCollectionSnapshot
-            if selectedGroup?.name == EmojiCatalog.specialSymbolGroupName, let selectedGroup {
-                snapshot = .sectioned(sections: selectedGroup.sections, tone: tone)
-            } else {
-                snapshot = .flat(entries: entries, tone: tone)
-            }
-            return DisplayState(
-                panelTitle: workspace.category,
-                entries: entries,
-                isSearching: false,
-                isTruncated: false,
-                snapshot: snapshot,
-                selectedGroup: selectedGroup
-            )
-        }
-    }
-
-    @MainActor
-    private final class CategoryDisplayStateCache {
-        private var category: String?
-        private var toneIndex: Int?
-        private var display: DisplayState?
-
-        func displayState(
-            category: String,
-            toneIndex: Int,
-            build: () -> DisplayState
-        ) -> DisplayState {
-            if let display, self.category == category, self.toneIndex == toneIndex {
-                return display
-            }
-            let rebuilt = build()
-            self.category = category
-            self.toneIndex = toneIndex
-            self.display = rebuilt
-            return rebuilt
-        }
-    }
-
-    private var tone: Unicode.Scalar? {
-        EmojiCatalog.skinTones[safe: workspace.toneIndex]?.scalar
-    }
+    @State private var cache = EmojiDisplayCache()
 
     private var skinToneControl: some View {
         IndexSegmentedControl(
@@ -149,7 +106,7 @@ private struct IndexEmojiWorkspaceContent: View {
     }
 
     var body: some View {
-        let display = displayState
+        let display = cache.display(query: workspace.query, category: workspace.category, toneIndex: workspace.toneIndex)
 
         IndexPage(
             "Emoji 与符号",
@@ -172,7 +129,7 @@ private struct IndexEmojiWorkspaceContent: View {
 
             // SPEC §P6：emoji 网格在面板内部滚动，整页不滚。
             IndexPanel(display.panelTitle) {
-                if display.entries.isEmpty {
+                if display.isEmpty {
                     IndexEmptyState(
                         title: IndexEmptyStateCopy.noResults,
                         systemImage: "magnifyingglass",
@@ -197,7 +154,7 @@ private struct IndexEmojiWorkspaceContent: View {
     }
 
     @ViewBuilder
-    private func panelAccessory(for display: DisplayState) -> some View {
+    private func panelAccessory(for display: EmojiDisplayCache.Display) -> some View {
         HStack(spacing: 10) {
             if display.isTruncated {
                 Text("仅展示前 200 个结果")

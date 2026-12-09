@@ -30,12 +30,9 @@ private struct IndexHTTPStatusWorkspaceContent: View {
 
     private var categories: [String] { HTTPStatusCatalog.categories }
 
-    private var filtered: [HTTPStatusEntry] {
-        HTTPStatusCatalog.entries(matching: workspace.query, category: workspace.category)
-    }
-
     var body: some View {
-        IndexPage("HTTP 状态码", subtitle: "查询 HTTP 状态码及其含义。", workspaceSemantic: .queryListWorkspace) {
+        let filtered = HTTPStatusCatalog.entries(matching: workspace.query, category: workspace.category)
+        return IndexPage("HTTP 状态码", subtitle: "查询 HTTP 状态码及其含义。", workspaceSemantic: .queryListWorkspace) {
             IndexActionBar {
                 IndexSearchInput(
                     placeholder: "搜索状态码、名称或描述…",

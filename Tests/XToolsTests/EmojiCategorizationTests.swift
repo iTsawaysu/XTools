@@ -33,6 +33,22 @@ struct EmojiCategorizationTests {
         #expect(decoded == EmojiCatalog.groups)
     }
 
+    @Test func searchPreservesLiteralAndCanonicalMatches() {
+        let terms = ["panda", "火箭", "👩‍💻", "♥", "a\u{0}b", "🇯🇵", "e"]
+        // 原有的音标折叠会将带圈 x 化为普通 x，参考扫描必须使用折叠后的关键词。
+        for (input, term) in terms.map({ ($0, $0) }) + [("x\u{20dd}", "x")] {
+            var seen = Set<String>()
+            let expected = EmojiCatalog.allEntries.filter {
+                ($0.searchText.contains(term) || $0.base.contains(term))
+                    && seen.insert(EmojiCatalog.canonicalGlyphKey($0.base)).inserted
+            }
+            let result = EmojiCatalog.search(matching: input, limit: 9)
+            #expect(result.entries == Array(expected.prefix(9)))
+            #expect(result.isTruncated == (expected.count > 9))
+        }
+        #expect(EmojiCatalog.search(matching: "E\u{301}", limit: 50) == EmojiCatalog.search(matching: "é", limit: 50))
+    }
+
     @Test func invalidPrecompiledCatalogsAreRejectedForSourceFallback() throws {
         #expect(EmojiCatalog.decodePrecompiledCatalog(Data("not a plist".utf8)) == nil)
 

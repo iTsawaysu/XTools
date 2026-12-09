@@ -3,6 +3,22 @@ import XToolsCore
 import Testing
 
 struct EmojiCollectionSnapshotTests {
+    @Test @MainActor func displayCacheTracksQueryToneAndCategory() {
+        let cache = EmojiDisplayCache()
+        let special = EmojiCatalog.specialSymbolGroupName
+        let original = cache.display(query: "", category: special, toneIndex: 0)
+        #expect(original.snapshot.isSectioned)
+        let waving = cache.display(query: "👋", category: special, toneIndex: 0)
+        #expect(waving.isSearching && waving.showsSkinToneControl)
+        #expect(waving.snapshot.sections.first?.items.first?.glyph == "👋")
+        let tinted = cache.display(query: " 👋 ", category: special, toneIndex: 3)
+        #expect(tinted.snapshot.sections.first?.items.first?.glyph == "👋🏽")
+        #expect(cache.display(query: "e", category: special, toneIndex: 3).isTruncated)
+        #expect(cache.display(query: "zzzzzzzzzzz", category: special, toneIndex: 3).isEmpty)
+        #expect(cache.display(query: "  ", category: special, toneIndex: 0).snapshot == original.snapshot)
+        #expect(!cache.display(query: "", category: "动物与自然", toneIndex: 0).snapshot.isSectioned)
+    }
+
     @Test func flatSnapshotAppliesToneAndUsesExactRenderedHelpText() throws {
         let wave = try #require(EmojiCatalog.allEntries.first { $0.base == "👋" })
         let rocket = try #require(EmojiCatalog.allEntries.first { $0.base == "🚀" })

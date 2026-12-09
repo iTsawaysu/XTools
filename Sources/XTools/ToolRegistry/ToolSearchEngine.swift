@@ -183,6 +183,12 @@ struct ToolSearchText: Equatable {
     let folded: [Character]
     let graphemes: [Range<String.Index>]
     let bonuses: [Int]
+    let characterMask: UInt64
+
+    // 只排除肯定缺字的候选。哈希碰撞时仍走原有的连续和模糊匹配。
+    static func mask(_ characters: [Character]) -> UInt64 {
+        characters.reduce(0) { $0 | (1 &<< $1.hashValue) }
+    }
 
     init(title: String) {
         self.init(source: title, keepsRanges: true)
@@ -199,6 +205,7 @@ struct ToolSearchText: Equatable {
         let folded = Array(source.folding(options: options, locale: locale))
         if folded.count == original.count {
             self.folded = folded
+            self.characterMask = Self.mask(folded)
             self.graphemes = keepsRanges ? source.indices.map { $0..<source.index(after: $0) } : []
             self.bonuses = Self.boundaryBonuses(for: original)
             return
@@ -222,6 +229,7 @@ struct ToolSearchText: Equatable {
             previous = current
         }
         self.folded = foldedCharacters
+        self.characterMask = Self.mask(foldedCharacters)
         self.graphemes = graphemeRanges
         self.bonuses = foldedBonuses
     }
@@ -333,7 +341,13 @@ enum ToolSearchEngine {
     struct Query {
         fileprivate struct Token {
             let characters: [Character]
+            let characterMask: UInt64
             var count = 1
+
+            init(characters: [Character]) {
+                self.characters = characters
+                characterMask = ToolSearchText.mask(characters)
+            }
         }
 
         let isBlank: Bool
@@ -379,7 +393,7 @@ enum ToolSearchEngine {
         var aliasContributions: [(alias: AliasMatch, score: Int, position: Int)] = []
 
         for token in query.tokens {
-            guard let tokenMatch = matchToken(token.characters, in: record) else { return nil }
+            guard let tokenMatch = matchToken(token, in: record) else { return nil }
             tier = max(tier, tokenMatch.tier)
             score += tokenMatch.score * token.count
             titleRanges.append(contentsOf: tokenMatch.titleRanges)
@@ -448,9 +462,10 @@ enum ToolSearchEngine {
     }
 
     private static func matchToken(
-        _ token: [Character],
+        _ query: Query.Token,
         in record: ToolSearchRecord
     ) -> TokenMatch? {
+        let token = query.characters
         let title = record.titleText
 
         if let best = bestContiguous(token, in: title) {
@@ -463,12 +478,17 @@ enum ToolSearchEngine {
             )
         }
 
-        if let best = record.keywordEntriesForMatching()
-            .compactMap({ entry -> (entry: ToolSearchKeywordEntry, match: ContiguousMatch)? in
-                bestContiguous(token, in: entry.text).map { (entry, $0) }
-            })
-            .max(by: { $0.match.score < $1.match.score })
-        {
+        let candidates = record.keywordEntriesForMatching().lazy.filter {
+            $0.text.characterMask & query.characterMask == query.characterMask
+        }
+        var contiguous: (entry: ToolSearchKeywordEntry, match: ContiguousMatch)?
+        for entry in candidates {
+            if let match = bestContiguous(token, in: entry.text),
+               match.score > (contiguous?.match.score ?? Int.min) {
+                contiguous = (entry, match)
+            }
+        }
+        if let best = contiguous {
             return TokenMatch(
                 tier: .keywordContains,
                 score: best.match.score,
@@ -486,12 +506,14 @@ enum ToolSearchEngine {
             )
         }
 
-        if let best = record.keywordEntriesForMatching()
-            .compactMap({ entry -> (entry: ToolSearchKeywordEntry, alignment: Alignment)? in
-                fuzzyAlign(token, in: entry.text).map { (entry, $0) }
-            })
-            .max(by: { $0.alignment.score < $1.alignment.score })
-        {
+        var fuzzy: (entry: ToolSearchKeywordEntry, alignment: Alignment)?
+        for entry in candidates {
+            if let alignment = fuzzyAlign(token, in: entry.text),
+               alignment.score > (fuzzy?.alignment.score ?? Int.min) {
+                fuzzy = (entry, alignment)
+            }
+        }
+        if let best = fuzzy {
             return TokenMatch(
                 tier: .keywordSubsequence,
                 score: best.alignment.score,

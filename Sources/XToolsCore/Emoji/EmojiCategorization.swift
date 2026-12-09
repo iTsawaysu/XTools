@@ -30,7 +30,7 @@ extension EmojiCatalog {
     public static func prewarmCatalog(priority: TaskPriority) {
         Task.detached(priority: priority) {
             _ = groups
-            _ = allEntries
+            _ = searchText
         }
     }
 
@@ -44,23 +44,39 @@ extension EmojiCatalog {
         groups.first { $0.name == specialSymbolGroupName }?.entries.count ?? 0
     }()
 
+    // 只对静态目录建索引，不保存用户查询。分隔两字段，避免跨字段命中。
+    private static let searchText = allEntries.map {
+        ($0.searchText + "\u{0}" + $0.base).decomposedStringWithCanonicalMapping
+    }
+
     public static func search(matching query: String, limit: Int) -> EmojiSearchResult {
         let trimmed = normalizedEmojiSearchText(query)
         guard !trimmed.isEmpty, limit > 0 else {
             return EmojiSearchResult(entries: [], isTruncated: false)
         }
 
-        var matches: [EmojiEntry] = []
-        var seen = Set<String>()
-        matches.reserveCapacity(min(limit, allEntries.count))
-        for entry in allEntries where entry.matches(normalized: trimmed) {
-            guard seen.insert(canonicalGlyphKey(entry.base)).inserted else { continue }
-            guard matches.count < limit else {
-                return EmojiSearchResult(entries: matches, isTruncated: true)
+        // 规范分解后有可重排的组合标记时沿用逐项匹配。其他查询先按连续字节筛选，
+        // 再检查原始文本，保留组合字形、规范等价、去重和截断语义。
+        var needle = trimmed.decomposedStringWithCanonicalMapping
+        let canFilter = needle.unicodeScalars.allSatisfy { $0.properties.canonicalCombiningClass == .notReordered }
+        return needle.withUTF8 { bytes in
+            var matches: [EmojiEntry] = []
+            var seen = Set<String>()
+            matches.reserveCapacity(min(limit, allEntries.count))
+            for index in allEntries.indices {
+                if canFilter {
+                    var text = searchText[index]
+                    guard text.withUTF8({ memmem($0.baseAddress, $0.count, bytes.baseAddress, bytes.count) != nil }) else { continue }
+                }
+                let entry = allEntries[index]
+                guard entry.matches(normalized: trimmed), seen.insert(canonicalGlyphKey(entry.base)).inserted else { continue }
+                guard matches.count < limit else {
+                    return EmojiSearchResult(entries: matches, isTruncated: true)
+                }
+                matches.append(entry)
             }
-            matches.append(entry)
+            return EmojiSearchResult(entries: matches, isTruncated: false)
         }
-        return EmojiSearchResult(entries: matches, isTruncated: false)
     }
 
     public static func entries(matching query: String, limit: Int) -> [EmojiEntry] {
