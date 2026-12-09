@@ -3,7 +3,8 @@ import SwiftUI
 
 struct RootView: View {
     @StateObject private var viewModel: RootViewModel
-    @StateObject private var toastCenter: ToolToastCenter
+    // 提示队列只由窗口内的 AppKit 提示层订阅，根视图只传递引用。
+    @State private var toastCenter: ToolToastCenter
     @StateObject private var fileInputPanelCoordinator = FileInputPanelCoordinator()
     @StateObject private var fileOutputPanelCoordinator = FileOutputPanelCoordinator()
     @StateObject private var favorites: FavoritesStore
@@ -38,7 +39,7 @@ struct RootView: View {
         )
         let preferences = ToolPreferenceStore(defaults: defaults)
         _viewModel = StateObject(wrappedValue: navigation?.viewModel ?? viewModel ?? RootViewModel(preferences: preferences))
-        _toastCenter = StateObject(wrappedValue: toastCenter ?? ToolToastCenter())
+        _toastCenter = State(initialValue: toastCenter ?? ToolToastCenter())
         let validToolIDs = Set(
             ToolRegistry.default.categoryGroups().flatMap { $0.tools.map(\.id) }
         )
@@ -105,9 +106,6 @@ struct RootView: View {
             .zIndex(2)
 
             keyboardShortcuts
-
-            ToolToastHost(center: toastCenter)
-                .zIndex(3)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ToolTheme.windowBackground)

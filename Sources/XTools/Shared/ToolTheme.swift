@@ -24,6 +24,8 @@ enum ToolTheme {
 
     /// AppKit 和过渡中的 SwiftUI 页面从同一个动态颜色提供者取色。
     enum Palette {
+        static let subtleShadow = dynamicNSColor(light: 0x1A140E, dark: 0x000000, alpha: 0.18, darkAlpha: 0.55)
+        static let popoverBackground = dynamicNSColor(light: 0xFDFCFA, dark: 0x242429)
         static let elevatedBackground = dynamicNSColor(light: 0xFDFCFA, dark: 0x242429)
         static let onAccent = dynamicNSColor(light: 0xFFF8F2, dark: 0x1A0F0A)
         static let accentBorder = dynamicNSColor(light: 0xB4532F, dark: 0xD97757, alpha: 0.34, darkAlpha: 0.36)
@@ -83,7 +85,7 @@ enum ToolTheme {
     /// editorBackground 的近黑——亮灰键帽在近黑上已有足够分离。
     static let commandTriggerChip = Color(nsColor: Palette.commandTriggerChip)
     static let elevatedBackground = Color(nsColor: Palette.elevatedBackground)
-    static let popoverBackground = dynamicColor(light: 0xFDFCFA, dark: 0x242429)
+    static let popoverBackground = Color(nsColor: Palette.popoverBackground)
 
     // MARK: - Text (暖白 / 次要 / 弱)
 
@@ -100,7 +102,7 @@ enum ToolTheme {
     static let selectionFill = Color(nsColor: Palette.selectionFill)     // §7.1 selection
     static let selectionStroke = Color(nsColor: Palette.selectionStroke)   // §7.1 selectionBorder
     static let focusRing = Color(nsColor: Palette.focusRing)
-    static let subtleShadow = dynamicColor(light: 0x1A140E, dark: 0x000000, alpha: 0.18, darkAlpha: 0.55)
+    static let subtleShadow = Color(nsColor: Palette.subtleShadow)
     static let panelShadow = Color(nsColor: Palette.panelShadow)
     /// Persistent cards sit one step above the workspace. Keep the lift
     /// visible but restrained so cards never read as floating dialogs.

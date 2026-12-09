@@ -46,6 +46,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         host.view.frame = container.view.bounds
         host.view.autoresizingMask = [.width, .height]
         container.view.addSubview(host.view)
+        let toasts = ToolToastHost(center: toastCenter)
+        toasts.frame = container.view.bounds
+        container.view.addSubview(toasts)
         window.contentViewController = container
         let minimum = Self.minimumContentSize
         NSLayoutConstraint.activate([

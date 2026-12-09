@@ -64,3 +64,14 @@ private struct ToolPageBridge: NSViewControllerRepresentable {
         controller.setEntryGeneration(0)
     }
 }
+
+private struct ToolToastCenterKey: EnvironmentKey {
+    static let defaultValue: ToolToastCenter? = nil
+}
+
+extension EnvironmentValues {
+    var toolToastCenter: ToolToastCenter? {
+        get { self[ToolToastCenterKey.self] }
+        set { self[ToolToastCenterKey.self] = newValue }
+    }
+}

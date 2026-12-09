@@ -420,6 +420,8 @@ enum ToolMotion {
 
         static var controlFeedback: AppKitMotion { motion(Duration.micro, Curve.standardControlPoints) }
         static var segmentedCursor: AppKitMotion { motion(Duration.base, Curve.standardControlPoints) }
+        static var toastEnter: AppKitMotion { motion(Duration.base, Curve.enterControlPoints) }
+        static var toastExit: AppKitMotion { motion(Duration.exit, Curve.exitControlPoints) }
 
         static var accordion: AppKitMotion {
             let points = Curve.standardControlPoints
@@ -619,7 +621,7 @@ func withToolAnimation(
     }
 }
 
-/// Compatibility wrapper for non-View feedback owners such as the toast center.
+/// Shared transaction for animated feedback outside a SwiftUI view.
 @MainActor
 func applyToolMotion(_ body: () -> Void) {
     withToolAnimation(

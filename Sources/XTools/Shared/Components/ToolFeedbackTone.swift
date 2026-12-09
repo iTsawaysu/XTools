@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum ToolFeedbackTone: Equatable {
@@ -19,29 +20,32 @@ enum ToolFeedbackTone: Equatable {
         }
     }
 
-    var tint: Color {
+    var tint: Color { Color(nsColor: nativeTint) }
+    var softFill: Color { Color(nsColor: nativeSoftFill) }
+
+    var nativeTint: NSColor {
         switch self {
         case .success:
-            return ToolTheme.success
+            return ToolPalette.success
         case .error:
-            return ToolTheme.error
+            return ToolPalette.error
         case .warning:
-            return ToolTheme.warning
+            return ToolPalette.warning
         case .info:
-            return ToolTheme.info
+            return ToolPalette.accent
         }
     }
 
-    var softFill: Color {
+    var nativeSoftFill: NSColor {
         switch self {
         case .success:
-            return ToolTheme.successSoft
+            return ToolPalette.successSoft
         case .error:
-            return ToolTheme.errorSoft
+            return ToolPalette.errorSoft
         case .warning:
-            return ToolTheme.warningSoft
+            return ToolPalette.warningSoft
         case .info:
-            return ToolTheme.accentSoft
+            return ToolPalette.accentSoft
         }
     }
 
