@@ -361,7 +361,7 @@ private struct IndexConverterWorkspaceContent: View {
             outputPresentation: outputPresentation,
             outputProcessingText: workspace.isProcessing ? "正在转换…" : nil,
             leadingControl: {
-                // Mode chrome motion is owned by IndexSegmentedControl (Preset.tabs).
+                // Mode chrome motion is owned by IndexSegmentedControl.
                 // Do not animate the fixed text-conversion pair layout on mode change
                 // (quality hot-path ban). Pane content updates stay immediate.
                 IndexSegmentedControl(items: modes.map { ($0.id, $0.label) }, selection: modeSelection, density: .compact)

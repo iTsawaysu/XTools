@@ -16,7 +16,6 @@ struct ToolButton: View {
         case compact28
         case cta32
         case field38
-        case bar44
 
         var height: CGFloat {
             switch self {
@@ -24,7 +23,6 @@ struct ToolButton: View {
             case .compact28: return ToolMetrics.ControlHeight.compact28
             case .cta32: return ToolMetrics.ControlHeight.cta32
             case .field38: return ToolMetrics.ControlHeight.field38
-            case .bar44: return ToolMetrics.ControlHeight.bar44
             }
         }
     }
@@ -253,7 +251,6 @@ private struct ToolButtonStyle: ButtonStyle {
             case .icon24: return 0
             case .compact28: return 9
             case .cta32, .field38: return 12
-            case .bar44: return 14
             }
         }
 
@@ -261,7 +258,6 @@ private struct ToolButtonStyle: ButtonStyle {
             switch size {
             case .icon24, .compact28: return ToolTypography.buttonSmall
             case .cta32, .field38: return ToolTypography.bodyMedium
-            case .bar44: return ToolTypography.body
             }
         }
 

@@ -2,13 +2,11 @@ import SwiftUI
 
 enum ToolFieldHeight: Equatable {
     case field38
-    case inlineNumber28
     case bar44
 
     var value: CGFloat {
         switch self {
         case .field38: return ToolMetrics.ControlHeight.field38
-        case .inlineNumber28: return ToolMetrics.ControlHeight.compact28
         case .bar44: return ToolMetrics.ControlHeight.bar44
         }
     }
@@ -17,18 +15,11 @@ enum ToolFieldHeight: Equatable {
 enum ToolFieldSurfaceKind: Equatable {
     case editor
     case panel
-    case readOnly
 
     var fill: Color {
         switch self {
         case .editor: return ToolTheme.editorBackground
-        case .panel, .readOnly: return ToolTheme.panelBackground
-        }
-    }
-
-    var border: Color {
-        switch self {
-        case .editor, .panel, .readOnly: return ToolTheme.border
+        case .panel: return ToolTheme.panelBackground
         }
     }
 }
@@ -55,7 +46,7 @@ extension View {
             .overlay {
                 RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
                     .strokeBorder(
-                        focused ? ToolTheme.focusRing : surface.border,
+                        focused ? ToolTheme.focusRing : ToolTheme.border,
                         lineWidth: focused ? ToolMetrics.BorderWidth.focus : ToolMetrics.BorderWidth.hairline
                     )
             }

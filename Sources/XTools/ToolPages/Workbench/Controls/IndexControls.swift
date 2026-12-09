@@ -14,20 +14,6 @@ enum IndexActionSymbol {
 
 // MARK: - IndexButtonStyle
 
-/// Conditional tooltip: applies `.help` only when a title exists — labeled
-/// controls show their own title, so only icon-only slots carry a tooltip.
-private struct IndexOptionalHelp: ViewModifier {
-    let title: String?
-
-    func body(content: Content) -> some View {
-        if let title {
-            content.indexTooltip(title)
-        } else {
-            content
-        }
-    }
-}
-
 struct IndexButtonStyle: ButtonStyle {
     var primary = false
 
@@ -104,31 +90,6 @@ extension EnvironmentValues {
     }
 }
 
-struct IndexProgressMotionLabel<ID: Hashable>: View {
-    let title: String
-    let systemImage: String
-    let isProcessing: Bool
-    let id: ID
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Group {
-                if isProcessing {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: systemImage)
-                }
-            }
-            .frame(width: 14, height: 14)
-            .toolMotionIconSwap(id: id)
-
-            Text(title)
-                .toolMotionTextSwap(id: id)
-        }
-    }
-}
-
 // MARK: - IndexFieldHeader
 
 /// Field/pane header row: small secondary label on the leading side, trailing
@@ -159,43 +120,6 @@ struct IndexFieldHeader<Accessory: View>: View {
         }
         .frame(maxWidth: .infinity, minHeight: ToolMetrics.ControlHeight.compact28, alignment: .leading)
         .accessibilityElement(children: .contain)
-    }
-}
-
-extension IndexFieldHeader where Accessory == EmptyView {
-    init(_ title: String) {
-        self.init(title) { EmptyView() }
-    }
-}
-
-// MARK: - IndexClearButton
-
-struct IndexClearButton: View {
-    let isDisabled: Bool
-    var title = "清空"
-    var iconOnly = false
-    var showsIcon = true
-    var framed = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            if iconOnly {
-                Image(systemName: IndexActionSymbol.clear)
-                    .font(ToolTypography.buttonSmall)
-            } else if showsIcon {
-                Label(title, systemImage: IndexActionSymbol.clear)
-                    .font(ToolTypography.buttonSmall)
-            } else {
-                Text(title)
-                    .font(ToolTypography.buttonSmall)
-            }
-        }
-        .buttonStyle(ToolSmallButtonStyle(framed: framed))
-        .disabled(isDisabled)
-        // Icon-only slots have no visible title to fall back on.
-        .modifier(IndexOptionalHelp(title: iconOnly ? title : nil))
-        .accessibilityLabel(title)
     }
 }
 
@@ -241,4 +165,3 @@ private struct IndexIconButtonActiveAccessibility: ViewModifier {
         }
     }
 }
-

@@ -1,16 +1,7 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "favicon.ico、16/32 px PNG、apple-touch-icon 与站点清单，直接放入站点根目录。": {
-      "extractionState": "manual"
-    },
-    "生成 5 个部署文件": {
-      "extractionState": "manual"
-    },
     "灰度图保留原尺寸与格式，不做额外压缩。": {
-      "extractionState": "manual"
-    },
-    "输出设置": {
       "extractionState": "manual"
     },
     "输入完整的表达式后自动求值。": {
@@ -44,15 +35,6 @@
       "extractionState": "manual"
     },
     "sin / cos / tan 及反函数、双曲函数均按弧度，例如 sin(pi/2) = 1": {
-      "extractionState": "manual"
-    },
-    "保存优化后的图片": {
-      "extractionState": "manual"
-    },
-    "保存生成的灰度图": {
-      "extractionState": "manual"
-    },
-    "保存中…": {
       "extractionState": "manual"
     },
     "正在保存": {
@@ -94,19 +76,10 @@
     "命令": {
       "extractionState": "manual"
     },
-    "置顶工具": {
-      "extractionState": "manual"
-    },
     "在侧栏点星标收藏工具。": {
       "extractionState": "manual"
     },
-    "打开该分类的第一个工具": {
-      "extractionState": "manual"
-    },
     "打开命令面板（⌘K）": {
-      "extractionState": "manual"
-    },
-    "搜索工具、命令或操作…": {
       "extractionState": "manual"
     },
     "搜索工具或命令…": {
@@ -166,25 +139,7 @@
     "输入 cron 表达式后显示解析与下次运行。": {
       "extractionState": "manual"
     },
-    "早安，开发者": {
-      "extractionState": "manual"
-    },
-    "午安，开发者": {
-      "extractionState": "manual"
-    },
-    "下午好，开发者": {
-      "extractionState": "manual"
-    },
-    "晚上好，开发者": {
-      "extractionState": "manual"
-    },
-    "夜深了，开发者": {
-      "extractionState": "manual"
-    },
     "按字典序排序所有键": {
-      "extractionState": "manual"
-    },
-    "今日": {
       "extractionState": "manual"
     },
     " · 截断": {
@@ -224,9 +179,6 @@
       "extractionState": "manual"
     },
     "Authorization 请求头": {
-      "extractionState": "manual"
-    },
-    "Base64 · URL · ASCII · Unicode": {
       "extractionState": "manual"
     },
     "Base64 字符串": {
@@ -292,12 +244,6 @@
     "Favicon 外观检查提示": {
       "extractionState": "manual"
     },
-    "Favicon 源图片预览": {
-      "extractionState": "manual"
-    },
-    "Favicon 生成器": {
-      "extractionState": "manual"
-    },
     "Favicon 生成失败。": {
       "extractionState": "manual"
     },
@@ -328,9 +274,6 @@
     "JSON 对比": {
       "extractionState": "manual"
     },
-    "JSON · XML · YAML · SQL": {
-      "extractionState": "manual"
-    },
     "Key 排序": {
       "extractionState": "manual"
     },
@@ -347,9 +290,6 @@
       "extractionState": "manual"
     },
     "URL 解码失败。": {
-      "extractionState": "manual"
-    },
-    "UUID 生成器": {
       "extractionState": "manual"
     },
     "Unicode 转义解码失败。": {
@@ -410,9 +350,6 @@
       "extractionState": "manual"
     },
     "一次只能拖入一个文件。": {
-      "extractionState": "manual"
-    },
-    "七日趋势": {
       "extractionState": "manual"
     },
     "三": {
@@ -484,9 +421,6 @@
     "两段文本完全一致": {
       "extractionState": "manual"
     },
-    "个人行动面板 · 今天先从上次停下的地方继续。": {
-      "extractionState": "manual"
-    },
     "中": {
       "extractionState": "manual"
     },
@@ -538,9 +472,6 @@
     "亚洲": {
       "extractionState": "manual"
     },
-    "交换左右 (⌥⌘X)": {
-      "extractionState": "manual"
-    },
     "亮度": {
       "extractionState": "manual"
     },
@@ -559,9 +490,6 @@
     "仅当其他系统提供的是 Base64 密钥时使用；签名或本地检查前会先解码为原始字节。": {
       "extractionState": "manual"
     },
-    "仅提取文章正文": {
-      "extractionState": "manual"
-    },
     "仅提取正文": {
       "extractionState": "manual"
     },
@@ -569,9 +497,6 @@
       "extractionState": "manual"
     },
     "转义": {
-      "extractionState": "manual"
-    },
-    "转字符串": {
       "extractionState": "manual"
     },
     "转义为字符串": {
@@ -586,22 +511,13 @@
     "今天": {
       "extractionState": "manual"
     },
-    "今日概览": {
-      "extractionState": "manual"
-    },
     "仍然保存更大的文件": {
-      "extractionState": "manual"
-    },
-    "从一个动作开始": {
       "extractionState": "manual"
     },
     "从侧边栏选择工具，或按 ⌘K 搜索。": {
       "extractionState": "manual"
     },
     "优化偏好": {
-      "extractionState": "manual"
-    },
-    "优化工作区": {
       "extractionState": "manual"
     },
     "优化结果": {
@@ -614,9 +530,6 @@
       "extractionState": "manual"
     },
     "使用 ICU 引擎实时测试正则并高亮匹配。": {
-      "extractionState": "manual"
-    },
-    "使用弧度，例如 sin(pi/2) = 1。": {
       "extractionState": "manual"
     },
     "使用当前时间": {
@@ -644,9 +557,6 @@
       "extractionState": "manual"
     },
     "保存": {
-      "extractionState": "manual"
-    },
-    "保存与当前水印设置一致的原尺寸图片": {
       "extractionState": "manual"
     },
     "保存优化图片": {
@@ -677,9 +587,6 @@
       "extractionState": "manual"
     },
     "保留尾": {
-      "extractionState": "manual"
-    },
-    "保留易混淆字符": {
       "extractionState": "manual"
     },
     "保留空格": {
@@ -736,9 +643,6 @@
     "关键字": {
       "extractionState": "manual"
     },
-    "关键字大小写 (UPPER / lower)": {
-      "extractionState": "manual"
-    },
     "关闭": {
       "extractionState": "manual"
     },
@@ -772,9 +676,6 @@
     "写 w": {
       "extractionState": "manual"
     },
-    "准备探索工具": {
-      "extractionState": "manual"
-    },
     "减": {
       "extractionState": "manual"
     },
@@ -790,22 +691,13 @@
     "分类筛选": {
       "extractionState": "manual"
     },
-    "分类脉冲": {
-      "extractionState": "manual"
-    },
     "分钟 (0-59)": {
-      "extractionState": "manual"
-    },
-    "切换 Markdown 源码与排版预览": {
       "extractionState": "manual"
     },
     "切换主题": {
       "extractionState": "manual"
     },
     "切换到该工具": {
-      "extractionState": "manual"
-    },
-    "切换转换方向": {
       "extractionState": "manual"
     },
     "切换当前处理选项": {
@@ -818,9 +710,6 @@
       "extractionState": "manual"
     },
     "刷新设备信息": {
-      "extractionState": "manual"
-    },
-    "剪贴板中没有可粘贴的文本。": {
       "extractionState": "manual"
     },
     "剪贴板写入失败。": {
@@ -883,9 +772,6 @@
     "包含结束日": {
       "extractionState": "manual"
     },
-    "包含首尾日期": {
-      "extractionState": "manual"
-    },
     "北京": {
       "extractionState": "manual"
     },
@@ -893,9 +779,6 @@
       "extractionState": "manual"
     },
     "匹配": {
-      "extractionState": "manual"
-    },
-    "匹配规则": {
       "extractionState": "manual"
     },
     "十六进制": {
@@ -937,9 +820,6 @@
     "去除转义": {
       "extractionState": "manual"
     },
-    "去除转义字符": {
-      "extractionState": "manual"
-    },
     "双向转换": {
       "extractionState": "manual"
     },
@@ -976,9 +856,6 @@
     "否": {
       "extractionState": "manual"
     },
-    "启动时继续上次使用的工具": {
-      "extractionState": "manual"
-    },
     "启动时继续上次工具": {
       "extractionState": "manual"
     },
@@ -989,9 +866,6 @@
       "extractionState": "manual"
     },
     "命令面板": {
-      "extractionState": "manual"
-    },
-    "命令面板 (Command-K)": {
       "extractionState": "manual"
     },
     "命令面板…": {
@@ -1039,12 +913,6 @@
     "图片格式转换失败。": {
       "extractionState": "manual"
     },
-    "图片水印": {
-      "extractionState": "manual"
-    },
-    "图片灰阶生成器": {
-      "extractionState": "manual"
-    },
     "圣保罗": {
       "extractionState": "manual"
     },
@@ -1055,9 +923,6 @@
       "extractionState": "manual"
     },
     "在八进制与 rwx（含特殊权限位）之间双向换算。": {
-      "extractionState": "manual"
-    },
-    "在此粘贴 JSON…": {
       "extractionState": "manual"
     },
     "在此区域按下按键后显示事件字段。": {
@@ -1103,9 +968,6 @@
       "extractionState": "manual"
     },
     "处理方式": {
-      "extractionState": "manual"
-    },
-    "处理百分号编码": {
       "extractionState": "manual"
     },
     "复制": {
@@ -1219,9 +1081,6 @@
     "密码": {
       "extractionState": "manual"
     },
-    "密码生成器": {
-      "extractionState": "manual"
-    },
     "密钥格式": {
       "extractionState": "manual"
     },
@@ -1265,9 +1124,6 @@
       "extractionState": "manual"
     },
     "尚未检测文件": {
-      "extractionState": "manual"
-    },
-    "尚未生成": {
       "extractionState": "manual"
     },
     "尚未输入颜色": {
@@ -1348,12 +1204,6 @@
     "布宜诺斯艾利斯": {
       "extractionState": "manual"
     },
-    "布局和活动统计仅保存在本机": {
-      "extractionState": "manual"
-    },
-    "常用本地工具": {
-      "extractionState": "manual"
-    },
     "常用范围": {
       "extractionState": "manual"
     },
@@ -1375,19 +1225,10 @@
     "开启": {
       "extractionState": "manual"
     },
-    "开启后按 key 字典序输出": {
-      "extractionState": "manual"
-    },
     "开始": {
       "extractionState": "manual"
     },
     "开始计时": {
-      "extractionState": "manual"
-    },
-    "开始使用工具后显示": {
-      "extractionState": "manual"
-    },
-    "开始搜索": {
       "extractionState": "manual"
     },
     "开始日期": {
@@ -1408,15 +1249,6 @@
     "当前只显示前后片段，复制或保存会使用完整输出": {
       "extractionState": "manual"
     },
-    "当前图片格式没有可用的转换目标。": {
-      "extractionState": "manual"
-    },
-    "当前布局": {
-      "extractionState": "manual"
-    },
-    "当前生成配置低于 64 bit；可增加长度来提高随机空间。": {
-      "extractionState": "manual"
-    },
     "当前算法安全性较弱。": {
       "extractionState": "manual"
     },
@@ -1427,12 +1259,6 @@
       "extractionState": "manual"
     },
     "德里": {
-      "extractionState": "manual"
-    },
-    "快捷动作": {
-      "extractionState": "manual"
-    },
-    "快捷工具": {
       "extractionState": "manual"
     },
     "忽略大小写": {
@@ -1457,9 +1283,6 @@
       "extractionState": "manual"
     },
     "总小时": {
-      "extractionState": "manual"
-    },
-    "恢复默认": {
       "extractionState": "manual"
     },
     "悉尼": {
@@ -1516,9 +1339,6 @@
     "批量生成 UUID v4 或按时间排序的 UUID v7，支持单个复制与全部复制。": {
       "extractionState": "manual"
     },
-    "把 docker run 命令转换为 compose YAML。": {
-      "extractionState": "manual"
-    },
     "把图片另存为不同格式；不用于压缩体积。": {
       "extractionState": "manual"
     },
@@ -1543,25 +1363,13 @@
     "按下按键查看事件；按 Escape 停止监听，点击此区域恢复监听。": {
       "extractionState": "manual"
     },
-    "按图片宽度比例设置水印大小": {
-      "extractionState": "manual"
-    },
-    "按工具切换次数排序": {
-      "extractionState": "manual"
-    },
     "按键": {
       "extractionState": "manual"
     },
     "捕获": {
       "extractionState": "manual"
     },
-    "排序、尺寸和显隐会即时保存在本机": {
-      "extractionState": "manual"
-    },
     "排除易混淆": {
-      "extractionState": "manual"
-    },
-    "排除易混淆字符": {
       "extractionState": "manual"
     },
     "控制 setgid 特殊权限位": {
@@ -1582,25 +1390,10 @@
     "搜索 Emoji 或符号（如 right / 右 / 播放）…": {
       "extractionState": "manual"
     },
-    "搜索一个工具开始": {
-      "extractionState": "manual"
-    },
-    "搜索全部工具和动作": {
-      "extractionState": "manual"
-    },
     "搜索工具": {
       "extractionState": "manual"
     },
-    "搜索工具…": {
-      "extractionState": "manual"
-    },
     "筛选工具…": {
-      "extractionState": "manual"
-    },
-    "搜索工具或打开命令面板。使用后，收藏、最近使用和活动趋势会自动出现在这里。": {
-      "extractionState": "manual"
-    },
-    "搜索并添加隐藏卡片": {
       "extractionState": "manual"
     },
     "搜索状态码、名称或描述…": {
@@ -1642,22 +1435,13 @@
     "收藏工具": {
       "extractionState": "manual"
     },
-    "收藏常用工具，快速回来": {
-      "extractionState": "manual"
-    },
     "收起": {
-      "extractionState": "manual"
-    },
-    "收起建议": {
       "extractionState": "manual"
     },
     "数值": {
       "extractionState": "manual"
     },
     "数字": {
-      "extractionState": "manual"
-    },
-    "数字→罗马": {
       "extractionState": "manual"
     },
     "数字 → 罗马": {
@@ -1861,9 +1645,6 @@
     "普通文本": {
       "extractionState": "manual"
     },
-    "智能压缩图片": {
-      "extractionState": "manual"
-    },
     "暂停": {
       "extractionState": "manual"
     },
@@ -1906,9 +1687,6 @@
     "更换要生成灰度图的图片": {
       "extractionState": "manual"
     },
-    "更换要转换的图片": {
-      "extractionState": "manual"
-    },
     "曼谷": {
       "extractionState": "manual"
     },
@@ -1918,16 +1696,10 @@
     "最终判定 MIME": {
       "extractionState": "manual"
     },
-    "最近 7 天工具切换": {
-      "extractionState": "manual"
-    },
     "最近事件": {
       "extractionState": "manual"
     },
     "最近使用": {
-      "extractionState": "manual"
-    },
-    "最近打开": {
       "extractionState": "manual"
     },
     "月 (1-12)": {
@@ -1961,9 +1733,6 @@
       "extractionState": "manual"
     },
     "本地尽力识别浏览器、操作系统与设备类型，仅供调试，不用于能力判断或安全决策。": {
-      "extractionState": "manual"
-    },
-    "本地日历 · 最近 90 天": {
       "extractionState": "manual"
     },
     "本地时间": {
@@ -2002,16 +1771,7 @@
     "查找下一个": {
       "extractionState": "manual"
     },
-    "查看常用颜色格式": {
-      "extractionState": "manual"
-    },
-    "查看针对该问题的智能修复建议": {
-      "extractionState": "manual"
-    },
     "查询 HTTP 状态码及其含义。": {
-      "extractionState": "manual"
-    },
-    "校验与整理结构": {
       "extractionState": "manual"
     },
     "根据本机按键事件推导对应的 Web KeyboardEvent 字段。": {
@@ -2021,12 +1781,6 @@
       "extractionState": "manual"
     },
     "格式化": {
-      "extractionState": "manual"
-    },
-    "格式化 SQL，支持关键字大小写和基础校验。缩进固定2空格，逗号固定行尾。": {
-      "extractionState": "manual"
-    },
-    "格式化 XML，自动缩进。": {
       "extractionState": "manual"
     },
     "格式化、压缩和验证 JSON，支持自定义选项。": {
@@ -2158,22 +1912,10 @@
     "正在转换…": {
       "extractionState": "manual"
     },
-    "每 10 分钟": {
-      "extractionState": "manual"
-    },
-    "每 30 分钟": {
-      "extractionState": "manual"
-    },
-    "每 6 小时": {
-      "extractionState": "manual"
-    },
     "每分钟": {
       "extractionState": "manual"
     },
     "每周": {
-      "extractionState": "manual"
-    },
-    "每周一 8 点": {
       "extractionState": "manual"
     },
     "每天": {
@@ -2212,9 +1954,6 @@
     "水印文字": {
       "extractionState": "manual"
     },
-    "水印源图片缩略图": {
-      "extractionState": "manual"
-    },
     "水印生成失败。": {
       "extractionState": "manual"
     },
@@ -2222,9 +1961,6 @@
       "extractionState": "manual"
     },
     "水印预览生成失败。": {
-      "extractionState": "manual"
-    },
-    "没有匹配工具": {
       "extractionState": "manual"
     },
     "没有匹配的 Emoji 或符号": {
@@ -2248,9 +1984,6 @@
     "洛杉矶": {
       "extractionState": "manual"
     },
-    "活动统计仅保存在本机，不记录输入、输出、文件或剪贴板内容。": {
-      "extractionState": "manual"
-    },
     "浅色": {
       "extractionState": "manual"
     },
@@ -2258,9 +1991,6 @@
       "extractionState": "manual"
     },
     "浏览": {
-      "extractionState": "manual"
-    },
-    "翻页": {
       "extractionState": "manual"
     },
     "浏览器": {
@@ -2273,9 +2003,6 @@
       "extractionState": "manual"
     },
     "混淆": {
-      "extractionState": "manual"
-    },
-    "添加卡片": {
       "extractionState": "manual"
     },
     "清空": {
@@ -2314,9 +2041,6 @@
     "清空状态码搜索": {
       "extractionState": "manual"
     },
-    "清空生成和解析模式中的所有内容": {
-      "extractionState": "manual"
-    },
     "清空输入": {
       "extractionState": "manual"
     },
@@ -2338,16 +2062,10 @@
     "清除搜索": {
       "extractionState": "manual"
     },
-    "清除转换图片": {
-      "extractionState": "manual"
-    },
     "温哥华": {
       "extractionState": "manual"
     },
     "源图片": {
-      "extractionState": "manual"
-    },
-    "源图片信息": {
       "extractionState": "manual"
     },
     "源文件": {
@@ -2366,9 +2084,6 @@
       "extractionState": "manual"
     },
     "灰度图片生成失败。": {
-      "extractionState": "manual"
-    },
-    "灰阶工作区": {
       "extractionState": "manual"
     },
     "灰阶转换原图预览": {
@@ -2431,9 +2146,6 @@
     "生成网站兼容的随机密码，可设置长度与字符类别。": {
       "extractionState": "manual"
     },
-    "生成设置": {
-      "extractionState": "manual"
-    },
     "用于生成": {
       "extractionState": "manual"
     },
@@ -2468,12 +2180,6 @@
       "extractionState": "manual"
     },
     "符号": {
-      "extractionState": "manual"
-    },
-    "符号在 URL、Shell 命令或 HTTP Header 中可能需要转义。": {
-      "extractionState": "manual"
-    },
-    "等待原图信息": {
       "extractionState": "manual"
     },
     "等待原图预览": {
@@ -2584,16 +2290,7 @@
     "继续计时": {
       "extractionState": "manual"
     },
-    "继续工作": {
-      "extractionState": "manual"
-    },
-    "继续打开": {
-      "extractionState": "manual"
-    },
     "编码": {
-      "extractionState": "manual"
-    },
-    "编码与解码文本": {
       "extractionState": "manual"
     },
     "编码与转换": {
@@ -2603,9 +2300,6 @@
       "extractionState": "manual"
     },
     "罗马": {
-      "extractionState": "manual"
-    },
-    "罗马→数字": {
       "extractionState": "manual"
     },
     "罗马 → 数字": {
@@ -2650,9 +2344,6 @@
     "获取网页": {
       "extractionState": "manual"
     },
-    "获取网页 (↩)": {
-      "extractionState": "manual"
-    },
     "行数": {
       "extractionState": "manual"
     },
@@ -2662,13 +2353,7 @@
     "表达式": {
       "extractionState": "manual"
     },
-    "规整 YAML 空白与键值间距。": {
-      "extractionState": "manual"
-    },
     "规整 YAML 空白与键值间距，支持 Key 排序。": {
-      "extractionState": "manual"
-    },
-    "规整 YAML 空白与键值间距，支持缩进与 Key 排序。": {
       "extractionState": "manual"
     },
     "解密": {
@@ -2681,9 +2366,6 @@
       "extractionState": "manual"
     },
     "解析 JWT 后将在此显示注册声明。": {
-      "extractionState": "manual"
-    },
-    "解析并解码输入": {
       "extractionState": "manual"
     },
     "解析现代 CSS 颜色，统一转换为带 Alpha 的多种格式。": {
@@ -2731,9 +2413,6 @@
     "计算中": {
       "extractionState": "manual"
     },
-    "计算全部摘要": {
-      "extractionState": "manual"
-    },
     "计算摘要": {
       "extractionState": "manual"
     },
@@ -2753,9 +2432,6 @@
       "extractionState": "manual"
     },
     "设置": {
-      "extractionState": "manual"
-    },
-    "设置透明填充色": {
       "extractionState": "manual"
     },
     "识别": {
@@ -2809,9 +2485,6 @@
     "转换并保存": {
       "extractionState": "manual"
     },
-    "转换日期与时间": {
-      "extractionState": "manual"
-    },
     "转换结果": {
       "extractionState": "manual"
     },
@@ -2845,9 +2518,6 @@
     "输入 HMAC Secret（用于 HS256/HS384/HS512）": {
       "extractionState": "manual"
     },
-    "输入 HTML": {
-      "extractionState": "manual"
-    },
     "输入 JWT 后可检查签名与时间声明": {
       "extractionState": "manual"
     },
@@ -2860,12 +2530,6 @@
     "输入 SQL": {
       "extractionState": "manual"
     },
-    "输入 XML": {
-      "extractionState": "manual"
-    },
-    "输入 YAML": {
-      "extractionState": "manual"
-    },
     "输入三位 rwx 权限或四位特殊权限模式": {
       "extractionState": "manual"
     },
@@ -2875,12 +2539,6 @@
     "输入与预览": {
       "extractionState": "manual"
     },
-    "输入关键词搜索工具": {
-      "extractionState": "manual"
-    },
-    "输入十六进制颜色": {
-      "extractionState": "manual"
-    },
     "输入数值": {
       "extractionState": "manual"
     },
@@ -2888,12 +2546,6 @@
       "extractionState": "manual"
     },
     "输入数字或罗马数字后自动转换。": {
-      "extractionState": "manual"
-    },
-    "输入数学表达式即时求值。": {
-      "extractionState": "manual"
-    },
-    "输入数学表达式后自动求值。": {
       "extractionState": "manual"
     },
     "修正上方表达式后自动求值。": {
@@ -2962,9 +2614,6 @@
     "运算符": {
       "extractionState": "manual"
     },
-    "还没有最近使用记录": {
-      "extractionState": "manual"
-    },
     "这里只显示有界预览，复制和保存会读取完整输出。": {
       "extractionState": "manual"
     },
@@ -2977,12 +2626,6 @@
     "迪拜": {
       "extractionState": "manual"
     },
-    "送入生成模式": {
-      "extractionState": "manual"
-    },
-    "送入解析模式": {
-      "extractionState": "manual"
-    },
     "选择 Favicon 源图片": {
       "extractionState": "manual"
     },
@@ -2990,9 +2633,6 @@
       "extractionState": "manual"
     },
     "选择一个工具": {
-      "extractionState": "manual"
-    },
-    "选择保存目录": {
       "extractionState": "manual"
     },
     "选择图片": {
@@ -3037,31 +2677,10 @@
     "选择日期": {
       "extractionState": "manual"
     },
-    "选择水印位置": {
-      "extractionState": "manual"
-    },
-    "选择要优化的图片": {
-      "extractionState": "manual"
-    },
-    "选择要添加水印的图片": {
-      "extractionState": "manual"
-    },
-    "选择要生成灰度图的图片": {
-      "extractionState": "manual"
-    },
     "选择要转换的图片": {
       "extractionState": "manual"
     },
     "选择转换前用于填充透明像素的颜色": {
-      "extractionState": "manual"
-    },
-    "选择输出格式": {
-      "extractionState": "manual"
-    },
-    "选择黑色或白色水印文字": {
-      "extractionState": "manual"
-    },
-    "选择默认肤色": {
       "extractionState": "manual"
     },
     "选项": {
@@ -3088,9 +2707,6 @@
     "部分 Compose 声明在单一 docker run 中无法直接表达，请在命令生成后检查网络与存储卷配置。": {
       "extractionState": "manual"
     },
-    "部分命令行参数在 Docker Compose 中没有直接对应的单一指令，已被忽略；建议在生成的 Compose 文件中手动完善相应配置。": {
-      "extractionState": "manual"
-    },
     "部分命令行参数未能转换，请检查原命令与生成的 Compose 配置。": {
       "extractionState": "manual"
     },
@@ -3104,9 +2720,6 @@
       "extractionState": "manual"
     },
     "重新生成": {
-      "extractionState": "manual"
-    },
-    "重新生成端口": {
       "extractionState": "manual"
     },
     "重新计算": {
@@ -3220,9 +2833,6 @@
     "马德里": {
       "extractionState": "manual"
     },
-    "验证文本匹配": {
-      "extractionState": "manual"
-    },
     "黑色": {
       "extractionState": "manual"
     },
@@ -3245,9 +2855,6 @@
       "extractionState": "manual"
     },
     "图片加载会话已结束。": {
-      "extractionState": "manual"
-    },
-    "在当前输入中定位问题": {
       "extractionState": "manual"
     },
     "复制诊断": {
@@ -3289,16 +2896,7 @@
     "全文排版可能需要较长时间": {
       "extractionState": "manual"
     },
-    "与远端一致": {
-      "extractionState": "manual"
-    },
-    "全选当前": {
-      "extractionState": "manual"
-    },
     "创建": {
-      "extractionState": "manual"
-    },
-    "创建中…": {
       "extractionState": "manual"
     },
     "取消": {
@@ -3322,9 +2920,6 @@
     "已跳过": {
       "extractionState": "manual"
     },
-    "查找项目": {
-      "extractionState": "manual"
-    },
     "标题": {
       "extractionState": "manual"
     },
@@ -3340,49 +2935,7 @@
     "选择": {
       "extractionState": "manual"
     },
-    "选择源码目录": {
-      "extractionState": "manual"
-    },
     "重试": {
-      "extractionState": "manual"
-    },
-    "项目路径，例如 group/project": {
-      "extractionState": "manual"
-    },
-    "项目路径，例如 group/project（可由上方发现预填）": {
-      "extractionState": "manual"
-    },
-    "预检": {
-      "extractionState": "manual"
-    },
-    "预检中…": {
-      "extractionState": "manual"
-    },
-    "选定项目后，下方表单会固定回显项目信息": {
-      "extractionState": "manual"
-    },
-    "项目路径，例如 group/project（可通过上方查找项目选定）": {
-      "extractionState": "manual"
-    },
-    "更换项目": {
-      "extractionState": "manual"
-    },
-    "手动填写项目路径": {
-      "extractionState": "manual"
-    },
-    "返回选择项目": {
-      "extractionState": "manual"
-    },
-    "选定项目后进入表单": {
-      "extractionState": "manual"
-    },
-    "列表里没有目标项目？": {
-      "extractionState": "manual"
-    },
-    "搜索项目": {
-      "extractionState": "manual"
-    },
-    "没有匹配的项目": {
       "extractionState": "manual"
     },
     "打开": {
@@ -3404,9 +2957,6 @@
       "extractionState": "manual"
     },
     "添加要转换的图片": {
-      "extractionState": "manual"
-    },
-    "清空图片": {
       "extractionState": "manual"
     },
     "清除全部转换图片": {
@@ -3491,9 +3041,6 @@
       "extractionState": "manual"
     },
     "清空队列": {
-      "extractionState": "manual"
-    },
-    "输出总计": {
       "extractionState": "manual"
     },
     "转换中…": {

@@ -15,19 +15,7 @@ enum ToolTypography {
         static let sectionTitle = Font.system(size: 13, weight: .semibold)
         static let body = Font.system(size: 12.5)
         static let caption = Font.system(size: 11)
-        static let input = Font.system(size: 12.5, design: .monospaced)
-        static let icon = Font.system(size: 14)
-        static let smallIcon = Font.system(size: 11)
-        static let chevron = Font.system(size: 10, weight: .medium)
     }
-
-    // MARK: - v9 semantic aliases
-    //
-    // Computed aliases keep the v9 vocabulary available without adding new
-    // stored static initialization.
-
-    static var display: Font { heroValue }
-    static var workbenchTitle: Font { Workbench.title }
 
     // MARK: - Page Level
 

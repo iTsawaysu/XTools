@@ -1,56 +1,18 @@
 import SwiftUI
 
-enum IndexHeroStatTone: Sendable {
-    case accent
-    case primary
-    
-    var valueColor: Color {
-        switch self {
-        case .accent: return ToolTheme.accentHover
-        case .primary: return ToolTheme.textPrimary
-        }
-    }
-}
-
 struct IndexHeroStat: View {
- let caption: String?
- let value: String
- let tone: IndexHeroStatTone
- let copyable: Bool
- let design: Font.Design
-    
- init(
-        caption: String? = nil,
-        value: String,
-        tone: IndexHeroStatTone = .accent,
-        copyable: Bool = true,
-        design: Font.Design = .monospaced
-    ) {
-        self.caption = caption
-        self.value = value
-        self.tone = tone
-        self.copyable = copyable
-        self.design = design
-    }
+    let value: String
+    var copyable = true
+    var design: Font.Design = .monospaced
 
- var body: some View {
+    var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
-                IndexHeroValueText(
-                    value: value,
-                    color: tone.valueColor,
-                    design: design
-                )
-                
+                IndexHeroValueText(value: value, design: design)
+
                 if copyable && !value.isEmpty {
                     ToolCopyButton(text: value, iconOnly: true)
                 }
-            }
-            if let caption {
-                Text(caption)
-                    .font(ToolTypography.monoCaption)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .toolMotionTextSwap(id: caption)
             }
         }
         .padding(.horizontal, 24)
@@ -68,7 +30,6 @@ struct IndexHeroStat: View {
 /// strings into an unreadable jumble at this font size.
 private struct IndexHeroValueText: View {
     let value: String
-    let color: Color
     let design: Font.Design
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -78,9 +39,8 @@ private struct IndexHeroValueText: View {
     @State private var exitProgress: CGFloat = 1
     @State private var cleanupTask: Task<Void, Never>?
 
-    init(value: String, color: Color, design: Font.Design) {
+    init(value: String, design: Font.Design) {
         self.value = value
-        self.color = color
         self.design = design
         _displayedValue = State(initialValue: value)
     }
@@ -140,7 +100,7 @@ private struct IndexHeroValueText: View {
     private func valueText(_ value: String) -> some View {
         Text(value)
             .font(ToolTypography.heroValue(design: design))
-            .foregroundStyle(color)
+            .foregroundStyle(ToolTheme.accentHover)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
     }

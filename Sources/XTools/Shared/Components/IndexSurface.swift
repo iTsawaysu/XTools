@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// Unified surface treatment for cards, fields, panels, and floating layers.
+/// Unified surface treatment for cards, fields, controls, and floating layers.
 ///
 /// All tool-page "card" backgrounds (fill + border stroke + continuous corner)
 /// must go through `.indexSurface` so corner radius stays on the
 /// `ToolMetrics.CornerRadius` ladder instead of scattering magic values.
 enum IndexSurfaceShape {
-    /// Dense workbench panels (3pt).
-    case panel
     /// Small controls: buttons, chips, segment items (6pt).
     case control
     /// Input fields, KV rows, and large buttons (8pt).
@@ -18,20 +16,13 @@ enum IndexSurfaceShape {
     case card
     /// Floating layers: command palette, toast, popover, empty-state tiles (10pt).
     case modal
-    /// Fully rounded (Capsule).
-    case pill
-    /// Explicit radius — escape hatch for one-off shapes (e.g. nested radii).
-    case custom(CGFloat)
 
     var radius: CGFloat {
         switch self {
-        case .panel: return ToolMetrics.CornerRadius.panel
         case .control: return ToolMetrics.CornerRadius.control
         case .field: return ToolMetrics.CornerRadius.field
         case .card: return ToolMetrics.CornerRadius.card
         case .modal: return ToolMetrics.CornerRadius.modal
-        case .pill: return 999
-        case .custom(let radius): return radius
         }
     }
 }
@@ -56,21 +47,14 @@ private struct IndexSurfaceModifier: ViewModifier {
     let borderWidth: CGFloat
 
     func body(content: Content) -> some View {
-        if case .pill = shape {
-            content
-                .background(fill, in: Capsule(style: .continuous))
-                .overlay { Capsule(style: .continuous).strokeBorder(border, lineWidth: borderWidth) }
-                .contentShape(Capsule(style: .continuous))
-        } else {
-            content
-                .background(fill, in: RoundedRectangle(cornerRadius: shape.radius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: shape.radius, style: .continuous)
-                        .strokeBorder(border, lineWidth: borderWidth)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: shape.radius, style: .continuous))
-                .modifier(IndexSurfaceElevation(shape: shape))
-        }
+        content
+            .background(fill, in: RoundedRectangle(cornerRadius: shape.radius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: shape.radius, style: .continuous)
+                    .strokeBorder(border, lineWidth: borderWidth)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: shape.radius, style: .continuous))
+            .modifier(IndexSurfaceElevation(shape: shape))
     }
 }
 

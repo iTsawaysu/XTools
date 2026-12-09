@@ -102,7 +102,6 @@ struct IndexOptionSwitch: View {
         case standalone
         case switchToggle
         case inlineSwitch
-        case embeddedSwitch
         case button
         case checkbox
     }
@@ -205,9 +204,6 @@ private struct IndexOptionSwitchToggleStyle: ToggleStyle {
                 .frame(height: ToolMetrics.ControlHeight.compact28)
                 .contentShape(Rectangle())
 
-            case .embeddedSwitch:
-                IndexEmbeddedSwitchLabel(configuration: configuration)
-
             case .button:
                 IndexOptionButtonLabel(configuration: configuration)
 
@@ -262,77 +258,6 @@ private struct IndexOptionPressableButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(!reduceMotion && configuration.isPressed ? ToolMotion.Scale.pressed : 1)
             .toolAnimation(ToolMotion.Preset.controlFeedback, reduceMotion: reduceMotion, value: configuration.isPressed)
-    }
-}
-
-private struct IndexEmbeddedSwitchLabel: View {
-    let configuration: ToggleStyle.Configuration
-    @State private var isHovering = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    private let thumbSize: CGFloat = 20
-    private let trackPadding: CGFloat = 3
-    private let textSpacing: CGFloat = 6
-    private let textOuterPadding: CGFloat = 9
-
-    private var isOn: Bool { configuration.isOn }
-    private var hovering: Bool { isHovering && isEnabled }
-
-    private var trackBackground: Color {
-        if !isEnabled { return ToolTheme.editorBackground }
-        if isOn {
-            return hovering ? ToolTheme.accentHover : ToolTheme.accent
-        }
-        return hovering ? ToolTheme.hoverFill : ToolTheme.utilityBackground
-    }
-
-    private var trackBorder: Color {
-        if !isEnabled { return ToolTheme.border }
-        if isOn {
-            return hovering ? ToolTheme.accentHover : ToolTheme.accent
-        }
-        return hovering ? ToolTheme.strongBorder : ToolTheme.strongBorder.opacity(0.85)
-    }
-
-    private var textForeground: Color {
-        if !isEnabled { return ToolTheme.textTertiary }
-        if isOn { return ToolTheme.onAccent }
-        return hovering ? ToolTheme.textPrimary : ToolTheme.textSecondary
-    }
-
-    var body: some View {
-        ZStack(alignment: isOn ? .trailing : .leading) {
-            configuration.label
-                .font(ToolTypography.label)
-                .foregroundStyle(textForeground)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.leading, isOn ? textOuterPadding : (trackPadding + thumbSize + textSpacing))
-                .padding(.trailing, isOn ? (trackPadding + thumbSize + textSpacing) : textOuterPadding)
-
-            Circle()
-                .fill(isOn ? ToolTheme.onAccent : ToolTheme.textSecondary)
-                .frame(width: thumbSize, height: thumbSize)
-                .toolShadow(ToolTheme.Shadow.panel)
-                .overlay {
-                    Circle()
-                        .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-                }
-                .padding(.horizontal, trackPadding)
-        }
-        .frame(height: ToolMetrics.ControlHeight.compact28)
-        .background(
-            trackBackground,
-            in: Capsule(style: .continuous)
-        )
-        .overlay {
-            Capsule(style: .continuous)
-                .strokeBorder(trackBorder, lineWidth: 1)
-        }
-        .contentShape(Capsule(style: .continuous))
-        .onHover { isHovering = $0 }
-        .toolAnimation(ToolMotion.Preset.controlFeedback, value: isOn)
-        .toolAnimation(ToolMotion.Preset.controlFeedback, value: hovering)
     }
 }
 
@@ -430,4 +355,3 @@ struct IndexOptionMenu: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 }
-

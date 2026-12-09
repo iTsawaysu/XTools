@@ -56,28 +56,13 @@ enum IndexPageLayout: Equatable {
     case fill
     /// 由外层 ScrollView 承载整页滚动。须显式选择。
     case scroll
-
-    var scrollsExternally: Bool {
-        switch self {
-        case .fill: return false
-        case .scroll: return true
-        }
-    }
 }
 
 enum IndexPageChrome: Equatable {
     case standard
     case compactWorkspace
-    /// Dashboard chrome shares the tool-page title rail, while using a tighter
-    /// top rhythm so the first action stays visible above the fold.
-    case dashboard
 
-    var horizontalPadding: CGFloat {
-        switch self {
-        case .standard, .compactWorkspace: return 30
-        case .dashboard: return 30
-        }
-    }
+    var horizontalPadding: CGFloat { 30 }
 
     /// Space between the native unified toolbar bottom and the page title.
     /// Asymmetric from bottom padding so identity sits tighter under chrome
@@ -86,7 +71,6 @@ enum IndexPageChrome: Equatable {
         switch self {
         case .standard: return 6
         case .compactWorkspace: return 5
-        case .dashboard: return 2
         }
     }
 
@@ -94,7 +78,6 @@ enum IndexPageChrome: Equatable {
         switch self {
         case .standard: return ToolMetrics.Spacing.panelSection
         case .compactWorkspace: return 8
-        case .dashboard: return ToolMetrics.Spacing.page
         }
     }
 
@@ -102,7 +85,6 @@ enum IndexPageChrome: Equatable {
         switch self {
         case .standard: return 10
         case .compactWorkspace: return 9
-        case .dashboard: return ToolMetrics.Spacing.lg
         }
     }
 
@@ -110,7 +92,6 @@ enum IndexPageChrome: Equatable {
         switch self {
         case .standard: return 5
         case .compactWorkspace: return 4
-        case .dashboard: return 7
         }
     }
 
@@ -120,37 +101,16 @@ enum IndexPageChrome: Equatable {
     var headerRailWidth: CGFloat { ToolMetrics.Spacing.xs / 2 }
 }
 
-/// Shared identity rail used by tool pages and the personal dashboard.
-/// Keeping this header separate lets dashboard content own its single
-/// ScrollView without recreating a second page shell or toolbar.
-struct IndexPageHeader<Accessory: View>: View {
+struct IndexPageHeader: View {
     let title: String
     let subtitle: String
     let chrome: IndexPageChrome
     @Environment(\.toolPageEntryGeneration) private var entryGeneration: Int
-    private let accessory: Accessory
-    private let hasAccessory: Bool
 
-    init(
-        _ title: String,
-        subtitle: String,
-        chrome: IndexPageChrome = .standard,
-        @ViewBuilder accessory: () -> Accessory
-    ) {
+    init(_ title: String, subtitle: String, chrome: IndexPageChrome = .standard) {
         self.title = title
         self.subtitle = subtitle
         self.chrome = chrome
-        self.accessory = accessory()
-        self.hasAccessory = true
-    }
-
-    init(_ title: String, subtitle: String, chrome: IndexPageChrome = .standard)
-    where Accessory == EmptyView {
-        self.title = title
-        self.subtitle = subtitle
-        self.chrome = chrome
-        self.accessory = EmptyView()
-        self.hasAccessory = false
     }
 
     private var headerText: some View {
@@ -168,21 +128,12 @@ struct IndexPageHeader<Accessory: View>: View {
     }
 
     var body: some View {
-        Group {
-            if hasAccessory {
-                HStack(alignment: .top, spacing: ToolMetrics.Spacing.md) {
-                    headerText
-                    accessory.fixedSize(horizontal: true, vertical: true)
-                }
-            } else {
-                headerText
+        headerText
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.bottom, chrome.headerBottomPadding)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(ToolTheme.border).frame(height: 0.5)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(.bottom, chrome.headerBottomPadding)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(ToolTheme.border).frame(height: 0.5)
-        }
     }
 }
 
@@ -227,70 +178,27 @@ private struct IndexPageHeaderText: View {
     }
 }
 
-struct IndexPage<Content: View, HeaderAccessory: View>: View {
+struct IndexPage<Content: View>: View {
     let title: String
     let subtitle: String
     var layout: IndexPageLayout = .fill
     var chrome: IndexPageChrome = .standard
     // 原始 layout 构造保留铺满视口的行为；语义构造按工作区类型选择。
     private var fillsScrollViewport = true
-    private let headerAccessory: HeaderAccessory
-    private let hasHeaderAccessory: Bool
     private let content: Content
 
-    private init(
+    init(
         _ title: String,
         subtitle: String,
-        layout: IndexPageLayout,
-        chrome: IndexPageChrome,
-        headerAccessory: HeaderAccessory,
-        hasHeaderAccessory: Bool,
-        content: Content
+        layout: IndexPageLayout = .fill,
+        chrome: IndexPageChrome = .standard,
+        @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.subtitle = subtitle
         self.layout = layout
         self.chrome = chrome
-        self.headerAccessory = headerAccessory
-        self.hasHeaderAccessory = hasHeaderAccessory
-        self.content = content
-    }
-
-    init(
-        _ title: String,
-        subtitle: String,
-        layout: IndexPageLayout = .fill,
-        chrome: IndexPageChrome = .standard,
-        @ViewBuilder content: () -> Content
-    ) where HeaderAccessory == EmptyView {
-        self.init(
-            title,
-            subtitle: subtitle,
-            layout: layout,
-            chrome: chrome,
-            headerAccessory: EmptyView(),
-            hasHeaderAccessory: false,
-            content: content()
-        )
-    }
-
-    init(
-        _ title: String,
-        subtitle: String,
-        layout: IndexPageLayout = .fill,
-        chrome: IndexPageChrome = .standard,
-        @ViewBuilder headerAccessory: () -> HeaderAccessory,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.init(
-            title,
-            subtitle: subtitle,
-            layout: layout,
-            chrome: chrome,
-            headerAccessory: headerAccessory(),
-            hasHeaderAccessory: true,
-            content: content()
-        )
+        self.content = content()
     }
 
     init(
@@ -298,7 +206,7 @@ struct IndexPage<Content: View, HeaderAccessory: View>: View {
         subtitle: String,
         workspaceSemantic: IndexWorkspaceSemantic,
         @ViewBuilder content: () -> Content
-    ) where HeaderAccessory == EmptyView {
+    ) {
         let shell = workspaceSemantic.resolvedWorkspace.pageShell
         self.init(
             title,
@@ -310,35 +218,9 @@ struct IndexPage<Content: View, HeaderAccessory: View>: View {
         fillsScrollViewport = workspaceSemantic == .imagePreviewStage
     }
 
-    init(
-        _ title: String,
-        subtitle: String,
-        workspaceSemantic: IndexWorkspaceSemantic,
-        @ViewBuilder headerAccessory: () -> HeaderAccessory,
-        @ViewBuilder content: () -> Content
-    ) {
-        let shell = workspaceSemantic.resolvedWorkspace.pageShell
-        self.init(
-            title,
-            subtitle: subtitle,
-            layout: shell.layout,
-            chrome: shell.chrome,
-            headerAccessory: headerAccessory,
-            content: content
-        )
-        fillsScrollViewport = workspaceSemantic == .imagePreviewStage
+    private var framedHeader: some View {
+        IndexPageHeader(title, subtitle: subtitle, chrome: chrome)
     }
-
-    @ViewBuilder
-    private var header: some View {
-        if hasHeaderAccessory {
-            IndexPageHeader(title, subtitle: subtitle, chrome: chrome) { headerAccessory }
-        } else {
-            IndexPageHeader(title, subtitle: subtitle, chrome: chrome)
-        }
-    }
-
-    private var framedHeader: some View { header }
 
     var body: some View {
         GeometryReader { proxy in
@@ -393,27 +275,6 @@ private enum IndexPanelMetrics {
     static var cornerRadius: CGFloat { ToolMetrics.CornerRadius.panel }
 }
 
-private struct IndexPanelElevation: ViewModifier {
-    let surface: IndexPanelSurface
-
-    func body(content: Content) -> some View {
-        switch surface {
-        case .panel:
-            content.toolShadow(ToolTheme.Shadow.panel)
-        case .card:
-            content.toolShadow(ToolTheme.Shadow.card)
-        case .flat:
-            content
-        }
-    }
-}
-
-enum IndexPanelSurface {
-    case panel
-    case card
-    case flat
-}
-
 /// Panel container with header and optional accessory.
 struct IndexPanel<Content: View, Accessory: View>: View {
     let title: String
@@ -425,8 +286,6 @@ struct IndexPanel<Content: View, Accessory: View>: View {
     /// panels leave it nil (SPEC §7.5: labels only on I/O pairs).
     var terminalTag: String? = nil
     var customContentInsets: EdgeInsets? = nil
-
-    var panelSurface: IndexPanelSurface = .panel
 
     @State private var workspaceDiagnostic: IndexWorkspaceDiagnosticPayload?
     @State private var diagnosticPresentation = IndexWorkspaceDiagnosticPresentationState()
@@ -480,25 +339,6 @@ struct IndexPanel<Content: View, Accessory: View>: View {
         return copy
     }
 
-    /// v9 surface: panel (default), card (dashboard only), flat (no chrome).
-    func surface(_ value: IndexPanelSurface) -> IndexPanel {
-        var copy = self
-        copy.panelSurface = value
-        return copy
-    }
-
-    private var resolvedCornerRadius: CGFloat {
-        switch panelSurface {
-        case .panel: return IndexPanelMetrics.cornerRadius
-        case .card: return ToolMetrics.CornerRadius.card
-        case .flat: return 0
-        }
-    }
-
-    private var resolvedFill: Color {
-        panelSurface == .flat ? Color.clear : ToolTheme.panelBackground
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsHeader {
@@ -542,19 +382,13 @@ struct IndexPanel<Content: View, Accessory: View>: View {
         }
         .toolAnimation(ToolMotion.Preset.diagnostic, value: workspaceDiagnostic != nil)
         .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
-        .clipShape(RoundedRectangle(cornerRadius: resolvedCornerRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: IndexPanelMetrics.cornerRadius, style: .continuous))
         .background(
-            resolvedFill,
-            in: RoundedRectangle(cornerRadius: resolvedCornerRadius, style: .continuous)
+            ToolTheme.panelBackground,
+            in: RoundedRectangle(cornerRadius: IndexPanelMetrics.cornerRadius, style: .continuous)
         )
-        .modifier(
-            IndexPanelOutline(
-                cornerRadius: resolvedCornerRadius,
-                diagnostic: workspaceDiagnostic,
-                isFlat: panelSurface == .flat
-            )
-        )
-        .modifier(IndexPanelElevation(surface: panelSurface))
+        .modifier(IndexPanelOutline(diagnostic: workspaceDiagnostic))
+        .toolShadow(ToolTheme.Shadow.panel)
         .onPreferenceChange(IndexWorkspaceDiagnosticPreferenceKey.self) { diagnostic in
             // 错误只走面板内联横幅：同一句话再弹一条 toast 会在屏幕上出现
             // 两个同一错误的落点（横幅 + 右下角），且 toast 无法把用户带回
@@ -587,24 +421,6 @@ extension IndexPanel where Accessory == EmptyView {
             accessory: { EmptyView() },
             content: content
         )
-    }
-
-    /// Panel that declares its fill behavior at the call site, for pages whose
-    /// single upload panel owns the empty state (fills) but yields height to a
-    /// result panel once a source exists (natural height). Equivalent to
-    /// `.verticallyFilling()` on a conditionally rendered panel, without
-    /// duplicating the panel branch.
-    init(
-        _ title: String,
-        fillsHeight: Bool,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.init(
-            title,
-            accessory: { EmptyView() },
-            content: content
-        )
-        self.fillsHeight = fillsHeight
     }
 }
 
@@ -690,19 +506,6 @@ struct IndexWorkbenchControlBar<Controls: View, CompactControls: View, PrimaryAc
     }
 }
 
-extension IndexWorkbenchControlBar where CompactControls == Controls {
-    init(
-        @ViewBuilder controls: () -> Controls,
-        @ViewBuilder primaryAction: () -> PrimaryAction
-    ) {
-        self.init(
-            controls: controls,
-            compactControls: controls,
-            primaryAction: primaryAction
-        )
-    }
-}
-
 extension IndexWorkbenchControlBar where PrimaryAction == EmptyView {
     init(
         @ViewBuilder controls: () -> Controls,
@@ -716,30 +519,19 @@ extension IndexWorkbenchControlBar where PrimaryAction == EmptyView {
     }
 }
 
-// MARK: - Workspace semantic surfaces
-
-/// Applies a glossary-named workspace semantic to a text input surface.
-/// Page-local custom workspaces can keep their own panel/header composition
-/// while letting the shared semantic layer own growth and wrapping behavior.
-
-
 /// Panel outline: light mode separates via the surface ladder (no hairline);
 /// dark mode keeps a 0.5pt hairline; diagnostics always tint the outline.
 private struct IndexPanelOutline: ViewModifier {
-    let cornerRadius: CGFloat
     let diagnostic: IndexWorkspaceDiagnosticPayload?
-    var isFlat = false
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         content.overlay {
-            if isFlat {
-                EmptyView()
-            } else if let diagnostic {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            if let diagnostic {
+                RoundedRectangle(cornerRadius: IndexPanelMetrics.cornerRadius, style: .continuous)
                     .strokeBorder(diagnostic.tone.tint.opacity(0.55), lineWidth: 1)
             } else if colorScheme == .dark {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: IndexPanelMetrics.cornerRadius, style: .continuous)
                     .strokeBorder(ToolTheme.border, lineWidth: 0.5)
             }
         }

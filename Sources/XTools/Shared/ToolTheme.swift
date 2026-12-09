@@ -17,15 +17,9 @@ enum ToolTheme {
     /// color language deliberately remains inside the established app theme.
     enum Workbench {
         static let canvas = workspaceBackground
-        static let surface = panelBackground
-        static let surfaceSecondary = utilityBackground
-
         static let textPrimary = ToolTheme.textPrimary
         static let textSecondary = ToolTheme.textSecondary
         static let textFaint = ToolTheme.textTertiary
-
-        static let border = ToolTheme.border
-        static let action = ToolTheme.accent
     }
 
     // MARK: - Accent (Claude 黏土橙)
@@ -192,7 +186,6 @@ enum ToolTheme {
         static let bool = dynamicNSColor(light: 0x875B2E, dark: 0xC99A6B)
         static let punctuation = dynamicNSColor(light: 0x6F6961, dark: 0x827C73)
         static let textPrimary = dynamicNSColor(light: 0x2A2520, dark: 0xE4E2DC)
-        static let textSecondary = dynamicNSColor(light: 0x6B645C, dark: 0x928C84)
     }
 
     /// AppKit twin of the sidebar selection tokens for the flat navigation

@@ -434,46 +434,6 @@ private struct IndexResultCard: View {
     }
 }
 
-struct IndexWorkspaceDiagnostic: View {
-    let text: String?
-    var tone: ToolFeedbackTone = .error
-    var maxWidth: CGFloat = 460
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if let text, !text.isEmpty {
-            Label(text, systemImage: tone.systemImage)
-                .font(ToolTypography.label)
-                .foregroundStyle(tone.tint)
-                .lineLimit(6)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                            .fill(ToolTheme.panelBackground)
-                        RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                            .fill(tone.softFill)
-                    }
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                        .strokeBorder(tone.tint.opacity(0.45), lineWidth: 0.5)
-                }
-                .toolShadow(ToolTheme.Shadow.floating)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(maxWidth: maxWidth, alignment: .trailing)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .toolTransition(ToolMotion.Transition.diagnostic, reduceMotion: reduceMotion)
-                .allowsHitTesting(false)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(tone.accessibilityPrefix)：\(text)")
-        }
-    }
-}
-
 struct IndexDiagnosticStatusButton: View {
     let payload: IndexWorkspaceDiagnosticPayload
     @Environment(\.colorScheme) private var colorScheme
@@ -529,7 +489,6 @@ struct IndexWorkspaceDiagnosticRegion<Content: View>: View {
         _ text: String?,
         tone: ToolFeedbackTone = .error,
         maxWidth: CGFloat = 460,
-        spacing: CGFloat = 8,
         @ViewBuilder content: () -> Content
     ) {
         self.text = text
@@ -609,18 +568,6 @@ extension View {
         IndexWorkspaceDiagnosticRegion(text, tone: tone, maxWidth: maxWidth) {
             self
         }
-    }
-
-    func indexWorkspaceDiagnosticOverlay(
-        _ text: String?,
-        tone: ToolFeedbackTone = .error,
-        alignment: Alignment = .topTrailing,
-        maxWidth: CGFloat = 460
-    ) -> some View {
-        overlay(alignment: alignment) {
-            IndexWorkspaceDiagnostic(text: text, tone: tone, maxWidth: maxWidth)
-        }
-        .toolAnimation(ToolMotion.Preset.diagnostic, value: text)
     }
 }
 

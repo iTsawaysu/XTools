@@ -26,11 +26,6 @@ enum ToolMotion {
         static let pageSinkEnter: TimeInterval = enter
         /// Outgoing page leaves on the v9 exit beat.
         static let pageSinkExit: TimeInterval = exit
-        /// Indeterminate hairline sweep: one back-and-forth traversal of the
-        /// rail. Loops sit outside the one-shot feedback envelope because the
-        /// steady rhythm itself is the liveness cue — a shorter sweep reads
-        /// as flicker. (Dropped by the logic-branch merge; restored.)
-        static let progressLoop: TimeInterval = loop
         /// Wave 2 output breath: the arc starts 80ms after the run so the
         /// text swap lands first (prototype MOTION d.breathDelay).
         static let outputBreathDelay: TimeInterval = 0.08
@@ -196,7 +191,6 @@ enum ToolMotion {
         /// 94%→100% opacity settle remains so dense toolbars never blank,
         /// ghost, or mix old/new labels.
         static let contentSettle = Curve.standard(duration: Duration.micro)
-        static let tabs = Curve.standard(duration: Duration.base)
         static let accordion = Curve.standard(duration: Duration.base)
         static let shellResize = Curve.standard(duration: Duration.base)
         static let modal = Curve.enter(duration: Duration.enter)
@@ -232,10 +226,6 @@ enum ToolMotion {
         /// Delight: slight-overshoot spring for success/result-arrival and the
         /// favorite star only.
         static let delight = Curve.delight()
-        /// Indeterminate hairline progress: continuous back-and-forth sweep for
-        /// `IndexProgressHairline`. Loops must not reuse one-shot state-feedback
-        /// durations.
-        static let hairlineSweep = Animation.easeInOut(duration: Duration.progressLoop).repeatForever(autoreverses: true)
     }
 
     /// Wave 2 terminal values for the output success breath (prototype
@@ -260,8 +250,6 @@ enum ToolMotion {
     enum PaneHover {
         static let inCurve = Curve.standard(duration: Duration.hoverIn)
         static let outCurve = Curve.standard(duration: Duration.hoverOut)
-        /// White overlay peak: ≈1% restrained background lift in both themes.
-        static let washPeak: Double = 0.01
     }
 
     /// Wave 2 error feedback terminal values (prototype MOTION d.errTint*):
@@ -496,31 +484,6 @@ enum ToolMotion {
     }
 
     enum Transition {
-        static var scrim: AnyTransition {
-            .opacity
-        }
-
-        /// 01 景深沉降 (PAGE-TRANSITIONS t-1): incoming page fades in while
-        /// rising 10pt and settling from 99.5% scale; the outgoing page sinks
-        /// to 99.2% while fading. Insertion and removal intentionally ride
-        /// different timings (300ms smoothOut in / 220ms productiveExit out),
-        /// which one implicit `.animation` cannot split — `ToolPageStage` drives
-        /// each direction through its own explicit transaction. Host-owned;
-        /// Reduce Motion collapses to identity through the shared transition
-        /// helper.
-        static var pageArrival: AnyTransition {
-            AnyTransition.asymmetric(
-                insertion: .opacity
-                    .combined(with: .offset(y: Distance.pageRise)),
-                removal: .opacity
-            )
-        }
-
-        static var modal: AnyTransition {
-            AnyTransition.opacity
-                .combined(with: .scale(scale: Scale.modal))
-        }
-
         static var toastPanel: AnyTransition {
             AnyTransition.asymmetric(
                 insertion: .opacity.combined(with: .offset(y: Distance.base)),
@@ -757,18 +720,6 @@ extension View {
         reduceMotion: Bool
     ) -> some View {
         self.transition(ToolMotion.transition(transition, reduceMotion: reduceMotion))
-    }
-
-    /// v3: tool-switch page arrival. Identity-driven so the outgoing page fades
-    /// while the incoming page rises; the shared modifier owns Reduce Motion.
-    func toolPageArrival<ID: Hashable>(id: ID) -> some View {
-        modifier(
-            ToolMotionIdentityTransitionModifier(
-                id: id,
-                transition: ToolMotion.Transition.pageArrival,
-                animation: ToolMotion.Preset.pageArrival
-            )
-        )
     }
 
     func toolMotionIconSwap<ID: Hashable>(id: ID) -> some View {
