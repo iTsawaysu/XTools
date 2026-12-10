@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 typealias CaseConversionStyleRow = (label: String, value: String)
 
@@ -97,69 +98,82 @@ final class CaseConverterToolWorkspaceModel: ObservableObject {
     }
 }
 
-/// Deliberately not IndexConverterPage: all 8 case styles must stay visible at
-/// once in a multi-row table, not one mode-switched output.
-struct IndexCaseConverterPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: CaseConverterToolWorkspaceModel.key) { workspace, _ in
-            IndexCaseConverterWorkspaceContent(workspace: workspace)
+final class CaseConverterPageController: ToolPageController {
+    private let workspace: CaseConverterToolWorkspaceModel
+    private lazy var editor = ToolTextEditor(
+        placeholder: "输入文本，自动转换所有格式…", semantic: .longTextNaturalInput
+    ) { [weak self] text in
+        guard let self, self.entryGeneration > 0 else { return }
+        if !ExactUTF8Identity.isExactlyEqual(text, self.workspace.text) { self.workspace.text = text }
+    }
+    override var initialFocus: NSView? { editor.textView }
+
+    init(workspace: CaseConverterToolWorkspaceModel) {
+        self.workspace = workspace
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let page = ToolPageView("大小写转换", subtitle: "在 camelCase、snake_case、kebab-case 等之间转换。",
+                                semantic: .longTextNaturalInput)
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) { [workspace] in
+            workspace.text = ""
         }
+        page.addNaturalInput(editor, minimum: 76, accessory: clear)
+        let results = ToolKeyValueResults(layout: .table, controller: self)
+        let actions = CaseResultActions(controller: self, workspace: workspace)
+        page.addResults("转换结果", results, accessory: actions)
+        view = page
+        workspace.$text.sink { [weak editor, weak clear] text in
+            editor?.display(text)
+            clear?.isEnabled = !text.isEmpty
+        }.store(in: &observations)
+        workspace.$styles.combineLatest(workspace.$isProcessing)
+            .sink { [weak results, weak actions] rows, processing in
+                actions?.display(processing: processing, canCopy: !rows.isEmpty)
+                results?.display(rows, empty: processing ? "正在转换…" : IndexEmptyStateCopy.autoShow("文本"))
+            }.store(in: &observations)
     }
 }
 
-private struct IndexCaseConverterWorkspaceContent: View {
-    @ObservedObject var workspace: CaseConverterToolWorkspaceModel
-
-    private var rows: [(String, String, Color?)] {
-        workspace.styles.map { ($0.label, $0.value, nil) }
+private final class CaseResultActions: ToolSurface {
+    private let spinner = NSProgressIndicator()
+    private let status = NSTextField.toolLabel("正在转换…", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    private weak var controller: CaseConverterPageController?
+    private let workspace: CaseConverterToolWorkspaceModel
+    private lazy var copyAll: ToolActionButton = ToolActionButton("全部复制", symbol: IndexActionSymbol.copy, style: .secondary) { [weak self] in
+        guard let self else { return }
+        // 保持一行一种结果，按需拼接，标签不写入剪贴板。
+        self.controller?.copyText(self.workspace.styles.map(\.value).joined(separator: "\n"), from: self.copyAll)
     }
 
-    /// 全部复制只带结果值（标签是字段名，不进剪贴板），与 Hash 页的
-    /// 「全部复制」按行拼接语义一致；输入为空时按钮经 ToolCopyButton
-    /// 自身的空文本禁用语义自动置灰。
-    private var allResultsText: String {
-        workspace.styles.map(\.value).joined(separator: "\n")
+    init(controller: CaseConverterPageController, workspace: CaseConverterToolWorkspaceModel) {
+        self.controller = controller
+        self.workspace = workspace
+        super.init(frame: .zero)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.frame = NSRect(x: 0, y: 7, width: 14, height: 14)
+        spinner.setAccessibilityLabel("正在转换…")
+        status.frame = NSRect(x: 20, y: 7, width: 60, height: 14)
+        copyAll.frame = NSRect(origin: NSPoint(x: 88, y: 0), size: copyAll.intrinsicContentSize)
+        addSubview(spinner)
+        addSubview(status)
+        addSubview(copyAll)
     }
 
-    var body: some View {
-        // 输入即时反应：派生结果由 workspace 持有，输入变化时重算（大输入
-        // 后台 + 防抖），不再随每帧 body 重算。
-        // 「清空」收进输入面板标题栏，不单独占行（SPEC §P5b）。
-        IndexPage("大小写转换", subtitle: "在 camelCase、snake_case、kebab-case 等之间转换。", workspaceSemantic: .longTextNaturalInput) {
-            IndexPanel("输入") {
-                IndexWorkspaceTextArea(
-                    placeholder: "输入文本，自动转换所有格式…",
-                    text: $workspace.text,
-                    minHeight: 76,
-                    autoFocus: true,
-                    workspaceSemantic: .longTextNaturalInput
-                )
-            } accessory: {
-                ToolButton(
-                    "清空",
-                    systemImage: IndexActionSymbol.clear,
-                    role: .quiet,
-                    size: .compact28,
-                    isEnabled: !workspace.text.isEmpty,
-                    help: "清空",
-                    action: { workspace.text = "" }
-                )
-            }
-            // 短派生结果自然展开，由页面外层滚动承载长值换行后的高度。
-            IndexPanel("转换结果") {
-                IndexShortResultKV(
-                    rows: rows,
-                    emptyText: workspace.isProcessing ? "正在转换…" : IndexEmptyStateCopy.autoShow("文本"),
-                    valueMotion: .immediate
-                )
-            } accessory: {
-                HStack(spacing: 8) {
-                    if workspace.isProcessing {
-                        IndexProgressLabel(message: "正在转换…")
-                    }
-                    ToolCopyButton(text: allResultsText, title: "全部复制")
-                }
-            }
-        }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: copyAll.frame.maxX, height: 28) }
+
+    func display(processing: Bool, canCopy: Bool) {
+        status.isHidden = !processing
+        spinner.isHidden = !processing
+        if processing { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        copyAll.isEnabled = canCopy
     }
 }

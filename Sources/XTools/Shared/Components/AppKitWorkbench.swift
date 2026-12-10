@@ -36,12 +36,31 @@ class ToolSurface: NSView {
     }
 }
 
+/// 可选择的结果仍会参与 AppKit 的键盘焦点遍历，离场时需与输入框一同退出。
+final class ToolResultLabel: NSTextField {
+    private weak var page: ToolPageView?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        page?.results.remove(self)
+        let parents = sequence(first: self as NSView, next: \.superview)
+        page = window == nil ? nil : parents.first { $0 is ToolPageView } as? ToolPageView
+        page?.results.add(self)
+        isSelectable = page?.isLive == true
+    }
+}
+
 final class ToolPageView: ToolSurface {
+    fileprivate let results = NSHashTable<ToolResultLabel>.weakObjects()
+    let inputs = NSHashTable<ToolInputView>.weakObjects()
     fileprivate let buttons = NSHashTable<ToolActionButton>.weakObjects()
     var isLive = false {
         didSet {
             setAccessibilityHidden(!isLive)
+            for label in results.allObjects { label.isSelectable = isLive }
+            for input in inputs.allObjects { input.setLive(isLive) }
             for button in buttons.allObjects { button.updateInteraction() }
+            refreshPageScroller()
         }
     }
 
@@ -51,20 +70,39 @@ final class ToolPageView: ToolSurface {
 
     private let header = ToolSurface()
     private let rail = ToolSurface()
+    private let divider = ToolSurface()
     private let titleLabel: NSTextField
     private let subtitleLabel: NSTextField
     private let chrome: IndexPageChrome
-    private var sections: [(view: NSView, height: CGFloat?)] = []
+    private(set) var scrollView: NSScrollView?
+    private var scrollerArrival: Task<Void, Never>?
+    private var container: NSView { scrollView?.documentView ?? self }
+    private var sections: [(view: NSView, height: CGFloat?, measure: ((CGFloat) -> CGFloat)?)] = []
 
     init(_ title: String, subtitle: String, semantic: IndexWorkspaceSemantic) {
-        chrome = semantic.resolvedWorkspace.pageShell.chrome
+        let shell = semantic.resolvedWorkspace.pageShell
+        chrome = shell.chrome
         titleLabel = .toolLabel(title, font: ToolFonts.pageTitle)
         subtitleLabel = .toolLabel(subtitle, font: ToolFonts.body, color: ToolPalette.textSecondary)
         super.init(frame: .zero)
         fill = ToolPalette.workspaceBackground
         rail.fill = ToolPalette.accent
         rail.radius = chrome.headerRailWidth / 2
-        addSubview(header)
+        if shell.layout == .scroll {
+            let scroll = NSScrollView()
+            scroll.drawsBackground = false
+            scroll.automaticallyAdjustsContentInsets = false
+            scroll.hasVerticalScroller = false
+            scroll.autohidesScrollers = true
+            scroll.documentView = ToolSurface()
+            addSubview(scroll)
+            scrollView = scroll
+        }
+        divider.fill = ToolPalette.border
+        divider.strokeWidth = 0
+        divider.setAccessibilityElement(false)
+        container.addSubview(header)
+        container.addSubview(divider)
         header.addSubview(rail)
         header.addSubview(titleLabel)
         header.addSubview(subtitleLabel)
@@ -74,17 +112,55 @@ final class ToolPageView: ToolSurface {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// 切页时避免系统自动闪现滚动条，停靠和快速回访时撤销上一轮请求。
+    private func refreshPageScroller() {
+        guard let scrollView else { return }
+        scrollerArrival?.cancel()
+        scrollView.hasVerticalScroller = false
+        guard isLive else { return }
+        scrollerArrival = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(IndexPageArrivalScrollerSuppressor.settleDelay))
+            guard !Task.isCancelled, let self, self.isLive else { return }
+            self.scrollView?.hasVerticalScroller = true
+            self.needsLayout = true
+        }
+    }
+
     /// 固定区按原高度排布，其余空间留给内部滚动的主面板。
     func addSection(_ section: NSView, height: CGFloat? = nil) {
-        sections.append((section, height))
-        addSubview(section)
+        sections.append((section, height, nil))
+        container.addSubview(section)
+        needsLayout = true
+    }
+
+    /// 测量宽度已扣除页面两侧留白。内容变化后由调用方请求重新布局。
+    func addSection(_ section: NSView, heightForWidth: @escaping (CGFloat) -> CGFloat) {
+        sections.append((section, nil, heightForWidth))
+        container.addSubview(section)
+        needsLayout = true
+    }
+
+    func setSectionHeight(_ section: NSView, height: CGFloat) {
+        guard let index = sections.firstIndex(where: { $0.view === section }),
+              sections[index].height != height else { return }
+        sections[index] = (section, height, nil)
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
+        scrollView?.frame = bounds
+        let viewportWidth = scrollView?.contentSize.width ?? bounds.width
+        layoutSections(in: viewportWidth)
+        // 系统设置为始终显示滚动条时，首次溢出可能改变可用宽度。
+        if let actual = scrollView?.contentSize.width, actual != viewportWidth {
+            layoutSections(in: actual)
+        }
+    }
+
+    private func layoutSections(in viewportWidth: CGFloat) {
         let x = chrome.horizontalPadding
-        let width = max(0, bounds.width - 2 * x)
+        let width = max(0, viewportWidth - 2 * x)
         let leading = chrome.headerLeadingPadding - 2
         let titleHeight = titleLabel.intrinsicContentSize.height
         let subtitleHeight = subtitleLabel.intrinsicContentSize.height
@@ -94,23 +170,18 @@ final class ToolPageView: ToolSurface {
         subtitleLabel.frame = CGRect(x: leading, y: titleHeight + 2, width: max(0, width - leading), height: subtitleHeight)
         rail.frame = CGRect(x: 0, y: 4, width: chrome.headerRailWidth, height: max(0, headerHeight - 8))
         var y = header.frame.maxY + chrome.headerBottomPadding
-        let fixed = sections.reduce(CGFloat.zero) { $0 + ($1.height ?? 0) + chrome.sectionSpacing }
-        let count = max(1, sections.filter { $0.height == nil }.count)
+        divider.frame = CGRect(x: x, y: y - 0.5, width: width, height: 0.5)
+        let heights = sections.map { $0.height ?? $0.measure?(width) }
+        let fixed = heights.reduce(CGFloat.zero) { $0 + ($1 ?? 0) + chrome.sectionSpacing }
+        let count = max(1, heights.filter { $0 == nil }.count)
         let flexible = max(0, bounds.height - chrome.bottomPadding - y - fixed) / CGFloat(count)
-        for section in sections {
+        for (section, measured) in zip(sections, heights) {
             y += chrome.sectionSpacing
-            let height = section.height ?? flexible
+            let height = max(0, measured ?? flexible)
             section.view.frame = CGRect(x: x, y: y, width: width, height: height)
             y += height
         }
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        ToolPalette.border.setFill()
-        CGRect(x: header.frame.minX, y: header.frame.maxY + chrome.headerBottomPadding - 0.5,
-               width: header.frame.width, height: 0.5).fill()
+        scrollView?.documentView?.setFrameSize(NSSize(width: viewportWidth, height: y + chrome.bottomPadding))
     }
 
     func animateHeader(reduceMotion: Bool) {
@@ -193,19 +264,31 @@ final class ToolPanelView: ToolSurface {
 
 /// 在父页面完成首次布局之前允许零宽度。仅在收到真实边界后排布按钮。
 final class ToolButtonStrip: ToolSurface {
+    private let spacing: CGFloat = 6
+
+    override var intrinsicContentSize: NSSize {
+        var size = NSSize.zero
+        for case let button as NSButton in subviews {
+            let item = button.intrinsicContentSize
+            size.width += item.width + (size.width > 0 ? spacing : 0)
+            size.height = max(size.height, item.height)
+        }
+        return size
+    }
+
     override func layout() {
         super.layout()
         var x: CGFloat = 0
         for case let button as NSButton in subviews {
             let size = button.intrinsicContentSize
             button.frame = CGRect(x: x, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
-            x += size.width + 6
+            x += size.width + spacing
         }
     }
 }
 
 final class ToolActionButton: NSButton {
-    enum Style { case primary, secondary, icon, badge, segment }
+    enum Style { case primary, secondary, quiet, icon, badge, segment, snippet }
     private let style: Style
     private let performAction: () -> Void
     private var hover: NSTrackingArea?
@@ -214,20 +297,26 @@ final class ToolActionButton: NSButton {
     // 独立面板由窗口管理交互，工具页额外遵守自己的停靠状态。
     var isLive: Bool { window != nil && (page?.isLive ?? true) }
     var onPark: (() -> Void)?
+    private var copyReset: Task<Void, Never>?
+    private var originalLabel: String?
+
 
     init(_ title: String, symbol: String? = nil, style: Style, action: @escaping () -> Void) {
         self.style = style
         performAction = action
         super.init(frame: .zero)
         self.title = title
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
         target = self
         self.action = #selector(activate)
         isBordered = false
         switch style {
+        case .snippet: font = ToolFonts.monoCaption
         case .badge: font = ToolFonts.monoValueSmall
         case .segment: font = ToolFonts.label
         case .primary: font = ToolFonts.bodyMedium()
-        case .icon, .secondary: font = ToolFonts.buttonSmall
+        case .icon, .secondary, .quiet: font = ToolFonts.buttonSmall
         }
         if let symbol {
             image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -258,13 +347,54 @@ final class ToolActionButton: NSButton {
     fileprivate func updateInteraction() {
         if !isLive {
             hovered = false
+            resetCopyFeedback()
             onPark?()
         }
-        toolTip = isLive && style == .icon ? accessibilityLabel() : nil
+        toolTip = isLive && (style == .icon || style == .quiet) ? accessibilityLabel() : nil
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isLive, isEnabled, !isHiddenOrHasHiddenAncestor else { return false }
+        return sendAction(action, to: target)
+    }
+
+    func confirmCopy() {
+        copyReset?.cancel()
+        if originalLabel == nil { originalLabel = accessibilityLabel() ?? title }
+        updateCopyFeedback(true, label: "已复制")
+        copyReset = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ToolMotion.CopyTick.hold))
+            guard !Task.isCancelled else { return }
+            self?.resetCopyFeedback()
+        }
+    }
+
+    func resetCopyFeedback() {
+        guard let originalLabel else { return }
+        self.originalLabel = nil
+        copyReset?.cancel()
+        copyReset = nil
+        updateCopyFeedback(false, label: originalLabel)
+    }
+
+    private func updateCopyFeedback(_ copied: Bool, label: String) {
+        if isLive && !ToolMotion.systemReduceMotionEnabled {
+            let transition = CATransition()
+            transition.duration = ToolMotion.Duration.quick
+            layer?.add(transition, forKey: "feedback")
+        }
+        if image != nil {
+            image = NSImage(systemSymbolName: copied ? "checkmark" : IndexActionSymbol.copy, accessibilityDescription: nil)
+        }
+        contentTintColor = copied ? ToolPalette.success : ToolPalette.textSecondary
+        setAccessibilityLabel(label)
+        setAccessibilityHelp(label)
+        toolTip = isLive && style == .icon ? label : nil
+        needsDisplay = true
     }
 
     @objc private func activate() {
-        guard isLive else { return }
+        guard isLive, isEnabled else { return }
         performAction()
     }
 
@@ -272,10 +402,13 @@ final class ToolActionButton: NSButton {
         switch style {
         case .primary, .segment:
             let text = (title as NSString).size(withAttributes: [.font: font ?? ToolFonts.label])
-            return NSSize(width: ceil(text.width) + (style == .primary ? 24 : 26),
+            return NSSize(width: ceil(text.width) + (style == .primary ? 24 : 26) + (image == nil ? 0 : 18),
                           height: style == .primary ? ToolMetrics.ControlHeight.cta32 : ToolMetrics.ControlHeight.compact28)
+        case .snippet:
+            return NSSize(width: ceil((title as NSString).size(withAttributes: [.font: ToolFonts.monoCaption]).width) + 14,
+                          height: ToolMetrics.ControlHeight.icon24)
         case .badge: return NSSize(width: ceil((title as NSString).size(withAttributes: [.font: ToolFonts.monoValueSmall]).width) + 16, height: 24)
-        case .secondary: return NSSize(width: max(60, super.intrinsicContentSize.width + 14), height: 28)
+        case .secondary, .quiet: return NSSize(width: max(60, super.intrinsicContentSize.width + 14), height: 28)
         case .icon: return NSSize(width: 24, height: 24)
         }
     }
@@ -304,19 +437,21 @@ final class ToolActionButton: NSButton {
                 NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
             }
             let color = primary ? ToolPalette.onAccent : (selected ? ToolPalette.textPrimary : ToolPalette.textSecondary)
-            let attrs: [NSAttributedString.Key: Any] = [.font: font ?? ToolFonts.label, .foregroundColor: color]
-            let size = (title as NSString).size(withAttributes: attrs)
-            (title as NSString).draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2),
-                                     withAttributes: attrs)
+            drawTitle(with: color)
             return
         }
-        let resting: NSColor = style == .icon ? .clear : ToolPalette.editorBackground
-        let color = selected ? ToolPalette.selectionFill : highlighted ? ToolPalette.hoverFill : resting
+        let resting: NSColor
+        switch style {
+        case .icon, .snippet, .quiet: resting = .clear
+        case .secondary: resting = ToolPalette.utilityBackground
+        default: resting = ToolPalette.editorBackground
+        }
+        let color = selected ? ToolPalette.selectionFill : isHighlighted && isEnabled ? ToolPalette.activeFill : highlighted ? ToolPalette.hoverFill : resting
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: style == .badge ? 2 : 0.5),
                                  xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control)
         color.setFill()
         shape.fill()
-        if style != .icon {
+        if style != .icon && style != .quiet {
             (selected ? ToolPalette.selectionStroke : ToolPalette.border).setStroke()
             shape.lineWidth = style == .badge ? 1 : 0.5
             shape.stroke()
@@ -325,7 +460,16 @@ final class ToolActionButton: NSButton {
             super.draw(dirtyRect)
             return
         }
-        let ink = selected ? ToolPalette.accentHover : style == .badge || !isEnabled ? ToolPalette.textSecondary : ToolPalette.textPrimary
+        let ink: NSColor
+        if originalLabel != nil { ink = ToolPalette.success }
+        else if selected { ink = ToolPalette.accentHover }
+        else if !isEnabled { ink = ToolPalette.textTertiary }
+        else if style == .snippet || style == .badge || style == .quiet { ink = ToolPalette.textSecondary }
+        else { ink = ToolPalette.textPrimary }
+        drawTitle(with: ink)
+    }
+
+    private func drawTitle(with ink: NSColor) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font ?? ToolFonts.buttonSmall, .foregroundColor: ink
         ]
@@ -341,5 +485,64 @@ final class ToolActionButton: NSButton {
             x += 18
         }
         (title as NSString).draw(at: CGPoint(x: x, y: (bounds.height - textSize.height) / 2), withAttributes: attributes)
+    }
+}
+
+final class ToolResultStatus: ToolSurface {
+    private let symbol = NSImageView()
+    private let title = NSTextField.toolLabel("", font: ToolFonts.bodyMedium())
+    private let message = NSTextField.toolLabel("", font: ToolFonts.bodyPlain, color: ToolPalette.textSecondary)
+    private let spinner = NSProgressIndicator()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        radius = ToolMetrics.CornerRadius.field
+        symbol.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.large, weight: .regular)
+        symbol.contentTintColor = ToolPalette.textTertiary
+        symbol.setAccessibilityElement(false)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        addSubview(symbol)
+        addSubview(title)
+        addSubview(message)
+        addSubview(spinner)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ text: String, title heading: String? = nil, icon: String? = nil, busy: Bool = false) {
+        title.stringValue = heading ?? ""
+        title.isHidden = heading == nil
+        symbol.image = icon.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        symbol.isHidden = icon == nil
+        message.stringValue = text
+        message.textColor = heading == nil && !busy ? ToolPalette.textTertiary : ToolPalette.textSecondary
+        spinner.isHidden = !busy
+        if busy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        stroke = heading == nil ? ToolPalette.border : .clear
+        needsLayout = true
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: title.isHidden ? 70 : 68 + title.intrinsicContentSize.height + message.intrinsicContentSize.height)
+    }
+
+    override func layout() {
+        super.layout()
+        let labelSize = message.intrinsicContentSize
+        let width = min(max(0, bounds.width - 24), labelSize.width)
+        let shift: CGFloat = spinner.isHidden ? 0 : 11
+        let y: CGFloat
+        if title.isHidden {
+            y = bounds.midY - labelSize.height / 2
+        } else {
+            symbol.frame = NSRect(x: bounds.midX - 16, y: 12, width: 32, height: 32)
+            let size = title.intrinsicContentSize
+            title.frame = NSRect(x: bounds.midX - size.width / 2, y: 52, width: size.width, height: size.height)
+            y = title.frame.maxY + 4
+        }
+        message.frame = NSRect(x: bounds.midX - width / 2 + shift, y: y, width: width, height: labelSize.height)
+        spinner.frame = NSRect(x: message.frame.minX - 22, y: bounds.midY - 7, width: 14, height: 14)
     }
 }

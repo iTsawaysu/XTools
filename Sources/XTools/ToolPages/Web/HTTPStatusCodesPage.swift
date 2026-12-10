@@ -102,14 +102,8 @@ final class HTTPStatusPageController: ToolPageController, NSTableViewDataSource,
         let identifier = NSUserInterfaceItemIdentifier("http-status-row")
         let view = tableView.makeView(withIdentifier: identifier, owner: self) as? HTTPRow ?? HTTPRow()
         view.identifier = identifier
-        view.display(rows[row]) { [weak self] value in
-            guard let self, self.entryGeneration > 0 else { return false }
-            guard IndexPasteboard.copyString(value, to: self.pasteboard) else {
-                self.toastCenter?.show(ToolFeedbackCopy.clipboardWriteFailure, tone: .error)
-                return false
-            }
-            self.toastCenter?.show(ToolFeedbackCopy.copied, tone: .success)
-            return true
+        view.display(rows[row]) { [weak self] value, button in
+            self?.copyText(value, from: button)
         }
         return view
     }
@@ -168,8 +162,7 @@ private final class HTTPRow: ToolSurface {
     private lazy var copyButton = ToolActionButton("复制", symbol: IndexActionSymbol.copy, style: .icon) { [weak self] in
         self?.copyStatus()
     }
-    private var copy: ((String) -> Bool)?
-    private var reset: Task<Void, Never>?
+    private var copy: ((String, ToolActionButton) -> Void)?
     private static let textInset: CGFloat = 88
     private static let trailing: CGFloat = 48
 
@@ -205,7 +198,7 @@ private final class HTTPRow: ToolSurface {
         fill = active ? ToolPalette.hoverFill : .clear
     }
 
-    func display(_ row: HTTPStatusEntry, copy: @escaping (String) -> Bool) {
+    func display(_ row: HTTPStatusEntry, copy: @escaping (String, ToolActionButton) -> Void) {
         self.copy = copy
         wantsLayer = true
         fill = .clear
@@ -224,32 +217,14 @@ private final class HTTPRow: ToolSurface {
         code.textColor = colors.0
         badge.fill = colors.1
         badge.stroke = row.family == 1 ? ToolPalette.border : colors.0.withAlphaComponent(0.26)
-        reset?.cancel()
-        showCopyFeedback(false, animated: false)
+        copyButton.resetCopyFeedback()
+        copyButton.setActionLabel("复制 \(code.stringValue) 状态码")
+        copyButton.contentTintColor = ToolPalette.textSecondary
         needsLayout = true
     }
 
     private func copyStatus() {
-        guard copy?("\(code.stringValue) \(name.stringValue) \(meaning.stringValue)\n\(detail.stringValue)") == true else { return }
-        showCopyFeedback(true)
-        reset?.cancel()
-        reset = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(ToolMotion.CopyTick.hold))
-            guard !Task.isCancelled else { return }
-            self?.showCopyFeedback(false)
-        }
-    }
-
-    private func showCopyFeedback(_ copied: Bool, animated: Bool = true) {
-        let label = copied ? "已复制" : "复制 \(code.stringValue) 状态码"
-        if animated && !ToolMotion.systemReduceMotionEnabled {
-            let transition = CATransition()
-            transition.duration = ToolMotion.Duration.quick
-            copyButton.layer?.add(transition, forKey: "feedback")
-        }
-        copyButton.setActionLabel(label)
-        copyButton.contentTintColor = copied ? ToolPalette.success : ToolPalette.textSecondary
-        copyButton.image = NSImage(systemSymbolName: copied ? "checkmark" : IndexActionSymbol.copy, accessibilityDescription: nil)
+        copy?("\(code.stringValue) \(name.stringValue) \(meaning.stringValue)\n\(detail.stringValue)", copyButton)
     }
 
     static func height(for row: HTTPStatusEntry, width: CGFloat) -> CGFloat {

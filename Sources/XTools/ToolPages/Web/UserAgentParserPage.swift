@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class UserAgentToolWorkspaceModel: ObservableObject {
@@ -9,7 +10,11 @@ final class UserAgentToolWorkspaceModel: ObservableObject {
         UserAgentToolWorkspaceModel()
     }
 
-    @Published var input = ""
+    @Published var input = "" {
+        didSet {
+            if !ExactUTF8Identity.isExactlyEqual(input, oldValue) { parse() }
+        }
+    }
     @Published private(set) var result: UserAgentParser.Result?
     @Published private(set) var error: String?
 
@@ -23,129 +28,132 @@ final class UserAgentToolWorkspaceModel: ObservableObject {
 
     func clear() {
         input = ""
-        result = nil
-        error = nil
     }
 
     func parse() {
-        error = nil
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmed.isEmpty else {
-            result = nil
-            return
-        }
-
-        guard let parsed = UserAgentParser.parse(trimmed) else {
-            result = nil
-            error = userAgentErrorMessage(for: UserAgentParser.validationIssue(trimmed))
-            return
-        }
-
-        result = parsed
-    }
-
-    private func userAgentErrorMessage(for issue: UserAgentParser.ValidationIssue?) -> String {
-        issue?.errorDescription ?? "User-Agent 结构无效。"
+        let parsed = UserAgentParser.parse(trimmed)
+        let issue = trimmed.isEmpty || parsed != nil ? nil
+            : UserAgentParser.validationIssue(trimmed)?.errorDescription ?? "User-Agent 结构无效。"
+        // 连续编辑同一种错误时保留提示，避免反复关闭弹窗或重复播报。
+        if result != parsed { result = parsed }
+        if error != issue { error = issue }
     }
 }
 
-struct IndexUserAgentParserPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: UserAgentToolWorkspaceModel.key) { workspace, _ in
-            IndexUserAgentWorkspaceContent(workspace: workspace)
-        }
-    }
-}
-
-private struct IndexUserAgentWorkspaceContent: View {
-    private struct ResultProjection {
-        let browser: String
-        let browserVersion: String
-        let os: String
-        let osVersion: String
-        let device: String
-
-        var updateID: [String] {
-            [browser, browserVersion, os, osVersion, device]
-        }
+final class UserAgentParserPageController: ToolPageController {
+    private let workspace: UserAgentToolWorkspaceModel
+    private lazy var editor = ToolTextEditor(
+        placeholder: "粘贴 User-Agent 字符串…", semantic: .longTextNaturalInput
+    ) { [weak self] text in
+        guard let self, self.entryGeneration > 0 else { return }
+        if !ExactUTF8Identity.isExactlyEqual(text, self.workspace.input) { self.workspace.input = text }
     }
 
-    @ObservedObject var workspace: UserAgentToolWorkspaceModel
+    init(workspace: UserAgentToolWorkspaceModel) {
+        self.workspace = workspace
+        super.init(nibName: nil, bundle: nil)
+    }
 
-    private var resultProjection: ResultProjection? {
-        guard !workspace.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let result = workspace.result else {
-            return nil
-        }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-        return ResultProjection(
-            browser: result.browser,
-            browserVersion: result.browserVersion,
-            os: result.os,
-            osVersion: result.osVersion,
-            device: result.device
+    override func loadView() {
+        let page = ToolPageView(
+            "User-Agent 解析", subtitle: "本地尽力识别浏览器、操作系统与设备类型，仅供调试，不用于能力判断或安全决策。",
+            semantic: .longTextNaturalInput
         )
-    }
-
-    private var resultPresenceUpdateID: [String] {
-        resultProjection?.updateID ?? []
-    }
-
-    var body: some View {
-        IndexPage("User-Agent 解析", subtitle: "本地尽力识别浏览器、操作系统与设备类型，仅供调试，不用于能力判断或安全决策。", layout: .scroll) {
-            IndexPanel("输入") {
-                IndexWorkspaceTextArea(
-                    placeholder: "粘贴 User-Agent 字符串…",
-                    text: $workspace.input,
-                    minHeight: 80,
-                    workspaceSemantic: .longTextNaturalInput
-                )
-                    .onChange(of: workspace.input) { _, _ in parse() }
-                    .indexWorkspaceDiagnostic(workspace.error)
-            } accessory: {
-                ToolButton(
-                    "清空",
-                    systemImage: IndexActionSymbol.clear,
-                    role: .secondary,
-                    size: .compact28,
-                    isEnabled: workspace.hasAnyContent,
-                    help: "清空",
-                    action: workspace.clear
-                )
-            }
-
-            IndexPanel("解析结果") {
-                VStack(alignment: .leading, spacing: 12) {
-                    IndexWorkspaceResultSurface {
-                        IndexResultPresence(
-                            value: resultProjection,
-                            updateID: resultPresenceUpdateID
-                        ) { result in
-                            VStack(alignment: .leading, spacing: 16) {
-                                IndexKVRow(key: "浏览器", value: result.browser, copyable: true, valueLineBreakMode: .byCharWrapping, valueMotion: .immediate)
-                                IndexKVRow(key: "浏览器版本", value: result.browserVersion, copyable: true, valueLineBreakMode: .byCharWrapping, valueMotion: .immediate)
-                                IndexKVRow(key: "操作系统", value: result.os, copyable: true, valueLineBreakMode: .byCharWrapping, valueMotion: .immediate)
-                                IndexKVRow(key: "系统版本", value: result.osVersion, copyable: true, valueLineBreakMode: .byCharWrapping, valueMotion: .immediate)
-                                IndexKVRow(key: "设备类型", value: result.device, copyable: true, valueLineBreakMode: .byCharWrapping, valueMotion: .immediate)
-                            }
-                            .padding(ToolMetrics.Spacing.sm)
-                        } empty: {
-                            IndexEmptyState(
-                                title: workspace.error == nil ? IndexEmptyStateCopy.noParsedResult : "无法解析此 User-Agent",
-                                systemImage: workspace.error == nil ? "globe" : "exclamationmark.triangle",
-                                message: workspace.error ?? IndexEmptyStateCopy.autoShow("User-Agent"),
-                                density: .list
-                            )
-                            .frame(minHeight: 70)
-                        }
-                    }
-                }
-            }
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary, action: workspace.clear)
+        let input = UserAgentInput(editor: editor)
+        let panel = ToolPanelView("输入", content: input, accessory: clear)
+        editor.onNaturalHeightChange = { [weak page] in page?.needsLayout = true }
+        page.addSection(panel) { width in
+            let available = width - 2 * IndexPanelMetrics.contentPadding
+            return ToolPanelView.height(forContent: input.height(for: available))
         }
+        let results = ToolKeyValueResults(layout: .list, controller: self)
+        page.addResults("解析结果", results)
+        view = page
+        setEditingEnabled(entryGeneration > 0)
+        workspace.$input.sink { [weak editor] text in editor?.display(text) }.store(in: &observations)
+        workspace.$input.combineLatest(workspace.$result, workspace.$error)
+            .sink { [weak clear] input, result, error in
+                clear?.isEnabled = !input.isEmpty || result != nil || error != nil
+            }.store(in: &observations)
+        workspace.$error.sink { [weak self, weak page, weak panel, weak input] error in
+            guard let self, let input else { return }
+            if let error, input.diagnostic == nil, self.entryGeneration > 0 {
+                self.toastCenter?.announce(error)
+            }
+            input.display(error)
+            panel?.stroke = error == nil ? .clear : ToolPalette.error.withAlphaComponent(0.55)
+            panel?.strokeWidth = error == nil ? 0.5 : 1
+            page?.needsLayout = true
+        }.store(in: &observations)
+        workspace.$result.combineLatest(workspace.$error)
+            .sink { [weak results] result, error in
+                if let result {
+                    results?.display([
+                        ("浏览器", result.browser), ("浏览器版本", result.browserVersion),
+                        ("操作系统", result.os), ("系统版本", result.osVersion), ("设备类型", result.device)
+                    ])
+                } else {
+                    results?.display([], empty: error == nil ? IndexEmptyStateCopy.noParsedResult : "无法解析此 User-Agent",
+                                     explanation: error ?? IndexEmptyStateCopy.autoShow("User-Agent"),
+                                     symbol: error == nil ? "globe" : "exclamationmark.triangle")
+                }
+            }.store(in: &observations)
     }
 
-    private func parse() {
-        workspace.parse()
+    // 此工具默认不抢焦点，仍需在停靠时关闭编辑器。
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        if isViewLoaded { setEditingEnabled(generation > 0) }
+    }
+
+    private func setEditingEnabled(_ enabled: Bool) {
+        editor.textView.isEditable = enabled
+        editor.textView.isSelectable = enabled
+    }
+}
+
+private final class UserAgentInput: ToolSurface {
+    private let editor: ToolTextEditor
+    private(set) var diagnostic: ToolInputDiagnostic?
+
+    init(editor: ToolTextEditor) {
+        self.editor = editor
+        super.init(frame: .zero)
+        addSubview(editor)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ error: String?) {
+        diagnostic?.closeDetails()
+        if let error {
+            let banner = diagnostic ?? ToolInputDiagnostic()
+            banner.display(error)
+            if banner.superview == nil { addSubview(banner, positioned: .below, relativeTo: editor) }
+            diagnostic = banner
+        } else {
+            diagnostic?.removeFromSuperview()
+            diagnostic = nil
+        }
+        needsLayout = true
+    }
+
+    private var bannerHeight: CGFloat { diagnostic == nil ? 0 : ToolInputDiagnostic.height }
+
+    func height(for width: CGFloat) -> CGFloat {
+        bannerHeight + editor.naturalHeight(width: width, minimum: 80)
+    }
+
+    override func layout() {
+        super.layout()
+        diagnostic?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: bannerHeight)
+        editor.frame = NSRect(x: 0, y: bannerHeight, width: bounds.width,
+                              height: max(0, bounds.height - bannerHeight))
     }
 }

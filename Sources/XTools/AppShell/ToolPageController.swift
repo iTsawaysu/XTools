@@ -14,6 +14,17 @@ class ToolPageController: NSViewController {
     var initialFocus: NSView? { nil }
     func didFocusField() {}
 
+    func copyText(_ value: String, from button: ToolActionButton) {
+        guard entryGeneration > 0, button.isLive, !value.isEmpty else { return }
+        guard IndexPasteboard.copyString(value, to: pasteboard) else {
+            toastCenter?.show(ToolFeedbackCopy.clipboardWriteFailure, tone: .error)
+            return
+        }
+        toastCenter?.show(ToolFeedbackCopy.copied, tone: .success)
+        button.confirmCopy()
+    }
+
+
     override func viewDidLoad() {
         super.viewDidLoad()
         updateInteraction()

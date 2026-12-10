@@ -247,10 +247,11 @@ extension ToolRegistry {
                     ToolAlias("kebab-case", matching: ["kebab"]),
                     ToolAlias("大写", matching: ["upper"]),
                     ToolAlias("小写", matching: ["lower"])
-                ]
-            ) {
-                IndexCaseConverterPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    CaseConverterPageController(workspace: repository.model(for: CaseConverterToolWorkspaceModel.key))
+                }
+            ),
 
             // MARK: - 加密与生成
             RegisteredTool(
@@ -429,10 +430,11 @@ extension ToolRegistry {
                 title: "User-Agent 解析",
                 categoryID: .web,
                 systemImage: "rectangle.and.text.magnifyingglass",
-                keywords: ["useragent", "user agent", "browser", "parser", "浏览器"]
-            ) {
-                IndexUserAgentParserPage()
-            },
+                keywords: ["useragent", "user agent", "browser", "parser", "浏览器"],
+                pageFactory: .native { repository in
+                    UserAgentParserPageController(workspace: repository.model(for: UserAgentToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: KeycodeToolWorkspaceModel.toolID,
                 title: "键盘事件",
