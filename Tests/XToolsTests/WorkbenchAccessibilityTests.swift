@@ -935,18 +935,17 @@ struct WorkbenchAccessibilityTests {
         defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
 
-        let hosting = NSHostingView(rootView: IndexHashTextPage()
-            .environmentObject(repository)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true)
-            .environment(\.pageAvailableHeight, 1100)
-            .environment(\.toolPasteboard, pasteboard))
+        let page = HashTextPageController(workspace: workspace)
+        page.reduceMotion = true
+        page.pasteboard = pasteboard
+        let hosting = page.view
         hosting.frame = NSRect(x: 0, y: 0, width: 1400, height: 1100)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = hosting
+        window.contentViewController = page
+        page.setEntryGeneration(1)
         window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil }
+        defer { page.setEntryGeneration(0); window.orderOut(nil); window.contentViewController = nil }
 
         func wait(_ stage: String, until condition: () -> Bool) async throws {
             try await waitUntil(hosting, stage: stage, diagnostics: {

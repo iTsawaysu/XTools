@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 struct TextEncryptionRequest: Sendable {
     let input: String
@@ -119,193 +120,201 @@ final class TextEncryptionToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexTextEncryptionPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: TextEncryptionToolWorkspaceModel.key) { workspace, _ in
-            IndexTextEncryptionWorkspaceContent(workspace: workspace)
-        }
+final class TextEncryptionPageController: ToolPageController {
+    private let workspace: TextEncryptionToolWorkspaceModel
+    private let controls: EncryptionControls
+    private lazy var conversion = ToolTextConversionView(
+        owner: self, inputTitle: "明文", outputTitle: "密文", placeholder: "输入要加密的文本…",
+        semantic: .securityTransformWorkspace,
+        onEdit: { [weak self] text in
+            guard let self, self.entryGeneration > 0 else { return }
+            self.workspace.input = text
+        },
+        onClear: { [weak self] in self?.clear() }
+    )
+    override var initialFocus: NSView? { conversion.editor.textView }
+
+    init(workspace: TextEncryptionToolWorkspaceModel) {
+        self.workspace = workspace
+        controls = EncryptionControls(workspace: workspace)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let page = ToolPageView(
+            "文本加密", subtitle: "默认使用 AES-GCM 认证加密，并保留 OpenSSL 旧格式兼容。",
+            semantic: .securityTransformWorkspace
+        )
+        view = page
+        page.addSection(controls) { [controls] width in controls.height(for: width) }
+        page.addSection(conversion)
+        workspace.$mode.combineLatest(workspace.$algorithm).sink { [weak self, weak page] mode, id in
+            guard let self else { return }
+            let algorithm = TextEncryptionService.Algorithm(rawValue: id) ?? .aesGCM
+            self.controls.display(mode: mode, algorithm: algorithm, reduceMotion: self.reduceMotion)
+            let enc = mode == "enc"
+            let cipher = algorithm == .aesGCM ? "输入 DT-AES-GCM-v1 密文…" : "输入 OpenSSL Salted__ Base64 密文…"
+            self.conversion.setTitles(input: enc ? "明文" : "密文", output: enc ? "密文" : "明文",
+                                      placeholder: enc ? "输入要加密的文本…" : cipher)
+            page?.needsLayout = true
+        }.store(in: &observations)
+        workspace.$input.combineLatest(workspace.$output, workspace.$error, workspace.$password)
+            .sink { [weak self] input, output, error, password in
+                guard let self else { return }
+                self.controls.password.display(password)
+                self.conversion.display(input: input, output: output, error: error,
+                                        clearDisabled: input.isEmpty && output.isEmpty && error == nil && password.isEmpty)
+            }.store(in: &observations)
+        controls.setLive(entryGeneration > 0)
+        conversion.setLive(entryGeneration > 0)
+    }
+
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        guard isViewLoaded else { return }
+        controls.setLive(generation > 0)
+        conversion.setLive(generation > 0)
+    }
+
+    private func clear() {
+        controls.password.clear()
+        workspace.clearSensitiveState()
     }
 }
 
-private struct IndexTextEncryptionWorkspaceContent: View {
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
-    @ObservedObject var workspace: TextEncryptionToolWorkspaceModel
-    @State private var showsPassword = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+private final class EncryptionControls: ToolSurface {
+    let password: ToolSecureInput
+    private let modes: NumberConversionOptions
+    private let algorithm: ToolOptionMenu
+    private let label = NSTextField.toolLabel("算法", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    private let run: ToolActionButton
+    private let warning = ToolSurface()
+    private lazy var alert = ToolActionButton("", symbol: ToolFeedbackTone.warning.systemImage, style: .icon) { [weak self] in
+        self?.toggleWarning()
+    }
+    private let message = "当前算法安全性较弱。"
+    private var popover: NSPopover?
+    private var reduceMotion = false
+    private var live = false
 
-    private let weakAlgorithmMessage = "当前算法安全性较弱。"
-
-    private var mode: String { workspace.mode }
-    private var algorithm: String { workspace.algorithm }
-    private var password: String { workspace.password }
-    private var input: String { workspace.input }
-    private var output: String { workspace.output }
-    private var error: String? { workspace.error }
-
-    private var inputPlaceholder: String {
-        guard mode == "dec" else { return "输入要加密的文本…" }
-        return selectedAlgorithm == .aesGCM
-            ? "输入 DT-AES-GCM-v1 密文…"
-            : "输入 OpenSSL Salted__ Base64 密文…"
+    init(workspace: TextEncryptionToolWorkspaceModel) {
+        modes = NumberConversionOptions(items: [("enc", "加密"), ("dec", "解密")]) { workspace.changeMode(to: $0) }
+        algorithm = ToolOptionMenu(title: "算法", items: TextEncryptionService.Algorithm.allCases.map {
+            ($0.rawValue, $0.displayName)
+        }) { workspace.changeAlgorithm(to: $0) }
+        password = ToolSecureInput("加密口令", secretNoun: "加密口令") { workspace.password = $0 }
+        run = ToolActionButton("加密", symbol: "play.fill", style: .primary, keycap: "⌘↩") { workspace.run() }
+        super.init(frame: .zero)
+        run.keyEquivalentModifierMask = .command
+        warning.fill = ToolPalette.warningSoft
+        warning.stroke = ToolPalette.warning.withAlphaComponent(0.45)
+        warning.radius = ToolMetrics.CornerRadius.control
+        alert.contentTintColor = ToolPalette.warning
+        alert.setActionLabel("\(ToolFeedbackTone.warning.accessibilityPrefix)：\(message)")
+        alert.onPark = { [weak self] in self?.closeWarning() }
+        warning.addSubview(alert)
+        for child in [modes as NSView, label, algorithm, warning, password, run] { addSubview(child) }
     }
 
-    private var selectedAlgorithm: TextEncryptionService.Algorithm {
-        TextEncryptionService.Algorithm(rawValue: algorithm) ?? .aesGCM
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(mode: String, algorithm selected: TextEncryptionService.Algorithm, reduceMotion: Bool) {
+        self.reduceMotion = reduceMotion
+        modes.select(mode, reduceMotion: reduceMotion)
+        let warn = mode == "enc" && selected.isInsecure
+        if !warn { closeWarning() }
+        warning.isHidden = !warn
+        alert.isEnabled = warn && live
+        algorithm.display(selected.rawValue, warning: warn)
+        run.title = mode == "enc" ? "加密" : "解密"
+        run.setActionLabel("\(run.title)（⌘↩）")
+        updateHelp()
+        needsLayout = true
     }
 
-    private var modeSelection: Binding<String> {
-        Binding(get: { mode }, set: { changeMode(to: $0) })
+    func setLive(_ live: Bool) {
+        self.live = live
+        password.setLive(live)
+        algorithm.setLive(live)
+        run.keyEquivalent = live ? "\r" : ""
+        run.isEnabled = live
+        alert.isEnabled = live && !warning.isHidden
+        updateHelp()
+        if !live { closeWarning() }
     }
 
-    private var algorithmSelection: Binding<String> {
-        Binding(get: { algorithm }, set: { changeAlgorithm(to: $0) })
+    private func updateHelp() {
+        let description = "\(run.title)文本（⌘↩）"
+        run.setAccessibilityHelp(description)
+        run.toolTip = live ? description : nil
     }
 
-    private var algorithmItems: [(String, String)] {
-        TextEncryptionService.Algorithm.allCases.map { ($0.rawValue, $0.displayName) }
+    private func closeWarning() {
+        popover?.close()
+        popover = nil
     }
 
-    private var primaryActionTitle: String {
-        mode == "enc" ? "加密" : "解密"
+    private func toggleWarning() {
+        guard live, !warning.isHidden else { return }
+        if popover?.isShown == true { closeWarning(); return }
+        let content = NSViewController()
+        let text = NSTextField.toolLabel(message, font: ToolFonts.label)
+        text.setAccessibilityLabel(alert.accessibilityLabel())
+        let size = text.intrinsicContentSize
+        let panel = ToolSurface(frame: NSRect(x: 0, y: 0, width: min(320, size.width + 51), height: 44))
+        panel.fill = ToolPalette.popoverBackground
+        let icon = NSImageView(frame: NSRect(x: 12, y: 13, width: 18, height: 18))
+        icon.contentTintColor = ToolPalette.warning
+        icon.image = alert.image
+        icon.setAccessibilityElement(false)
+        panel.addSubview(icon)
+        text.frame = NSRect(x: 39, y: panel.bounds.midY - size.height / 2, width: size.width, height: size.height)
+        panel.addSubview(text)
+        content.view = panel
+        let popup = NSPopover()
+        popup.contentViewController = content
+        popup.behavior = .transient
+        popup.animates = !reduceMotion && !ToolMotion.systemReduceMotionEnabled
+        popover = popup
+        popup.show(relativeTo: alert.bounds, of: alert, preferredEdge: .minY)
     }
 
-    private var showsWeakAlgorithmWarning: Bool {
-        mode == "enc" && selectedAlgorithm.isInsecure
+    private var controlsWidth: CGFloat {
+        let algorithmWidth = label.intrinsicContentSize.width + 6 + algorithm.intrinsicContentSize.width
+        return 110 + 9 + algorithmWidth + (warning.isHidden ? 0 : 30)
     }
 
-    private var weakAlgorithmDiagnostic: IndexWorkspaceDiagnosticPayload? {
-        guard showsWeakAlgorithmWarning else { return nil }
-        return IndexWorkspaceDiagnosticPayload(
-            text: weakAlgorithmMessage,
-            tone: .warning,
-            maxWidth: 320
-        )
+    private var actionWidth: CGFloat { max(76, run.intrinsicContentSize.width) }
+
+    func height(for width: CGFloat) -> CGFloat {
+        let line = ToolMetrics.ControlHeight.field38
+        if width >= controlsWidth + 9 + 160 + 18 + actionWidth { return line }
+        let compact = 2 * line + 8
+        return width >= controlsWidth + 18 + actionWidth ? compact : compact + 9 + run.intrinsicContentSize.height
     }
 
-    var body: some View {
-        IndexPage("文本加密", subtitle: "默认使用 AES-GCM 认证加密，并保留 OpenSSL 旧格式兼容。", workspaceSemantic: .securityTransformWorkspace) {
-            IndexWorkbenchControlBar {
-                wideControls
-            } compactControls: {
-                compactControls
-            } primaryAction: {
-                primaryActionButton
-            }
-
-            IndexTextConversionWorkbench(
-                inputTitle: mode == "enc" ? "明文" : "密文",
-                outputTitle: mode == "enc" ? "密文" : "明文",
-                placeholder: inputPlaceholder,
-                input: $workspace.input,
-                output: output,
-                inputError: error,
-                onClear: clearSensitiveState,
-                clearDisabled: input.isEmpty && output.isEmpty && error == nil && password.isEmpty,
-                workspaceSemantic: .securityTransformWorkspace
-            )
-        }
-        .onChange(of: entryGeneration) { _, generation in
-            if generation == 0 { showsPassword = false }
-        }
-    }
-
-    private var wideControls: some View {
-        HStack(spacing: 9) {
-            modeControl
-            algorithmControlGroup
-            widePasswordInput
-        }
-    }
-
-    private var compactControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                modeControl
-                algorithmControlGroup
-            }
-
-            compactPasswordInput
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var modeControl: some View {
-        IndexSegmentedControl(items: [("enc", "加密"), ("dec", "解密")], selection: modeSelection)
-            .frame(width: 110)
-    }
-
-    private var algorithmSelector: some View {
-        IndexOptionMenu(
-            items: algorithmItems,
-            selection: algorithmSelection,
-            title: "算法",
-            tone: showsWeakAlgorithmWarning ? .warning : nil
-        )
-    }
-
-    private var algorithmControlGroup: some View {
-        HStack(spacing: 6) {
-            Text("算法")
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-                .fixedSize()
-            algorithmSelector
-            if let weakAlgorithmDiagnostic {
-                IndexDiagnosticStatusButton(payload: weakAlgorithmDiagnostic)
-                    .toolTransition(ToolMotion.Transition.diagnostic, reduceMotion: reduceMotion)
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var primaryActionButton: some View {
-        ToolButton(
-            primaryActionTitle,
-            systemImage: "play.fill",
-            role: .primary,
-            size: .cta32,
-            help: "\(primaryActionTitle)文本（⌘↩）",
-            keycap: "⌘↩",
-            accessibilityLabel: "\(primaryActionTitle)（⌘↩）",
-            action: run
-        )
-        .frame(minWidth: 76)
-        .keyboardShortcut(entryGeneration > 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-    }
-
-    private var widePasswordInput: some View {
-        passwordInput
-            .frame(minWidth: 160, idealWidth: 220, maxWidth: 260)
-    }
-
-    private var compactPasswordInput: some View {
-        passwordInput
-            .frame(minWidth: 160, idealWidth: 220, maxWidth: 280)
-    }
-
-    private var passwordInput: some View {
-        IndexSecureInput(
-            placeholder: "加密口令",
-            text: $workspace.password,
-            showsSecret: $showsPassword,
-            secretNoun: "加密口令"
-        )
-    }
-
-    private func changeMode(to newMode: String) {
-        workspace.changeMode(to: newMode)
-    }
-
-    private func changeAlgorithm(to newAlgorithm: String) {
-        workspace.changeAlgorithm(to: newAlgorithm)
-    }
-
-    private func clearSensitiveState() {
-        workspace.clearSensitiveState()
-        showsPassword = false
-    }
-
-    private func run() {
-        workspace.run()
+    override func layout() {
+        super.layout()
+        let line = ToolMetrics.ControlHeight.field38
+        let width = bounds.width
+        let stacked = width < controlsWidth + 18 + actionWidth
+        let wide = width >= controlsWidth + 9 + 160 + 18 + actionWidth
+        let modeSize = modes.intrinsicContentSize
+        modes.frame = NSRect(x: 0, y: (line - modeSize.height) / 2, width: 110, height: modeSize.height)
+        let labelSize = label.intrinsicContentSize
+        label.frame = NSRect(origin: NSPoint(x: 119, y: (line - labelSize.height) / 2), size: labelSize)
+        algorithm.frame = NSRect(origin: NSPoint(x: label.frame.maxX + 6, y: 0), size: algorithm.intrinsicContentSize)
+        warning.frame = NSRect(x: algorithm.frame.maxX + 6, y: (line - 24) / 2, width: 24, height: 24)
+        alert.frame = warning.bounds
+        let passwordX = wide ? controlsWidth + 9 : 0
+        let available = width - passwordX - (stacked ? 0 : 18 + actionWidth)
+        password.frame = NSRect(x: passwordX, y: wide ? 0 : line + 8, width: max(0, min(wide ? 260 : 280, available)), height: line)
+        let h = run.intrinsicContentSize.height
+        run.frame = NSRect(x: stacked ? 0 : width - actionWidth, y: stacked ? password.frame.maxY + 9 : (bounds.height - h) / 2,
+                           width: actionWidth, height: h)
     }
 }

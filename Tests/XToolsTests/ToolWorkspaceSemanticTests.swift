@@ -167,8 +167,9 @@ struct ToolWorkspaceSemanticTests {
 
     @Test @MainActor func shortResultEntrypointsDefaultToNaturalHeightAndLongTokenWrapping() {
         let kv = IndexShortResultKV(rows: [("文件", "very-long-token-without-natural-breaks", nil)])
+        let controller = ToolPageController(nibName: nil, bundle: nil)
         let cards = IndexShortResultCardList(
-            items: [
+            owner: controller, items: [
                 IndexResultCardItem(
                     id: "sha256",
                     label: "SHA256",

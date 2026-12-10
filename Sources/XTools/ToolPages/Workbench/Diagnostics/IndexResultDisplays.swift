@@ -281,156 +281,144 @@ struct IndexResultCardItem: Identifiable {
     let label: String
     let value: String
     var badgeText: String?
-    var badgeTone: IndexBadgeTone = .neutral
     var copyHelp = "复制此项"
-
-    init(
-        id: String,
-        label: String,
-        value: String,
-        badgeText: String? = nil,
-        badgeTone: IndexBadgeTone = .neutral,
-        copyHelp: String = "复制此项"
-    ) {
-        self.id = id
-        self.label = label
-        self.value = value
-        self.badgeText = badgeText
-        self.badgeTone = badgeTone
-        self.copyHelp = copyHelp
-    }
 }
 
-struct IndexShortResultCardList: View {
-    let items: [IndexResultCardItem]
-    var emptyText = IndexEmptyStateCopy.autoShow("内容")
-    var workspaceSemantic: IndexWorkspaceSemantic = .naturalHeightShortResultPanel
+/// 卡片按可用宽度自然展开，结果只随页面滚动。
+final class IndexShortResultCardList: ToolSurface {
+    let workspaceSemantic = IndexWorkspaceSemantic.naturalHeightShortResultPanel
+    private weak var owner: ToolPageController?
+    private var rows: [IndexResultCard] = []
+    private let empty = NSTextField.toolLabel("", font: ToolFonts.bodyPlain, color: ToolPalette.textTertiary)
 
-    private var presenceUpdateID: [String] {
-        items.flatMap { item in
-            [
-                item.id,
-                item.label,
-                item.value,
-                item.badgeText ?? "",
-                String(reflecting: item.badgeTone),
-                item.copyHelp
-            ]
-        }
+    init(owner: ToolPageController, items: [IndexResultCardItem] = []) {
+        self.owner = owner
+        super.init(frame: .zero)
+        radius = ToolMetrics.CornerRadius.field
+        empty.alignment = .center
+        addSubview(empty)
+        display(items)
     }
 
-    var body: some View {
-        IndexWorkspaceResultSurface(workspaceSemantic: workspaceSemantic) {
-            IndexResultPresence(
-                value: items.isEmpty ? nil : items,
-                updateID: presenceUpdateID
-            ) { snapshot in
-                IndexResultCardStack(items: snapshot, revealsItems: false)
-                    .padding(8)
-            } empty: {
-                IndexResultCardEmptyState(emptyText: emptyText)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    var emptyText: String {
+        get { empty.stringValue }
+        set { empty.stringValue = newValue }
+    }
+
+    func display(_ items: [IndexResultCardItem]) {
+        guard let owner else { return }
+        let animate = owner.entryGeneration > 0 && window != nil && !owner.reduceMotion && !ToolMotion.systemReduceMotionEnabled
+        if rows.isEmpty != items.isEmpty, animate {
+            let fade = CATransition()
+            fade.duration = items.isEmpty ? ToolMotion.ResultPresence.exitDuration : ToolMotion.ResultPresence.appearanceDuration
+            layer?.add(fade, forKey: "presence")
+        }
+        while rows.count > items.count { rows.removeLast().removeFromSuperview() }
+        for (index, item) in items.enumerated() {
+            if index == rows.count {
+                let row = IndexResultCard(owner: owner)
+                addSubview(row)
+                rows.append(row)
             }
+            rows[index].display(item, animate: animate && indexGeneratedResultValueMotion(index: index, limit: 8) == .textSwap)
         }
+        empty.isHidden = !items.isEmpty
+        fill = items.isEmpty ? ToolPalette.editorBackground : .clear
+        stroke = items.isEmpty ? ToolPalette.border : .clear
+        needsLayout = true
+    }
+
+    func height(for width: CGFloat) -> CGFloat {
+        guard !rows.isEmpty else { return 70 }
+        var y: CGFloat = 8
+        let available = max(0, width - 16)
+        for row in rows {
+            row.frame = NSRect(x: 8, y: y, width: available, height: row.height(for: available))
+            y = row.frame.maxY + 8
+        }
+        return y
+    }
+
+    override func layout() {
+        super.layout()
+        let h = empty.intrinsicContentSize.height
+        empty.frame = NSRect(x: 12, y: bounds.midY - h / 2, width: max(0, bounds.width - 24), height: h)
     }
 }
 
-private struct IndexResultCardStack: View {
-    let items: [IndexResultCardItem]
-    var revealsItems = true
-    var valueMotionLimit = 8
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var revealSignature: String {
-        if items.isEmpty {
-            return "empty"
-        }
-
-        return items.prefix(8).map(\.id).joined(separator: "|")
+private final class IndexResultCard: ToolSurface {
+    private let name = NSTextField.toolLabel("", font: ToolFonts.micro, color: ToolPalette.textTertiary)
+    private let badge = ToolSurface()
+    private let badgeText = NSTextField.toolLabel("", font: ToolFonts.monoValueSmall, color: ToolPalette.warning)
+    private let value = ToolResultLabel(wrappingLabelWithString: "")
+    private weak var owner: ToolPageController?
+    private lazy var copy: ToolActionButton = ToolActionButton("复制", symbol: IndexActionSymbol.copy, style: .icon) { [weak self] in
+        guard let self else { return }
+        self.owner?.copyText(self.value.stringValue, from: self.copy)
     }
 
-    private var stack: some View {
-        LazyVStack(spacing: 8) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                IndexResultCard(
-                    item: item,
-                    valueMotion: indexGeneratedResultValueMotion(index: index, limit: valueMotionLimit)
-                )
-                    .toolTransition(revealsItems && index < 8 ? ToolMotion.Transition.diagnostic : .identity, reduceMotion: reduceMotion)
-            }
-        }
+    init(owner: ToolPageController) {
+        self.owner = owner
+        super.init(frame: .zero)
+        fill = ToolPalette.editorBackground
+        stroke = ToolPalette.border
+        radius = ToolMetrics.CornerRadius.field
+        badge.fill = ToolPalette.warningSoft
+        badge.stroke = ToolPalette.warning.withAlphaComponent(0.26)
+        badge.strokeWidth = 1
+        badge.radius = ToolMetrics.CornerRadius.control
+        badge.addSubview(badgeText)
+        value.maximumNumberOfLines = 0
+        value.lineBreakMode = .byCharWrapping
+        value.wantsLayer = true
+        addSubview(name)
+        addSubview(badge)
+        addSubview(value)
+        addSubview(copy)
     }
 
-    @ViewBuilder
-    var body: some View {
-        if revealsItems {
-            stack
-                .toolAnimation(ToolMotion.Preset.panelReveal, value: revealSignature)
-        } else {
-            stack
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ item: IndexResultCardItem, animate: Bool) {
+        name.stringValue = item.label
+        badge.isHidden = item.badgeText == nil
+        badgeText.stringValue = item.badgeText ?? ""
+        copy.resetCopyFeedback()
+        copy.setActionLabel(item.copyHelp)
+        copy.setAccessibilityIdentifier("result.copy." + item.id)
+        copy.isEnabled = !item.value.isEmpty
+        if animate && !value.stringValue.isEmpty && value.stringValue != item.value {
+            let fade = CATransition()
+            fade.duration = ToolMotion.Duration.quick
+            value.layer?.add(fade, forKey: "swap")
         }
-    }
-}
-
-private struct IndexResultCardEmptyState: View {
-    let emptyText: String
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Text(emptyText)
-                .font(ToolTypography.bodyPlain)
-                .foregroundStyle(ToolTheme.textTertiary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, minHeight: 70, alignment: .center)
-        .padding(.horizontal, 12)
-        .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-        }
-    }
-}
-
-private struct IndexResultCard: View {
-    let item: IndexResultCardItem
-    let valueMotion: IndexValueMotionPolicy
-
-    var body: some View {
-        IndexSurfaceRow(horizontalPadding: 12, verticalPadding: 8) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(item.label)
-                        .font(ToolTypography.micro)
-                        .foregroundStyle(ToolTheme.textTertiary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    if let badgeText = item.badgeText {
-                        IndexBadge(badgeText, tone: item.badgeTone)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    ToolCopyButton(text: item.value, title: item.copyHelp, iconOnly: true)
-                }
-
-                valueText
-            }
-        }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byCharWrapping
+        paragraph.lineSpacing = 5
+        value.attributedStringValue = NSAttributedString(string: item.value, attributes: [
+            .font: ToolFonts.monoLabel, .foregroundColor: ToolPalette.textPrimary, .paragraphStyle: paragraph
+        ])
+        needsLayout = true
     }
 
-    private var valueText: some View {
-        Text(indexWrappingAttributedText(item.value, lineBreakMode: .byCharWrapping))
-            .font(ToolTypography.monoLabel)
-            .foregroundStyle(ToolTheme.textPrimary)
-            .textSelection(.enabled)
-            .arrowCursorOnHover()
-            .lineLimit(nil)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .lineSpacing(5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .indexValueMotion(valueMotion, id: item.value)
+    func height(for width: CGFloat) -> CGFloat {
+        value.preferredMaxLayoutWidth = max(1, width - 24)
+        return 8 + 24 + 6 + ceil(value.intrinsicContentSize.height) + 8
+    }
+
+    override func layout() {
+        super.layout()
+        let size = name.intrinsicContentSize
+        name.frame = NSRect(origin: NSPoint(x: 10, y: 20 - size.height / 2), size: size)
+        let tag = badgeText.intrinsicContentSize
+        badgeText.frame = NSRect(origin: NSPoint(x: 8, y: 3), size: tag)
+        badge.frame = NSRect(x: name.frame.maxX + 8, y: 17 - tag.height / 2, width: tag.width + 16, height: tag.height + 6)
+        copy.frame = NSRect(x: bounds.width - 36, y: 8, width: 24, height: 24)
+        value.frame = NSRect(x: 10, y: 38, width: max(0, bounds.width - 20), height: max(0, bounds.height - 46))
     }
 }
 

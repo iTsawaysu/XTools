@@ -269,10 +269,11 @@ extension ToolRegistry {
                     ToolAlias("SHA-256", matching: ["sha256", "sha-256"]),
                     ToolAlias("SHA-512", matching: ["sha512", "sha-512"]),
                     ToolAlias("SHA-3", matching: ["sha3", "sha-3"])
-                ]
-            ) {
-                IndexHashTextPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    HashTextPageController(workspace: repository.model(for: HashTextToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: TextEncryptionToolWorkspaceModel.toolID,
                 title: "文本加密",
@@ -281,10 +282,11 @@ extension ToolRegistry {
                 keywords: ["encrypt", "decrypt", "cipher", "加密", "解密"],
                 aliases: [
                     ToolAlias("AES", matching: ["aes"])
-                ]
-            ) {
-                IndexTextEncryptionPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    TextEncryptionPageController(workspace: repository.model(for: TextEncryptionToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: StringObfuscatorToolWorkspaceModel.toolID,
                 title: "字符串遮蔽",
