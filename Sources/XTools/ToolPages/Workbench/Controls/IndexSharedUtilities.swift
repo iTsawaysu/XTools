@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUI
+import Combine
 
 /// 空闲后的首次输入立即交给后台。连续编辑仍合并到最后一次，避免每个按键都执行重任务。
 struct InputDebounce {
@@ -49,32 +49,3 @@ final class IndexDebouncer: ObservableObject {
         task?.cancel()
     }
 }
-
-// MARK: - Environment Key
-
-private struct PageAvailableHeightKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 600
-}
-
-extension EnvironmentValues {
-    var pageAvailableHeight: CGFloat {
-        get { self[PageAvailableHeightKey.self] }
-        set { self[PageAvailableHeightKey.self] = newValue }
-    }
-}
-
-// MARK: - Helper Functions
-
-func indexWrappingAttributedText(_ value: String, lineBreakMode: NSLineBreakMode) -> AttributedString {
-    indexWrappingAttributedText(AttributedString(value), lineBreakMode: lineBreakMode)
-}
-
-func indexWrappingAttributedText(_ value: AttributedString, lineBreakMode: NSLineBreakMode) -> AttributedString {
-    let paragraphStyle = NSMutableParagraphStyle()
-    paragraphStyle.lineBreakMode = lineBreakMode
-
-    let attributed = NSMutableAttributedString(attributedString: NSAttributedString(value))
-    attributed.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: attributed.length))
-    return AttributedString(attributed)
-}
-

@@ -1,108 +1,11 @@
-import SwiftUI
-
-enum IndexEmptyStateDensity: Sendable {
-    case panel // Large, used for whole panels
-    case list
-    case output
-}
-
 enum IndexEmptyStateCopy {
- static func autoCalculate(_ source: String) -> String { "输入\(source)后自动换算" }
- static func autoShow(_ source: String) -> String { "输入\(source)后自动显示" }
- static func autoGenerate(_ what: String) -> String { "选择\(what)后自动生成" }
- static func autoParse(_ source: String) -> String { "输入\(source)后自动解析" }
- static let noResults = "暂无匹配结果"
- static let noParsedResult = "暂无解析结果"
- static let noRecords = "暂无记录"
- static let outputWillShowHere = "输出将显示在这里"
- static let notAvailable = "暂无数据"
-}
-
-struct IndexEmptyState: View {
- let title: String
- let systemImage: String?
- let message: String?
- let actionTitle: String?
- let action: (() -> Void)?
- let density: IndexEmptyStateDensity
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// P3 single-beat arrival: the whole group shares one opacity/offset
-    /// timeline; no per-element stagger.
-    @State private var arrived = false
-
- init(
-        title: String,
-        systemImage: String? = nil,
-        message: String? = nil,
-        actionTitle: String? = nil,
-        action: (() -> Void)? = nil,
-        density: IndexEmptyStateDensity = .panel
-    ) {
-        self.title = title
-        self.systemImage = systemImage
-        self.message = message
-        self.actionTitle = actionTitle
-        self.action = action
-        self.density = density
-    }
-
- var body: some View {
-        VStack(alignment: .center, spacing: density == .panel ? 12 : 8) {
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(size: iconSize))
-                    .foregroundStyle(ToolTheme.textTertiary)
-                    .frame(width: iconBoxSize, height: iconBoxSize)
-                    .background(ToolTheme.panelBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous))
-                    .toolMotionIconSwap(id: systemImage)
-            }
-
-            VStack(alignment: .center, spacing: 4) {
-                Text(title)
-                    .font(density == .panel ? ToolTypography.sectionTitle : ToolTypography.bodyMedium)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                    .toolMotionTextSwap(id: title)
-
-                if let message {
-                    Text(message)
-                        .font(ToolTypography.bodyPlain)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .toolMotionTextSwap(id: message)
-                }
-
-                if let actionTitle, let action {
-                    ToolButton(actionTitle, role: .quiet, size: .compact28, action: action)
-                        .padding(.top, 2)
-                }
-            }
-        }
-        .padding(.horizontal, density == .panel ? 18 : 12)
-        .padding(.vertical, density == .panel ? 16 : 12)
-        .frame(maxWidth: density == .panel ? 360 : .infinity)
-        .frame(maxWidth: .infinity, maxHeight: density == .list ? nil : .infinity)
-        .opacity(arrived ? 1 : 0)
-        .offset(y: arrived ? 0 : ToolMotion.EmptyArrival.riseDistance)
-        .toolAnimation(ToolMotion.EmptyArrival.arrive, reduceMotion: reduceMotion, value: arrived)
-        .toolTransition(ToolMotion.Transition.modeContent, reduceMotion: reduceMotion)
-        .onAppear {
-            arrived = true
-        }
-    }
-
-    private var iconSize: CGFloat {
-        switch density {
-        case .panel: return ToolMetrics.IconSize.display
-        case .list, .output: return ToolMetrics.IconSize.large
-        }
-    }
-
-    private var iconBoxSize: CGFloat {
-        switch density {
-        case .panel: return 44
-        case .list, .output: return 32
-        }
-    }
+    static func autoCalculate(_ source: String) -> String { "输入\(source)后自动换算" }
+    static func autoShow(_ source: String) -> String { "输入\(source)后自动显示" }
+    static func autoGenerate(_ what: String) -> String { "选择\(what)后自动生成" }
+    static func autoParse(_ source: String) -> String { "输入\(source)后自动解析" }
+    static let noResults = "暂无匹配结果"
+    static let noParsedResult = "暂无解析结果"
+    static let noRecords = "暂无记录"
+    static let outputWillShowHere = "输出将显示在这里"
+    static let notAvailable = "暂无数据"
 }

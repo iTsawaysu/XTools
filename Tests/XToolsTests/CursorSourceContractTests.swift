@@ -21,7 +21,7 @@ import Testing
                 cursorRectBeamFiles.append(url.lastPathComponent)
             }
         }
-        #expect(imperativeBeamFiles == ["IBeamCursor.swift"])
+        #expect(imperativeBeamFiles.isEmpty)
         #expect(cursorRectBeamFiles == ["AppKitTextFieldGeometry.swift"])
     }
 

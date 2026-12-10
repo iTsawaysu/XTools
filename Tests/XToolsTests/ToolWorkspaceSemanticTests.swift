@@ -1,6 +1,5 @@
 @testable import XTools
 import AppKit
-import SwiftUI
 import Testing
 
 struct ToolWorkspaceSemanticTests {
@@ -375,7 +374,7 @@ struct ToolWorkspaceSemanticTests {
     }
 
     @Test @MainActor func indexPageArrivalScrollerSuppressorEnforcesAutomaticPolicyAndParkedHiding() {
-        let cases: [(Int, Int, ScrollIndicatorVisibility)] = [
+        let cases: [(Int, Int, IndexPageArrivalScrollerSuppressor.Visibility)] = [
             (0, 0, .hidden), (0, 1, .hidden),
             (1, 0, .hidden), (1, 1, .automatic),
             (2, 1, .hidden), (2, 0, .hidden), (2, 2, .automatic)

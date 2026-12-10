@@ -235,7 +235,7 @@ final class RegexPageController: ToolPageController {
         copyButton.isEnabled = report != nil
         if report == nil { selectedMatchIndex = nil }
         let status = resultStatus
-        panel.display(error: error, message: status.text, tint: NSColor(status.tone.tint), stats: report.map(stats(for:)) ?? [])
+        panel.display(error: error, message: status.text, tint: status.tone.tint, stats: report.map(stats(for:)) ?? [])
         panel.matches.display(report?.matches ?? [], selected: selectedMatchIndex)
         refreshHighlights()
         panel.superview?.needsLayout = true

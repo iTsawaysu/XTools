@@ -40,26 +40,3 @@ final class IndexEphemeralActionFeedbackExpiry {
 
     deinit { task?.cancel() }
 }
-
-import SwiftUI
-
-@MainActor
-struct HostedFeedbackExpiry: ViewModifier {
-    @Binding var feedback: IndexEphemeralActionFeedbackState
-
-    func body(content: Content) -> some View {
-        content
-            .task(id: feedback.generation) {
-                let generation = feedback.generation
-                guard feedback.isPresented else { return }
-
-                do {
-                    try await Task.sleep(for: IndexEphemeralActionFeedbackState.holdDuration)
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                feedback.finish(generation: generation)
-            }
-    }
-}

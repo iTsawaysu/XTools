@@ -75,16 +75,20 @@ struct ToolDetailHostView: View {
             }
         case .emptySelection: break
         }
-        return HostedToolPage.controller(AnyView(EmptyToolSelectionView()))
-    }
-}
-
-private struct EmptyToolSelectionView: View {
-    var body: some View {
-        IndexEmptyState(
-            title: "选择一个工具",
-            systemImage: "wrench.and.screwdriver",
-            message: "从侧边栏选择工具，或按 ⌘K 搜索。"
-        )
+        let empty = NSViewController()
+        let title = NSTextField.toolLabel("选择一个工具", font: ToolFonts.bodyMedium())
+        let message = NSTextField.toolLabel("从侧边栏选择工具，或按 ⌘K 搜索。", font: ToolFonts.body, color: ToolPalette.textSecondary)
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: "wrench.and.screwdriver", accessibilityDescription: nil)
+        icon.contentTintColor = ToolPalette.textTertiary
+        let stack = NSStackView(views: [icon, title, message])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        empty.view = ToolSurface()
+        empty.view.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: empty.view.centerXAnchor),
+                                     stack.centerYAnchor.constraint(equalTo: empty.view.centerYAnchor)])
+        return empty
     }
 }

@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 import XToolsCore
@@ -23,26 +22,46 @@ struct ToolPageScrollAdversarialTests {
 
     @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
     func rapidReversalHidesParkedScrollersAndRestoresNativeScrolling() async throws {
-        let selection = ScrollStageSelection()
-        let recorder = ScrollStageRecorder()
+        let stage = ToolPageStageController(repository: makeRepository())
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
             styleMask: [.titled, .resizable], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
-        let hostingView = NSHostingView(rootView: ScrollStageHost(selection: selection, recorder: recorder))
+        let hostingView = stage.view
+        func show(_ id: String) {
+            stage.show(.tool(ToolID(rawValue: id)), reduceMotion: false, make: { _ in
+                let controller = ToolPageController(nibName: nil, bundle: nil)
+                let page = ToolPageView("Stage \(id)", subtitle: "Native scroll lifecycle",
+                                        semantic: .naturalHeightShortResultPanel)
+                for row in 0..<30 {
+                    page.addSection(NSTextField(labelWithString: "\(id): \(row)"), height: 60)
+                }
+                controller.view = page
+                return controller
+            }, configure: { controller, generation in
+                (controller as? ToolPageController)?.setEntryGeneration(generation)
+            })
+        }
+        func page(_ id: String) -> ToolPageController? {
+            stage.controller(for: .tool(ToolID(rawValue: id))) as? ToolPageController
+        }
+        func scroll(_ id: String) -> NSScrollView? {
+            (page(id)?.view as? ToolPageView)?.scrollView
+        }
         window.contentView = hostingView
         window.orderFront(nil)
-        defer { window.close() }
+        defer { stage.dismantle(); window.close() }
+        show("a")
 
         try await waitUntil(timeout: .seconds(3)) {
             hostingView.layoutSubtreeIfNeeded()
-            return (recorder.pages["a"]?.generation ?? 0) > 0
-                && recorder.pages["a"]?.scrollView != nil
+            return (page("a")?.entryGeneration ?? 0) > 0
+                && scroll("a") != nil
         }
-        var previousGeneration = try #require(recorder.pages["a"]).generation
+        var previousGeneration = try #require(page("a")).entryGeneration
         var identities: [String: ObjectIdentifier] = [:]
-        let firstScrollView = try #require(recorder.pages["a"]?.scrollView)
+        let firstScrollView = try #require(scroll("a"))
         identities["a"] = ObjectIdentifier(firstScrollView)
         // 首次进入也必须真正恢复指示器；一直隐藏不能冒充修复成功。
         try await waitUntil(timeout: .seconds(IndexPageArrivalScrollerSuppressor.settleDelay + 2)) {
@@ -54,19 +73,19 @@ struct ToolPageScrollAdversarialTests {
         for i in 1...10 {
             let activeKey = i.isMultiple(of: 2) ? "a" : "b"
             let parkedKey = activeKey == "a" ? "b" : "a"
-            selection.key = activeKey
+            show(activeKey)
             let oldGeneration = previousGeneration
             try await waitUntil(timeout: .seconds(3)) {
                 hostingView.layoutSubtreeIfNeeded()
-                return (recorder.pages[activeKey]?.generation ?? 0) > oldGeneration
-                    && recorder.pages[parkedKey]?.generation == 0
-                    && recorder.pages[activeKey]?.scrollView != nil
-                    && recorder.pages[parkedKey]?.scrollView != nil
+                return (page(activeKey)?.entryGeneration ?? 0) > oldGeneration
+                    && page(parkedKey)?.entryGeneration == 0
+                    && scroll(activeKey) != nil
+                    && scroll(parkedKey) != nil
             }
-            let activePage = try #require(recorder.pages[activeKey])
-            previousGeneration = activePage.generation
-            let activeScrollView = try #require(activePage.scrollView)
-            let parkedScrollView = try #require(recorder.pages[parkedKey]?.scrollView)
+            let activePage = try #require(page(activeKey))
+            previousGeneration = activePage.entryGeneration
+            let activeScrollView = try #require(scroll(activeKey))
+            let parkedScrollView = try #require(scroll(parkedKey))
             #expect(activeScrollView !== parkedScrollView)
             #expect(!activeScrollView.hasVerticalScroller, "The arriving page must hide its native indicator")
             #expect(!parkedScrollView.hasVerticalScroller, "The parked page must hide its native indicator")
@@ -83,15 +102,15 @@ struct ToolPageScrollAdversarialTests {
             #expect(activeScrollView.contentView.bounds.origin.y == 30)
         }
 
-        let activeScrollView = try #require(recorder.pages["a"]?.scrollView)
-        let parkedScrollView = try #require(recorder.pages["b"]?.scrollView)
+        let activeScrollView = try #require(scroll("a"))
+        let parkedScrollView = try #require(scroll("b"))
         try await waitUntil(timeout: .seconds(IndexPageArrivalScrollerSuppressor.settleDelay + 2)) {
             hostingView.layoutSubtreeIfNeeded()
             return activeScrollView.hasVerticalScroller
         }
         #expect(activeScrollView.autohidesScrollers)
         #expect(!parkedScrollView.hasVerticalScroller, "Cancelled arrivals must not restore a parked indicator")
-        #expect(recorder.pages["b"]?.generation == 0)
+        #expect(page("b")?.entryGeneration == 0)
         let documentView = try #require(activeScrollView.documentView)
         let maxScrollY = documentView.frame.height - activeScrollView.contentView.bounds.height
         #expect(maxScrollY > 1000)
@@ -149,84 +168,5 @@ struct ToolPageScrollAdversarialTests {
                 }
             }
         }
-    }
-}
-
-@MainActor
-private final class ScrollStageSelection: ObservableObject {
-    @Published var key = "a"
-}
-
-@MainActor
-private final class ScrollStageRecorder {
-    struct Page {
-        let generation: Int
-        weak var scrollView: NSScrollView?
-    }
-
-    var pages: [String: Page] = [:]
-}
-
-@MainActor
-private struct ScrollStageHost: View {
-    @ObservedObject var selection: ScrollStageSelection
-    let recorder: ScrollStageRecorder
-
-    var body: some View {
-        ToolPageStage(target: .tool(ToolID(rawValue: selection.key))) { pageKey in
-            if case .tool(let id) = pageKey.payload {
-                IndexPage("Stage \(id.rawValue)", subtitle: "Native scroll lifecycle", layout: .scroll) {
-                    VStack(spacing: 20) {
-                        ForEach(0..<30) { row in
-                            Text("\(id.rawValue): \(row)").frame(height: 60)
-                        }
-                    }
-                    .background(ScrollStageNativeProbe(key: id.rawValue, recorder: recorder))
-                }
-            }
-        }
-    }
-}
-
-@MainActor
-private struct ScrollStageNativeProbe: NSViewRepresentable {
-    let key: String
-    let recorder: ScrollStageRecorder
-    @Environment(\.toolPageEntryGeneration) private var generation
-
-    func makeNSView(context: Context) -> ScrollStageProbeView {
-        ScrollStageProbeView()
-    }
-
-    func updateNSView(_ view: ScrollStageProbeView, context: Context) {
-        let currentGeneration = generation
-        view.onRefresh = { [weak recorder] scrollView in
-            recorder?.pages[key] = ScrollStageRecorder.Page(
-                generation: currentGeneration,
-                scrollView: scrollView
-            )
-        }
-        view.refresh()
-    }
-}
-
-@MainActor
-private final class ScrollStageProbeView: NSView {
-    var onRefresh: ((NSScrollView?) -> Void)?
-
-    override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        refresh()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        refresh()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    func refresh() {
-        onRefresh?(enclosingScrollView)
     }
 }

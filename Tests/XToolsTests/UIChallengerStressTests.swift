@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 import XToolsCore
@@ -151,16 +150,21 @@ struct ChallengerUIStressTests {
             "99999999999999999999999999999999999999999999999999"
         ]
         
+        let owner = ToolPageController(nibName: nil, bundle: nil)
+        let hero = NumberConversionValue(owner: owner)
+        hero.frame = NSRect(x: 0, y: 0, width: 400, height: 120)
         for val in extremeValues {
-            let hero = IndexHeroStat(value: val, copyable: true)
-            #expect(!hero.value.isEmpty)
+            hero.display(val)
+            hero.layoutSubtreeIfNeeded()
+            #expect(hero.value.stringValue == val)
+            #expect(hero.value.maximumNumberOfLines == 1)
+            #expect(hero.bounds.contains(hero.value.frame))
+            let scale = (hero.value.font?.pointSize ?? 0) / ToolFonts.heroValue.pointSize
+            #expect(scale == (val.count > 10 ? 0.5 : 1))
         }
-        
-        // 验证 lineLimit 为 1 且 minimumScaleFactor 为 0.5
-        let lineLimit = 1
-        let minimumScaleFactor: CGFloat = 0.5
-        #expect(lineLimit == 1, "Hero stat text must be restricted to 1 line to prevent card height blowout")
-        #expect(minimumScaleFactor == 0.5, "Hero stat text must scale down to 50% before truncating")
+        hero.frame.size.width = 3200
+        hero.layoutSubtreeIfNeeded()
+        #expect(hero.value.font?.pointSize == ToolFonts.heroValue.pointSize)
     }
 
     // MARK: - 5. DashboardView 自适应网格在 800/960/1024/1200/1440 下防截断验证

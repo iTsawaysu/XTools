@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 enum ToolFeedbackTone: Equatable {
     case success
@@ -19,9 +18,6 @@ enum ToolFeedbackTone: Equatable {
             return "info.circle.fill"
         }
     }
-
-    var tint: Color { Color(nsColor: nativeTint) }
-    var softFill: Color { Color(nsColor: nativeSoftFill) }
 
     var nativeTint: NSColor {
         switch self {
@@ -68,19 +64,6 @@ enum ToolFeedbackTone: Equatable {
             return 2.0
         case .warning, .error:
             return 4.0
-        }
-    }
-
-    var workspaceDiagnosticPriority: Int {
-        switch self {
-        case .success:
-            return 0
-        case .info:
-            return 1
-        case .warning:
-            return 2
-        case .error:
-            return 3
         }
     }
 }
