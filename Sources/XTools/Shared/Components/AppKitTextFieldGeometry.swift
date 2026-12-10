@@ -232,13 +232,10 @@ class IndexPaddedTextField: NSTextField {
     }
 
     func setStringFromExternalBinding(_ newValue: String) {
-        let manager = (cell as? IndexPaddedTextFieldCell)?.isolatedUndoManager
-        manager?.disableUndoRegistration()
-        defer {
-            manager?.enableUndoRegistration()
-            manager?.removeAllActions()
-        }
+        // NSTextField 替换正在编辑的文本时会重置撤销管理器的注册状态。
+        // 以替换后的文本为新基线，避免重复启用注册。
         stringValue = newValue
+        (cell as? IndexPaddedTextFieldCell)?.isolatedUndoManager?.removeAllActions()
     }
 
     override func resetCursorRects() {

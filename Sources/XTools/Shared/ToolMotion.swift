@@ -419,6 +419,8 @@ enum ToolMotion {
         }
 
         static var controlFeedback: AppKitMotion { motion(Duration.micro, Curve.standardControlPoints) }
+        static var paletteOpen: AppKitMotion { motion(Duration.quick, Curve.standardControlPoints) }
+        static var paletteClose: AppKitMotion { motion(Duration.exit, Curve.standardControlPoints) }
         static var segmentedCursor: AppKitMotion { motion(Duration.base, Curve.standardControlPoints) }
         static var toastEnter: AppKitMotion { motion(Duration.base, Curve.enterControlPoints) }
         static var toastExit: AppKitMotion { motion(Duration.exit, Curve.exitControlPoints) }

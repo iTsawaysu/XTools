@@ -1,4 +1,5 @@
-import SwiftUI
+import Combine
+import Foundation
 
 /// One mounted palette session owns query, active-row state, and the current
 /// row snapshot. Native editing updates this reference synchronously, so Return

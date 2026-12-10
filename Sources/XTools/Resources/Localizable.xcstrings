@@ -3148,6 +3148,9 @@
     "搜索时保持展开": {
       "extractionState": "manual"
     },
+    "↑↓ 浏览，↩ %@，esc 关闭": {
+      "extractionState": "manual"
+    },
     "主题，当前%@": {
       "extractionState": "manual"
     },

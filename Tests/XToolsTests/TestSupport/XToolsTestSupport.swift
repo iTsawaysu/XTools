@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 
@@ -197,5 +198,19 @@ func sourcePackageRoot() throws -> URL {
             throw MissingPackageRootError()
         }
         current = parent
+    }
+}
+
+@MainActor
+extension NSWindow {
+    /// 遍历窗口实际报告的辅助功能节点，避免把隐藏标记当作读屏结果。
+    func exposesToAccessibility(_ target: NSView) -> Bool {
+        func contains(_ node: NSObject) -> Bool {
+            // AppKit 的文本输入框可能由对应的 NSCell 作为 AXTextField 出现在窗口树中。
+            if node === target || node === (target as? NSControl)?.cell { return true }
+            let children = (node as AnyObject).accessibilityChildren?() ?? []
+            return children.compactMap { $0 as? NSObject }.contains { contains($0) }
+        }
+        return contains(self)
     }
 }

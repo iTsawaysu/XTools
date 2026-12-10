@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 struct CommandPaletteVisibilityGeometry: Equatable {
     let opacity: Double

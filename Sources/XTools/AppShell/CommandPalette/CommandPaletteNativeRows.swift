@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 struct CommandPaletteRevealRequest: Equatable {
     let id: String
@@ -8,81 +7,12 @@ struct CommandPaletteRevealRequest: Equatable {
     let session: Int
 }
 
-/// Value inputs of one row attachment; equality short-circuits redundant
-/// `updateNSView` configuration passes (closures are excluded on purpose —
-/// they are behaviorally identical per row).
+/// 上次绑定的结果行，供同一会话中的列表重用。
 struct CommandPaletteRowInputs: Equatable {
     let itemID: String
     let selectableIndex: Int?
     let session: Int
     let interactionEnabled: Bool
-    let revealRequest: CommandPaletteRevealRequest?
-}
-
-struct CommandPaletteRowAttachment: NSViewRepresentable {
-    let itemID: String
-    let selectableIndex: Int?
-    let registry: CommandPaletteRevealRegistry
-    let session: Int
-    let interactionEnabled: Bool
-    let revealRequest: CommandPaletteRevealRequest?
-    let pointerMovementTracker: CommandPalettePointerMovementTracker
-    let onMouseMove: () -> Void
-
-    func makeNSView(context: Context) -> CommandPaletteRevealView {
-        CommandPaletteTrace.count(.revealMake)
-        let view = CommandPaletteRevealView()
-        view.traceSession = CommandPaletteTrace.currentSession
-        return view
-    }
-
-    func updateNSView(_ view: CommandPaletteRevealView, context: Context) {
-        view.traceSession = session
-        // Arrow navigation re-evaluates every row's attachment (the reveal
-        // request and active state change per keystroke). configure() is
-        // idempotent bookkeeping, so unchanged inputs skip it — per-keystroke
-        // native work stays proportional to the rows that actually moved.
-        if view.lastConfiguredInputs == CommandPaletteRowInputs(
-            itemID: itemID,
-            selectableIndex: selectableIndex,
-            session: session,
-            interactionEnabled: interactionEnabled,
-            revealRequest: revealRequest
-        ) {
-            return
-        }
-        CommandPaletteTrace.count(.revealUpdate, session: view.traceSession)
-        view.configure(
-            itemID: itemID,
-            selectableIndex: selectableIndex,
-            registry: registry,
-            session: session,
-            interactionEnabled: interactionEnabled,
-            pointerMovementTracker: pointerMovementTracker,
-            onMouseMove: onMouseMove
-        )
-        view.lastConfiguredInputs = CommandPaletteRowInputs(
-            itemID: itemID,
-            selectableIndex: selectableIndex,
-            session: session,
-            interactionEnabled: interactionEnabled,
-            revealRequest: revealRequest
-        )
-
-        // View-level reveal on this update pass deliberately does NOT call
-        // `rebindIfNeeded`: it only serves the pointer-move source and drives
-        // the row view in hand — no registry lookup — so the deferred-tick
-        // rebind stays off the SwiftUI update path. The registry-resolving
-        // paths (`revealImmediately`, visibility queries) keep their
-        // synchronous rebind where correctness requires it.
-        guard let revealRequest, revealRequest.id == itemID else { return }
-        view.reveal(request: revealRequest)
-    }
-
-    static func dismantleNSView(_ view: CommandPaletteRevealView, coordinator: ()) {
-        CommandPaletteTrace.count(.revealDismantle, session: view.traceSession)
-        view.unregister()
-    }
 }
 
 @MainActor
@@ -514,7 +444,7 @@ final class CommandPaletteRevealRegistry: NSObject {
 final class CommandPaletteRevealView: NSView {
     /// Inputs of the last applied `configure` pass (see
     /// `CommandPaletteRowInputs`).
-    var lastConfiguredInputs: CommandPaletteRowInputs?
+    private(set) var lastConfiguredInputs: CommandPaletteRowInputs?
     private var lastRevealRequest: CommandPaletteRevealRequest?
     private var scheduledRevealRetryRequest: CommandPaletteRevealRequest?
     private weak var registry: CommandPaletteRevealRegistry?
@@ -523,7 +453,6 @@ final class CommandPaletteRevealView: NSView {
     private var session: Int?
     private var wantsInteraction = false
     private var interactionEnabled = false
-    var traceSession: Int?
     var pointerMovementTracker: CommandPalettePointerMovementTracker?
     var onMouseMove: (() -> Void)?
     private var mouseTrackingArea: NSTrackingArea?
@@ -545,6 +474,10 @@ final class CommandPaletteRevealView: NSView {
             unregister()
         }
 
+        lastConfiguredInputs = CommandPaletteRowInputs(
+            itemID: itemID, selectableIndex: selectableIndex,
+            session: session, interactionEnabled: interactionEnabled
+        )
         self.itemID = itemID
         self.selectableIndex = selectableIndex
         self.registry = registry
@@ -566,6 +499,7 @@ final class CommandPaletteRevealView: NSView {
         suspendInteraction(session: session, clearsPointerBaseline: false)
         registry?.unregister(itemID: itemID, view: self)
         registry = nil
+        lastConfiguredInputs = nil
         itemID = nil
         selectableIndex = nil
         session = nil

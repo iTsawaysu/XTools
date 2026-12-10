@@ -1,8 +1,7 @@
 import AppKit
-import SwiftUI
 
 @MainActor
-final class CommandPaletteContentLifecycle: ObservableObject, CommandPalettePresentationLifecycle {
+final class CommandPaletteContentLifecycle: CommandPalettePresentationLifecycle {
     let revealRegistry = CommandPaletteRevealRegistry()
     let pointerMovementTracker = CommandPalettePointerMovementTracker()
     private(set) var sessionRevealRequest: CommandPaletteRevealRequest?
@@ -34,34 +33,20 @@ final class CommandPaletteContentLifecycle: ObservableObject, CommandPalettePres
     }
 
     func commandPaletteDidOpen(session: Int) {
-        withTransaction(ToolMotion.disabledTransaction) {
-            sessionModel?.beginSession(session, actions: baseActions)
-            resume(session: session)
-            // The persistent native field resets with the session while the
-            // panel is still invisible: the text is cleared here (beginSession
-            // already reset the model query) and focus scheduling is re-armed
-            // after the previous session's close invalidation.
-            if let searchField {
-                AppKitSearchFieldLifecycle.replaceText(in: searchField, with: "")
-            }
+        sessionModel?.beginSession(session, actions: baseActions)
+        resume(session: session)
+        // 重用编辑器时先清理查询和撤销历史。字段尚未挂到窗口时由挂接回调补焦点。
+        if let field = searchField {
+            AppKitSearchFieldLifecycle.replaceText(in: field, with: "")
             searchCoordinator?.rearmFocusRequests()
-            // Enable the persistent field ahead of the SwiftUI update pass and
-            // attempt focus on this runloop turn — waiting for the scheduled
-            // retry chain used to leave the first ~50ms of the open arc
-            // without a cursor. A failed attempt (the first open has no
-            // window yet) falls through to the [0.05, 0.15] retry chain; a
-            // succeeded one makes those retries no-ops (already first
-            // responder with the field editor owned).
-            if let field = searchField {
-                field.isEnabled = true
-                field.window?.makeFirstResponder(field)
-            }
-            sessionRevealRequest = makeRevealRequest(
-                source: .openReset,
-                snapshot: sessionModel?.snapshot,
-                session: session
-            )
+            field.isEnabled = true
+            field.window?.makeFirstResponder(field)
         }
+        sessionRevealRequest = makeRevealRequest(
+            source: .openReset,
+            snapshot: sessionModel?.snapshot,
+            session: session
+        )
     }
 
     func prepareSessionIfNeeded(session: Int) {

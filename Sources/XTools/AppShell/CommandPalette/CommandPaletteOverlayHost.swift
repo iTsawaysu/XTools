@@ -1,10 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Stable lightweight observer for presentation-only state. The first open
-/// creates one retained palette tree; later sessions reset its local model while
-/// its native row identities remain stable.
-struct CommandPaletteOverlayHost: View {
+/// 过渡宿主只转发窗口会话，输入和选择不经过根视图。
+struct CommandPaletteOverlayHost: NSViewRepresentable {
     @ObservedObject var presentation: CommandPalettePresentationModel
     let registry: ToolRegistry
     let baseActions: [CommandActionEntry]
@@ -14,129 +12,131 @@ struct CommandPaletteOverlayHost: View {
     let onRunCommand: (CommandActionID) -> Void
     let onRequestFocus: () -> Void
     let onDismiss: () -> Void
-    /// Explicit animated visibility progress. `presentation.shows` alone
-    /// never paints the panel: progress only reaches 1 through the animated
-    /// state change below, so a full-bright first frame (the intermittent
-    /// white flash under load) is structurally impossible.
-    @State private var presentationProgress: CGFloat = 0
 
-    var body: some View {
-        Color.clear
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .modifier(CommandPalettePresentationMotionModifier(
-                progress: presentationProgress,
-                isPresented: presentation.shows,
-                reduceMotion: reduceMotion,
-                traceSession: presentation.shows
-                    ? presentation.session
-                    : max(0, presentation.session - 1),
-                scrim: CommandPaletteScrim(onDismiss: onDismiss),
-                palette: Group {
-                    if presentation.hasPresented {
-                        let presentationSession = presentation.session
-                        CommandPaletteView(
-                            presentation: presentation,
-                            registry: registry,
-                            actions: baseActions,
-                            isPresented: presentation.shows,
-                            focusToken: presentation.focusToken,
-                            presentationSession: presentationSession,
-                            canRequestSearchFocus: {
-                                presentation.shows
-                                    && presentation.session == presentationSession
-                            },
-                            usage: usage,
-                            onSelectTool: onSelectTool,
-                            onRunCommand: onRunCommand,
-                            onRequestFocus: onRequestFocus,
-                            onDismiss: onDismiss
-                        )
-                        .transition(.identity)
-                    }
-                }
-            ))
-        // One directional arc per toggle, applied where the state changes:
-        // withAnimation on the explicit progress makes the interpolation
-        // ride the same transaction as the flip, so late or loaded runloop
-        // turns can never render the target value unanimated (the white
-        // flash), and rapid reversals retarget the in-flight progress.
-        .onChange(of: presentation.shows) { _, shows in
-            withToolAnimation(
-                shows
-                    ? ToolMotion.PaletteMotion.open
-                    : ToolMotion.PaletteMotion.close,
-                reduceMotion: reduceMotion
-            ) {
-                presentationProgress = shows ? 1 : 0
+    func makeNSView(context: Context) -> CommandPaletteOverlayView {
+        CommandPaletteOverlayView()
+    }
+
+    func updateNSView(_ view: CommandPaletteOverlayView, context: Context) {
+        view.update(
+            presentation: presentation, registry: registry, actions: baseActions,
+            usage: usage, reduceMotion: reduceMotion,
+            callbacks: .init(selectTool: onSelectTool, runCommand: onRunCommand,
+                             requestFocus: onRequestFocus, dismiss: onDismiss)
+        )
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: CommandPaletteOverlayView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    static func dismantleNSView(_ view: CommandPaletteOverlayView, coordinator: ()) {
+        view.detach()
+    }
+}
+
+/// 遮罩与内容共用一个透明度，反复切换时由 AppKit 从当前值继续。
+final class CommandPaletteOverlayView: NSView {
+    private var palette: CommandPaletteView?
+    private var shownSession: Int?
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        isHidden = true
+        alphaValue = 0
+        setAccessibilityHidden(true)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(
+        presentation: CommandPalettePresentationModel, registry: ToolRegistry, actions: [CommandActionEntry],
+        usage: any PaletteUsageScoring, reduceMotion: Bool, callbacks: CommandPaletteCallbacks
+    ) {
+        if let palette, palette.presentation !== presentation { detach() }
+        if presentation.shows { isHidden = false }
+        if palette == nil, presentation.shows {
+            let panel = CommandPaletteView(
+                presentation: presentation, registry: registry, actions: actions, usage: usage, callbacks: callbacks
+            )
+            palette = panel
+            positionPanel()
+        }
+        guard let palette else { return }
+        let nextSession = presentation.shows ? presentation.session : nil
+        let previous = shownSession
+        shownSession = nextSession
+        palette.update(actions: actions, callbacks: callbacks)
+        if palette.superview == nil {
+            // 挂窗前准备好会话，首帧字段即可接管焦点和待重放的按键。
+            addSubview(palette)
+            CommandPaletteTrace.appeared(session: presentation.session)
+        }
+        guard previous != nextSession else { return }
+        let session = nextSession ?? palette.session
+        let shown = nextSession != nil
+        setAccessibilityHidden(!shown)
+        let geometry = CommandPaletteVisibilityGeometry.resolve(progress: shown ? 1 : 0, reduceMotion: reduceMotion)
+        CommandPaletteTrace.presentationTransaction(
+            session: session, isPresented: shown, isVisible: shown,
+            hasAnimation: !reduceMotion, disablesAnimations: reduceMotion
+        )
+        if reduceMotion {
+            isHidden = !shown
+            alphaValue = geometry.opacity
+            CommandPaletteTrace.presentationProgress(session: session, isPresented: shown, progress: alphaValue)
+        } else {
+            let motion = shown ? ToolMotion.AppKitPreset.paletteOpen : ToolMotion.AppKitPreset.paletteClose
+            motion.animate {
+                animator().alphaValue = geometry.opacity
+            } completion: { [weak self] in
+                guard let self, self.shownSession == nextSession else { return }
+                self.isHidden = !shown
+                CommandPaletteTrace.presentationProgress(session: session, isPresented: shown, progress: self.alphaValue)
             }
         }
     }
-}
 
-/// This lightweight shell exists before the first command-palette session.
-/// Only its `progress` animates, so the first mount and every warm reopen share
-/// the same interpolation path without mirroring presentation state locally.
-private struct CommandPalettePresentationMotionModifier<
-    Scrim: View,
-    Palette: View
->: @MainActor AnimatableModifier {
-    var progress: CGFloat
-    let isPresented: Bool
-    let reduceMotion: Bool
-    let traceSession: Int
-    let scrim: Scrim
-    let palette: Palette
-
-    var animatableData: CGFloat {
-        get { progress }
-        set {
-            progress = newValue
-            CommandPaletteTrace.presentationProgress(
-                session: traceSession,
-                isPresented: isPresented,
-                progress: newValue
-            )
-        }
+    func detach() {
+        shownSession = nil
+        palette?.tearDown()
+        palette?.removeFromSuperview()
+        palette = nil
+        isHidden = true
+        alphaValue = 0
+        setAccessibilityHidden(true)
     }
 
-    func body(content: Content) -> some View {
-        let geometry = CommandPaletteVisibilityGeometry.resolve(
-            progress: progress,
-            reduceMotion: reduceMotion
-        )
-        ZStack {
-            content
-                .zIndex(0)
-
-            // The scrim rides the same single progress interpolation as the
-            // panel with a 0.30 dim ceiling: one animatable owner keeps rapid
-            // open/close reversals continuous instead of queueing a second
-            // directional scrim animation beside the panel arc.
-            scrim
-                .opacity(geometry.opacity * 0.30)
-                .allowsHitTesting(isPresented)
-                .accessibilityHidden(!isPresented)
-                .zIndex(1)
-
-            palette
-                .opacity(geometry.opacity)
-                .offset(y: geometry.offsetY)
-                .zIndex(2)
-        }
+    override func layout() {
+        super.layout()
+        positionPanel()
     }
-}
 
-private struct CommandPaletteScrim: View {
-    let onDismiss: () -> Void
+    private func positionPanel() {
+        guard let palette else { return }
+        palette.setFrameOrigin(NSPoint(x: bounds.midX - palette.frame.width / 2,
+                                      y: bounds.midY - palette.frame.height / 2))
+    }
 
-    var body: some View {
-        // The dim amount (0.30 ceiling) is applied by the presentation
-        // motion modifier through the shared progress, so the scrim itself
-        // stays a plain full-window black layer.
-        Color.black
-            .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onDismiss)
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(0.30).setFill()
+        dirtyRect.fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard palette?.isLive == true else { return nil }
+        return super.hitTest(point)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let palette, palette.isLive, !palette.frame.contains(convert(event.locationInWindow, from: nil)) else {
+            return
+        }
+        palette.callbacks.dismiss()
     }
 }

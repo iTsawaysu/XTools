@@ -7,6 +7,90 @@ import Testing
 @Suite(.serialized)
 struct CommandPalettePresentationTests {
     @Test @MainActor
+    func resultButtonsFollowTheQueryAndRejectOldActionsAfterRemoval() async throws {
+        let fixture = try Fixture(reduceMotion: true)
+        defer { fixture.dispose() }
+        fixture.viewModel.openCommandPalette()
+        let field = try await Self.waitForReadyField(in: fixture)
+        let delegate = try #require(field.delegate)
+        let panel = try #require(field.superview as? CommandPaletteView)
+        let scroll = try #require(panel.subviews.compactMap { $0 as? NSScrollView }.first)
+        let document = try #require(scroll.documentView)
+        let initialTool = fixture.viewModel.selectedToolID
+        let expected = try #require(ToolRegistry.default.matchingTools(query: "jwt").first?.id)
+        let before = try #require(document.subviews.compactMap { $0 as? CommandPaletteRow }
+            .first { $0.item.toolID == expected })
+        Self.replaceText("jwt", in: field, delegate: delegate)
+        let rows = document.subviews.compactMap { $0 as? CommandPaletteRow }
+        try #require(rows.count == 1)
+        #expect(rows[0] === before)
+        #expect(rows[0].accessibilityRole() == .button)
+        #expect(rows[0].accessibilityLabel()?.contains("JWT") == true)
+        #expect(rows[0].isAccessibilitySelected())
+        #expect(scroll.frame.height == 420)
+        Self.replaceText("xtools-no-match-0987654321", in: field, delegate: delegate)
+        #expect(before.window == nil)
+        #expect(before.sendAction(before.action, to: before.target))
+        #expect(fixture.viewModel.selectedToolID == initialTool)
+        #expect(fixture.viewModel.showsCommandPalette)
+        let clear = try #require(document.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }
+            .first { $0.accessibilityIdentifier() == "command-palette.empty.clear" })
+        #expect(clear.sendAction(clear.action, to: clear.target))
+        #expect(field.stringValue.isEmpty)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        let manager = try #require(editor.undoManager)
+        #expect(editor.string.isEmpty)
+        #expect(!manager.canUndo && !manager.canRedo)
+        #expect(manager.isUndoRegistrationEnabled)
+        #expect(scroll.frame.height == 420)
+        let restored = try #require(document.subviews.compactMap { $0 as? CommandPaletteRow }
+            .first { $0.item.toolID == expected })
+        #expect(restored.sendAction(restored.action, to: restored.target))
+        #expect(fixture.viewModel.selectedToolID == expected)
+        #expect(!fixture.viewModel.showsCommandPalette)
+    }
+
+    @Test @MainActor
+    func nativeOverlayTracksWindowSizeAndClosesOnlyFromTheBackdrop() async throws {
+        let fixture = try Fixture(reduceMotion: true, inspectAccessibility: true)
+        defer { fixture.dispose() }
+        fixture.viewModel.openCommandPalette()
+        let field = try await Self.waitForReadyField(in: fixture)
+        let panel = try #require(field.superview as? CommandPaletteView)
+        let overlay = try #require(panel.superview as? CommandPaletteOverlayView)
+        #expect(panel.frame.width == 560)
+        #expect(overlay.alphaValue == 1)
+        #expect(fixture.window.exposesToAccessibility(field))
+        fixture.window.setContentSize(NSSize(width: 1020, height: 680))
+        try await Self.waitForCondition(label: "window-sized palette backdrop") {
+            fixture.flush()
+            return overlay.frame.size == fixture.hostingView.bounds.size &&
+                panel.frame.midX == overlay.bounds.midX && panel.frame.midY == overlay.bounds.midY
+        }
+        func click(at point: NSPoint) throws {
+            let event = try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: overlay.convert(point, to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: fixture.window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            overlay.mouseDown(with: event)
+        }
+        try click(at: NSPoint(x: panel.frame.midX, y: panel.frame.midY))
+        #expect(fixture.viewModel.showsCommandPalette)
+        let corner = NSPoint(x: 16, y: 16)
+        let hitPoint = overlay.convert(corner, to: overlay.superview)
+        #expect(overlay.hitTest(hitPoint) === overlay)
+        try click(at: corner)
+        #expect(!fixture.viewModel.showsCommandPalette)
+        #expect(overlay.hitTest(hitPoint) == nil)
+        try await Self.waitForCondition(label: "hidden native overlay") {
+            fixture.flush()
+            return overlay.alphaValue == 0 && overlay.isAccessibilityHidden()
+        }
+        #expect(!fixture.window.exposesToAccessibility(field))
+    }
+
+    @Test @MainActor
     func realRootWindowAttachesLaysOutFocusesAndSuspendsRetainedPalette() async throws {
         let fixture = try Fixture()
         defer { fixture.dispose() }
@@ -856,7 +940,7 @@ final class CommandPaletteWindowFixture {
     let hostingView: NSHostingView<AnyView>
     let window: NSWindow
 
-    init(reduceMotion: Bool = false, initialFavorites: [ToolID] = []) throws {
+    init(reduceMotion: Bool = false, initialFavorites: [ToolID] = [], inspectAccessibility: Bool = false) throws {
         suiteName = "CommandPalettePresentationTests.\(UUID().uuidString)"
         defaults = try #require(UserDefaults(suiteName: suiteName))
         if !initialFavorites.isEmpty {
@@ -865,11 +949,12 @@ final class CommandPaletteWindowFixture {
         viewModel = RootViewModel()
         viewModel.selectedToolID = ToolID(rawValue: "base64-file-converter")
         pasteboard = NSPasteboard.withUniqueName()
-        hostingView = NSHostingView(rootView: AnyView(
-            RootView(viewModel: viewModel, defaults: defaults)
-                .environment(\._accessibilityReduceMotion, reduceMotion)
-                .environment(\.toolPasteboard, pasteboard)
-        ))
+        let content = RootView(viewModel: viewModel, defaults: defaults)
+            .environment(\._accessibilityReduceMotion, reduceMotion)
+            .environment(\.toolPasteboard, pasteboard)
+        // 无辅助功能客户端时，SwiftUI 宿主默认不发布其内部的 AppKit 子树。
+        let root = inspectAccessibility ? AnyView(content.environment(\.accessibilityEnabled, true)) : AnyView(content)
+        hostingView = NSHostingView(rootView: root)
         hostingView.frame = NSRect(x: 0, y: 0, width: 1_200, height: 800)
         window = NSWindow(
             contentRect: hostingView.frame,

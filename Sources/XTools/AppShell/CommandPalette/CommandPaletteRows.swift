@@ -1,177 +1,180 @@
-import SwiftUI
+import AppKit
 
-/// Raycast/Linear-style section header: left-aligned group label with the
-/// section's row count, aligned to the row icon column.
-struct CommandPaletteSectionTitle: View {
-    let text: String
-    let count: Int?
+/// 同类结果保留按钮、辅助功能身份和滚动登记。文字高亮直接使用搜索引擎的索引。
+final class CommandPaletteRow: NSButton {
+    let reveal = CommandPaletteRevealView()
+    private weak var palette: CommandPaletteView?
+    private(set) var item: CommandPaletteRowProjection
+    private var heading = NSAttributedString(string: "")
+    private var detail: NSAttributedString?
+    private var symbol: NSImage?
+    private var active = false
+    private var keyboard = false
+    override var isFlipped: Bool { true }
 
-    init(_ text: String, count: Int? = nil) {
-        self.text = text
-        self.count = count
+    init(_ item: CommandPaletteRowProjection, palette: CommandPaletteView) {
+        self.item = item
+        self.palette = palette
+        super.init(frame: .zero)
+        isBordered = false
+        title = ""
+        focusRingType = .none
+        target = self
+        action = #selector(activate)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityIdentifier("command-palette." + item.id)
+        reveal.setAccessibilityElement(false)
+        addSubview(reveal)
+        CommandPaletteTrace.count(.revealMake, session: palette.session)
     }
 
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(text)
-                .font(ToolTypography.groupHeader)
-                .foregroundStyle(ToolTheme.textTertiary)
-            if let count {
-                Text(count.formatted())
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(ToolTheme.textTertiary)
-            }
-            Spacer(minLength: 0)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func activate() {
+        guard let palette, reveal.lastConfiguredInputs?.session == palette.session else { return }
+        palette.activate(item)
+    }
+
+    func configure(_ item: CommandPaletteRowProjection, in snapshot: CommandPaletteRowSnapshot) {
+        guard let palette else { return }
+        let annotation = snapshot.subtitleAnnotation(for: item)
+        let text: String
+        let subtitle: String?
+        let systemImage: String
+        switch item {
+        case .tool(let entry):
+            text = entry.title
+            subtitle = annotation?.text ?? entry.categoryTitle
+            systemImage = entry.systemImage
+        case .command(let entry):
+            text = entry.title
+            subtitle = entry.subtitle
+            systemImage = entry.systemImage
+        case .sectionTitle, .empty:
+            return
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 10)
-        .padding(.bottom, 3)
-        .accessibilityElement(children: .combine)
+
+        self.item = item
+        heading = Self.highlighted(text, ranges: snapshot.titleHighlightRanges(for: item),
+                                   font: ToolFonts.bodyLarge, color: ToolPalette.textPrimary)
+        detail = subtitle.map {
+            Self.highlighted($0, ranges: annotation?.highlightRanges ?? [],
+                             font: ToolFonts.caption(), color: ToolPalette.textTertiary)
+        }
+        symbol = NSImage(systemSymbolName: systemImage, accessibilityDescription: nil)
+        setAccessibilityLabel([text, subtitle].compactMap { $0 }.joined(separator: "、"))
+        needsDisplay = true
+
+        let index = snapshot.selectableIndex(of: item)
+        reveal.frame = bounds.insetBy(dx: 0, dy: 1)
+        let inputs = CommandPaletteRowInputs(itemID: item.id, selectableIndex: index,
+                                             session: palette.session, interactionEnabled: true)
+        guard inputs != reveal.lastConfiguredInputs else { return }
+        CommandPaletteTrace.count(.revealUpdate, session: palette.session)
+        let lifecycle = palette.contentLifecycle
+        reveal.configure(
+            itemID: item.id, selectableIndex: index, registry: lifecycle.revealRegistry,
+            session: palette.session, interactionEnabled: true,
+            pointerMovementTracker: lifecycle.pointerMovementTracker
+        ) { [weak self] in
+            guard let self else { return }
+            self.palette?.setActiveItem(self.item)
+        }
+    }
+
+    func select(_ active: Bool, keyboard: Bool) {
+        guard self.active != active || self.keyboard != keyboard else { return }
+        self.active = active
+        self.keyboard = keyboard
+        setAccessibilitySelected(active)
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if active {
+            CommandPaletteSelectionHighlight.draw(in: bounds, keyboard: keyboard)
+        }
+        if isHighlighted {
+            let radius = ToolMetrics.CornerRadius.field
+            ToolPalette.hoverFill.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        }
+
+        let box = NSRect(x: 8, y: bounds.midY - 12, width: 24, height: 24)
+        let radius = ToolMetrics.CornerRadius.nestedControl
+        (active ? ToolPalette.accentSoft : ToolPalette.chipBed).setFill()
+        NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
+        let ink = active ? ToolPalette.accentHover : ToolPalette.textSecondary
+        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.tool, weight: .regular)
+            .applying(.init(paletteColors: [ink]))
+        if let image = symbol?.withSymbolConfiguration(config) {
+            let scale = min(1, 21 / max(1, image.size.width), 21 / max(1, image.size.height))
+            let width = image.size.width * scale
+            let height = image.size.height * scale
+            let target = NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
+            image.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+
+        let height = heading.size().height
+        let detailsHeight = detail.map { $0.size().height + 1 } ?? 0
+        var line = NSRect(x: box.maxX + 10, y: bounds.midY - (height + detailsHeight) / 2,
+                          width: max(0, bounds.width - (active ? 74 : 50)), height: height)
+        heading.draw(in: line)
+        if let detail {
+            line.origin.y = line.maxY + 1
+            line.size.height = detailsHeight - 1
+            detail.draw(in: line)
+        }
+        if active {
+            ("↩" as NSString).draw(at: CGPoint(x: bounds.maxX - 20, y: bounds.midY - 7), withAttributes: [
+                .font: ToolFonts.caption(), .foregroundColor: ToolPalette.textTertiary
+            ])
+        }
+    }
+
+    private static func highlighted(
+        _ text: String, ranges: [Range<String.Index>], font: NSFont, color: NSColor
+    ) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let value = NSMutableAttributedString(string: text, attributes: [
+            .font: font, .foregroundColor: color, .paragraphStyle: paragraph
+        ])
+        for range in ranges {
+            value.addAttribute(.foregroundColor, value: ToolPalette.accentHover, range: NSRange(range, in: text))
+        }
+        return value
     }
 }
 
-/// Raycast-style bottom hints: the palette's keyboard grammar at a glance.
-/// Bottom hints: the palette's keyboard grammar at a glance. The return
-/// label follows the ACTIVE row's real action — tools jump, commands run —
-/// so the hint never describes a behavior the current selection doesn't have.
-struct CommandPaletteHintsBar: View {
-    /// ↩ 对当前选中行的实际语义（工具＝跳转，命令＝执行）。
-    let returnLabel: String
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ToolDivider()
-            HStack(spacing: 12) {
-                Self.hint(key: "↑↓", label: "浏览")
-                Self.hint(key: "↩", label: returnLabel)
-                Spacer()
-                Self.hint(key: "esc", label: "关闭")
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+final class CommandPaletteHintsBar: ToolSurface {
+    var returnLabel = "跳转" {
+        didSet {
+            setAccessibilityLabel("↑↓ 浏览，↩ \(returnLabel)，esc 关闭")
+            needsDisplay = true
         }
     }
 
-    private static func hint(key: String, label: String) -> some View {
-        HStack(spacing: 5) {
-            IndexKeycap(label: key)
-            Text(label)
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textTertiary)
+    override func draw(_ dirtyRect: NSRect) {
+        ToolPalette.border.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
+        let labels: [NSAttributedString.Key: Any] = [.font: ToolFonts.caption(), .foregroundColor: ToolPalette.textTertiary]
+        var x: CGFloat = 14
+        for (key, title) in [("↑↓", "浏览"), ("↩", returnLabel), ("esc", "关闭")] {
+            let width = ceil((AppKitKeycap.spacedLabel(key) as NSString).size(withAttributes: [.font: ToolFonts.keycap]).width) + 14
+            let size = (title as NSString).size(withAttributes: labels)
+            if key == "esc" { x = bounds.maxX - 14 - width - 5 - size.width }
+            AppKitKeycap.draw(key, in: NSRect(x: x, y: 7.5, width: width, height: 18))
+            x += width + 5
+            (title as NSString).draw(at: NSPoint(x: x, y: bounds.midY - size.height / 2), withAttributes: labels)
+            x += size.width + 12
         }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct CommandPaletteRow: View {
-    let title: String
-    var highlightRanges: [Range<String.Index>] = []
-    let subtitle: String?
-    var subtitleHighlightRanges: [Range<String.Index>] = []
-    let systemImage: String
-    var isActive: Bool = false
-    var isKeyboardActive: Bool = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: systemImage)
-                    .symbolRenderingMode(.monochrome)
-                    .font(.system(size: ToolMetrics.IconSize.tool, weight: .regular))
-                    .foregroundStyle(isActive ? ToolTheme.accentHover : ToolTheme.textSecondary)
-                    // The shared solid-chip bed (Keycap recipe) carries the
-                    // resting icon; the active row swaps to the accent tint.
-                    .frame(width: 24, height: 24)
-                    .background(
-                        isActive ? ToolTheme.accentSoft : ToolTheme.chipBed,
-                        in: RoundedRectangle(
-                            cornerRadius: ToolMetrics.CornerRadius.nestedControl,
-                            style: .continuous
-                        )
-                    )
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(Self.accentHighlighted(
-                        title,
-                        baseColor: ToolTheme.textPrimary,
-                        highlightRanges: highlightRanges
-                    ))
-                        .font(ToolTypography.bodyLarge)
-                        .lineLimit(1)
-
-                    if let subtitle {
-                        Text(Self.accentHighlighted(
-                            subtitle,
-                            baseColor: ToolTheme.textTertiary,
-                            highlightRanges: subtitleHighlightRanges
-                        ))
-                            .font(ToolTypography.caption)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer()
-
-                if isActive {
-                    Text("↩")
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textTertiary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 36)
-            .contentShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-            // Selection fill/stroke live in the floating highlight layer
-            // (`CommandPaletteSelectionHighlightLayer`); the row keeps only
-            // the keyboard focus ring.
-            .overlay {
-                if isKeyboardActive {
-                    RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                        .strokeBorder(ToolTheme.focusRing, lineWidth: 1.5)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .toolInteractionFeedback()
-    }
-
-    /// Accent-paints the engine's matched ranges over a base color. Title
-    /// and subtitle ranges arrive prebuilt with the snapshot (one engine
-    /// pass per query, shared with ranking), so rendering never re-runs
-    /// matching and keyword/pinyin-only hits simply paint nothing.
-    static func accentHighlighted(
-        _ text: String,
-        baseColor: Color,
-        highlightRanges: [Range<String.Index>]
-    ) -> AttributedString {
-        guard !highlightRanges.isEmpty else {
-            var plain = AttributedString(text)
-            plain.foregroundColor = baseColor
-            return plain
-        }
-
-        var attributed = AttributedString()
-        var cursor = text.startIndex
-        for range in highlightRanges {
-            if cursor < range.lowerBound {
-                var segment = AttributedString(String(text[cursor..<range.lowerBound]))
-                segment.foregroundColor = baseColor
-                attributed += segment
-            }
-            var matched = AttributedString(String(text[range]))
-            matched.foregroundColor = ToolTheme.accentHover
-            attributed += matched
-            cursor = range.upperBound
-        }
-        if cursor < text.endIndex {
-            var tail = AttributedString(String(text[cursor...]))
-            tail.foregroundColor = baseColor
-            attributed += tail
-        }
-        return attributed
     }
 }
