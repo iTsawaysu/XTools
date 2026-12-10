@@ -505,10 +505,11 @@ extension ToolRegistry {
                 title: "时区查看器",
                 categoryID: .time,
                 systemImage: "globe.americas",
-                keywords: ["timezone", "time", "zone", "world", "时区", "时间"]
-            ) {
-                IndexTimezoneViewerPage()
-            },
+                keywords: ["timezone", "time", "zone", "world", "时区", "时间"],
+                pageFactory: .native { _ in
+                    TimezoneViewerPageController()
+                }
+            ),
             RegisteredTool(
                 id: DateCalcToolWorkspaceModel.toolID,
                 title: "日期计算",
@@ -524,10 +525,11 @@ extension ToolRegistry {
                 title: "计时器",
                 categoryID: .time,
                 systemImage: "timer",
-                keywords: ["timer", "stopwatch", "chronometer", "lap", "计时", "秒表"]
-            ) {
-                IndexChronometerPage()
-            },
+                keywords: ["timer", "stopwatch", "chronometer", "lap", "计时", "秒表"],
+                pageFactory: .native { repository in
+                    ChronometerPageController(workspace: repository.model(for: ChronometerToolWorkspaceModel.key))
+                }
+            ),
 
             // MARK: - 辅助工具
             RegisteredTool(

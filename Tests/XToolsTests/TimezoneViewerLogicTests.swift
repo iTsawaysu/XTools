@@ -8,23 +8,23 @@ struct TimezoneViewerLogicTests {
         let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
         let before = Self.instant("2026-03-08T06:59:59Z")
         let after = Self.instant("2026-03-08T07:00:00Z")
-        #expect(IndexTimezoneViewerPage.clockText(at: before, in: newYork).time == "01:59:59")
-        #expect(IndexTimezoneViewerPage.clockText(at: before, in: tokyo).time == "15:59:59")
-        #expect(IndexTimezoneViewerPage.clockText(at: after, in: newYork).time == "03:00:00")
+        #expect(TimezoneViewerPageController.clockText(at: before, in: newYork).time == "01:59:59")
+        #expect(TimezoneViewerPageController.clockText(at: before, in: tokyo).time == "15:59:59")
+        #expect(TimezoneViewerPageController.clockText(at: after, in: newYork).time == "03:00:00")
         let nextDate = Self.instant("2026-03-08T16:00:00Z")
-        #expect(IndexTimezoneViewerPage.clockText(at: nextDate, in: tokyo).date == "2026-03-09 星期一")
-        #expect(IndexTimezoneViewerPage.clockText(at: nextDate, in: newYork).date == "2026-03-08 星期日")
+        #expect(TimezoneViewerPageController.clockText(at: nextDate, in: tokyo).date == "2026-03-09 星期一")
+        #expect(TimezoneViewerPageController.clockText(at: nextDate, in: newYork).date == "2026-03-08 星期日")
     }
 
     @Test @MainActor func fractionalOffsetsAndRepeatedHour() throws {
         let kathmandu = try #require(TimeZone(identifier: "Asia/Kathmandu"))
-        let midnight = IndexTimezoneViewerPage.clockText(at: Self.instant("2026-01-31T18:15:00Z"), in: kathmandu)
+        let midnight = TimezoneViewerPageController.clockText(at: Self.instant("2026-01-31T18:15:00Z"), in: kathmandu)
         #expect(midnight.time == "00:00:00")
         #expect(midnight.date == "2026-02-01 星期日")
         let newYork = try #require(TimeZone(identifier: "America/New_York"))
         for hour in ["05", "06"] {
             let date = Self.instant("2026-11-01T\(hour):30:00Z")
-            #expect(IndexTimezoneViewerPage.clockText(at: date, in: newYork).time == "01:30:00")
+            #expect(TimezoneViewerPageController.clockText(at: date, in: newYork).time == "01:30:00")
         }
     }
 

@@ -43,10 +43,16 @@ struct PageScrollViewportTests {
             }
             repository.model(for: ChronometerToolWorkspaceModel.key).chronometer = state
             // 计次列表在空态和少量记录时也必须保留原有的剩余工作区高度。
-            try await assertFillsViewport(
-                IndexChronometerPage().environmentObject(repository),
-                size: NSSize(width: 1000, height: 1000), context: "chronometer, \(lapCount) laps"
-            )
+            let controller = ChronometerPageController(workspace: repository.model(for: ChronometerToolWorkspaceModel.key))
+            let size = NSSize(width: 1000, height: 1000)
+            controller.view.frame = NSRect(origin: .zero, size: size)
+            let window = NSWindow(contentViewController: controller)
+            window.isReleasedWhenClosed = false
+            window.setContentSize(size)
+            window.orderFront(nil)
+            defer { window.close() }
+            controller.setEntryGeneration(1)
+            try await checkViewport(controller.view, size: size, context: "chronometer, \(lapCount) laps")
         }
     }
 
@@ -60,7 +66,10 @@ struct PageScrollViewportTests {
         window.contentView = hostingView
         window.orderFront(nil)
         defer { window.close() }
+        try await checkViewport(hostingView, size: size, context: context)
+    }
 
+    private func checkViewport(_ hostingView: NSView, size: NSSize, context: String) async throws {
         try await waitUntil(timeout: .seconds(5)) {
             hostingView.layoutSubtreeIfNeeded()
             return (findScrollView(in: hostingView)?.documentView?.frame.height ?? 0) > 0
