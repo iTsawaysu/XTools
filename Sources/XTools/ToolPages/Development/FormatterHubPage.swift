@@ -1,4 +1,5 @@
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class FormatterHubWorkspaceModel: ObservableObject {
@@ -57,33 +58,34 @@ final class FormatterHubWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexFormatterHubPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: FormatterHubWorkspaceModel.key) { workspace, _ in
-            IndexFormatterHubContent(workspace: workspace)
+final class FormatterHubPageController: ToolHubPageController<FormatterHubWorkspaceModel.Segment> {
+    private let repository: ToolWorkspaceRepository
+
+    init(repository: ToolWorkspaceRepository) {
+        self.repository = repository
+        let workspace = repository.model(for: FormatterHubWorkspaceModel.key)
+        super.init(title: "格式化", toolID: FormatterHubWorkspaceModel.toolID, semantic: .structuredEditorTransform,
+                   selection: workspace.$segment, select: { workspace.segment = $0 })
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func makeContent(for segment: FormatterHubWorkspaceModel.Segment) -> ToolHubContent {
+        switch segment {
+        case .json: repository.model(for: JSONFormatterToolWorkspaceModel.key).makeWorkbench(owner: self)
+        case .xml: repository.model(for: XMLFormatterToolWorkspaceModel.key).makeWorkbench(owner: self)
+        case .yaml: repository.model(for: YAMLPrettifyToolWorkspaceModel.key).makeWorkbench(owner: self)
+        case .sql: repository.model(for: SQLPrettifyToolWorkspaceModel.key).makeWorkbench(owner: self)
         }
     }
 }
 
-/// 「格式化」Hub：单一 IndexPage 外壳 + 顶部四段切换。各分段的输入与
-/// 执行状态由 ToolWorkspaceRepository 按共享工具身份和各自分段槽位保活，
-/// 切换分段或离开再回来不丢输入与输出。
-private struct IndexFormatterHubContent: View {
-    @ObservedObject var workspace: FormatterHubWorkspaceModel
-
-    var body: some View {
-        HubSegmentPage(
-            title: "格式化",
-            toolID: FormatterHubWorkspaceModel.toolID,
-            workspaceSemantic: .structuredEditorTransform,
-            segment: $workspace.segment
-        ) { segment in
-            switch segment {
-            case .json: IndexJSONFormatterSegment()
-            case .xml: IndexXMLFormatterSegment()
-            case .yaml: IndexYAMLPrettifySegment()
-            case .sql: IndexSQLPrettifySegment()
-            }
+extension NumberConversionOptions {
+    convenience init(indentLabel: String? = nil, onChange: @escaping (FormatterIndentMode) -> Void) {
+        self.init(label: indentLabel, items: FormatterIndentMode.allCases.map { ($0.id, $0.label) },
+                  compact: true, accessibilityLabel: "缩进") { id in
+            if let mode = FormatterIndentMode(rawValue: id) { onChange(mode) }
         }
     }
 }

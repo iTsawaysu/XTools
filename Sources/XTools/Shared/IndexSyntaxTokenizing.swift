@@ -113,7 +113,7 @@ extension IndexSyntaxToken.Kind {
         case .punctuation:
             return ToolTheme.SynNSColor.punctuation
         case .comment:
-            return NSColor(ToolTheme.textTertiary)
+            return ToolPalette.textTertiary
         }
     }
 }

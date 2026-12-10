@@ -1,6 +1,7 @@
 import AppKit
-import ScreenCaptureKit
 import SwiftUI
+import ScreenCaptureKit
+import Combine
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -33,7 +34,7 @@ struct WorkbenchAccessibilityTests {
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
         try await waitUntil(host, stage: "侧栏按钮可由窗口辅助功能树访问", diagnostics: {
             "AX=\(accessibleText(in: window))"
         }) {
@@ -61,17 +62,14 @@ struct WorkbenchAccessibilityTests {
         let earlyTolerance: Duration = .milliseconds(25)
         try #require(IndexEphemeralActionFeedbackState.holdDuration == .milliseconds(1_200))
         let model = EphemeralFeedbackLifecycleModel()
-        let hosting = NSHostingView(rootView: EphemeralFeedbackLifecycleView(model: model)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true))
-        hosting.sizingOptions = []
+        let hosting = EphemeralFeedbackLifecycleView(model: model)
         hosting.frame = NSRect(x: 0, y: 0, width: 700, height: 180)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
 
         func wait(_ stage: String, until condition: () -> Bool) async throws {
             try await waitUntil(hosting, stage: stage, diagnostics: {
@@ -211,19 +209,21 @@ struct WorkbenchAccessibilityTests {
         let toasts = ToolToastCenter(announcer: FeedbackProbeAnnouncer())
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        let hosting = NSHostingView(rootView: FeedbackControlProbeView(model: model)
-            .environment(\.toolToastCenter, toasts)
-            .environment(\.toolPasteboard, pasteboard)
-            .environment(\.toolPageEntryGeneration, 1)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true))
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        controller.reduceMotion = true
+        controller.toastCenter = toasts
+        controller.pasteboard = pasteboard
+        let hosting = FeedbackControlProbeView(owner: controller, model: model)
+        controller.view = hosting
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
         hosting.frame = NSRect(x: 0, y: 0, width: 700, height: 240)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
         func wait(_ stage: String, until condition: () -> Bool) async throws {
             try await waitUntil(hosting, stage: stage, diagnostics: {
                 "calls=\(model.calls) toasts=\(toasts.messages) AX=\(accessibleText(in: window))"
@@ -272,10 +272,10 @@ struct WorkbenchAccessibilityTests {
         model.nextResult = .saved
         try #require(findAction("保存输出", in: window)?.press() == true)
         try await wait("saved before unmount") { findAction("已保存", in: window) != nil }
-        model.showsSave = false
+        hosting.showsSave = false
         try await wait("save control removed") { accessibleText(in: window).contains("save-unmounted") }
         try await Task.sleep(for: .milliseconds(1_350))
-        model.showsSave = true
+        hosting.showsSave = true
         try await wait("save control remount starts inactive") { findAction("保存输出", in: window) != nil }
         #expect(findAction("已保存", in: window) == nil)
         #expect(model.calls.count == 5)
@@ -326,7 +326,7 @@ struct WorkbenchAccessibilityTests {
         try #require(!window.frame.contains(NSEvent.mouseLocation))
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
         func outerAction() -> AccessibilityTestElement? {
             accessibleElements(in: window).first {
                 $0.role == NSAccessibility.Role.button.rawValue && ($0.label?.contains("expiry-row-payload") == true)
@@ -738,7 +738,7 @@ struct WorkbenchAccessibilityTests {
         controller.setEntryGeneration(1)
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentViewController = nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
 
         let examples: [(label: String, raw: String, output: IntegerBaseConverter.Conversions)] = [
             ("二进制", "2", .init(binary: "10", octal: "2", decimal: "2", hex: "2")),
@@ -827,7 +827,7 @@ struct WorkbenchAccessibilityTests {
             window.orderOut(nil)
             window.contentViewController = nil
         }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
         func wait(_ stage: String, until condition: () -> Bool) async throws {
             try await waitUntil(hosting, stage: stage, diagnostics: {
                 "mode=\(workspace.mode.rawValue) AX=\(accessibleText(in: window))"
@@ -864,11 +864,11 @@ struct WorkbenchAccessibilityTests {
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let workspace = repository.model(for: DockerConversionToolWorkspaceModel.key)
         #expect(workspace.direction == .runToCompose)
-        let hosting = NSHostingView(rootView: IndexDockerPage()
-            .environmentObject(repository)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true)
-            .environment(\.pageAvailableHeight, 1100))
+        let controller = DockerPageController(workspace: workspace)
+        controller.reduceMotion = true
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
+        let hosting = controller.view
         hosting.frame = NSRect(x: 0, y: 0, width: 1400, height: 1100)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -881,7 +881,7 @@ struct WorkbenchAccessibilityTests {
             }, condition)
         }
         try await wait("Docker native editor") { findEditor(hosting)?.enclosingScrollView != nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
         let editor = try #require(findEditor(hosting))
         try #require(window.makeFirstResponder(editor))
         let command = "docker run -d --name web nginx:latest"
@@ -953,7 +953,7 @@ struct WorkbenchAccessibilityTests {
             }, condition)
         }
         try await wait("Hash native editor") { findEditor(hosting)?.enclosingScrollView != nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
         let editor = try #require(findEditor(hosting))
         try #require(window.makeFirstResponder(editor))
         editor.insertText("abc", replacementRange: NSRange(location: 0, length: 0))
@@ -1080,7 +1080,7 @@ struct WorkbenchAccessibilityTests {
         }
 
         try await wait("Regex native editor") { findEditor(hosting) != nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
         let editor = try #require(findEditor(hosting))
         let scrollView = try #require(editor.enclosingScrollView)
         let source = "first\n" + String(repeating: "unmatched text\n", count: 200) + "👩‍💻 e\u{301} tail\n"
@@ -1150,7 +1150,7 @@ struct WorkbenchAccessibilityTests {
         window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
 
         let diagnostics: () -> String = {
             "selected=\(viewModel.selectedToolID?.rawValue ?? "nil") palette=\(viewModel.showsCommandPalette) "
@@ -1263,7 +1263,7 @@ struct WorkbenchAccessibilityTests {
         defer { window.orderOut(nil); window.contentView = nil }
 
         // 先完成宿主与 AX 客户端就绪，Dashboard 画面出现不代表滚动 AX 子树已发布。
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
 
         let label = "打开 格式化"
         let diagnostics: () -> String = {
@@ -1344,26 +1344,31 @@ struct WorkbenchAccessibilityTests {
         let buttonLabel = converting ? "转换（⌘↩）" : "格式化（⌘↩）"
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        func content(isRunning: Bool = false, isOutputFresh: Bool = true) -> some View {
-            VStack {
-                IndexFormatWorkbench(
-                    inputTitle: "SQL 输入", outputTitle: "输出", input: .constant(payload), output: payload,
-                    action: converting ? .convert : .format, autoFocus: false,
-                    isRunning: isRunning, isOutputFresh: isOutputFresh, onFormat: { model.formatCount += 1 }, onClear: {},
-                    showsOutputSave: true
-                )
-                ToolButton("生成", role: .primary, help: "生成 UUID（⌘↩）", keycap: "⌘↩",
-                           accessibilityLabel: "生成 UUID（⌘↩）") {
-                    model.formatCount += 1
-                }
-                StepperAccessibilityProbe().fixedSize()
-                ToolCopyButton(text: payload, title: "")
-            }
-            .environment(\.accessibilityEnabled, true)
-            .environment(\.toolPasteboard, pasteboard)
-            .environment(\.colorScheme, dark ? .dark : .light)
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        controller.pasteboard = pasteboard
+        let hosting = ToolSurface()
+        controller.view = hosting
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
+        let workbench = IndexFormatWorkbench(owner: controller, action: converting ? .convert : .format,
+                                             onEdit: { _ in }, onFormat: { model.formatCount += 1 },
+                                             onClear: {}, showsOutputSave: true)
+        workbench.frame = NSRect(x: 0, y: 0, width: 1100, height: 510)
+        workbench.setLive(true)
+        workbench.display(input: payload, output: payload)
+        hosting.addSubview(workbench)
+        let generate = ToolActionButton("生成", style: .primary, keycap: "⌘↩") { model.formatCount += 1 }
+        generate.setActionLabel("生成 UUID（⌘↩）")
+        let stepper = IndexStepperInput(value: 1, range: 0...2) { _ in }
+        weak var iconButton: ToolActionButton?
+        let icon = ToolActionButton("复制", symbol: IndexActionSymbol.copy, style: .icon) { [weak controller] in
+            if let iconButton { controller?.copyText(payload, from: iconButton) }
         }
-        let hosting = NSHostingView(rootView: content())
+        iconButton = icon
+        for (index, control) in ([generate, stepper, icon] as [NSView]).enumerated() {
+            control.frame = NSRect(origin: NSPoint(x: 120 * index + 12, y: 530), size: control.intrinsicContentSize)
+            hosting.addSubview(control)
+        }
         hosting.frame = NSRect(x: 0, y: 0, width: 1100, height: 600)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -1418,13 +1423,13 @@ struct WorkbenchAccessibilityTests {
         })
 
         let runningText = converting ? "正在转换…" : "正在格式化…"
-        hosting.rootView = content(isRunning: true)
+        workbench.display(input: payload, output: payload, isRunning: true)
         try await wait("running status") {
             accessibleText(in: window).contains { $0.contains(runningText) }
         }
 
         let staleText = converting ? "输入已更改，请重新转换。" : "输入已更改，请重新格式化。"
-        hosting.rootView = content(isOutputFresh: false)
+        workbench.display(input: payload, output: payload, isOutputFresh: false)
         try await wait("stale result status") {
             accessibleText(in: window).contains { $0.contains(staleText) }
         }
@@ -1437,9 +1442,9 @@ struct WorkbenchAccessibilityTests {
         var surface: NSColor?
         var accent: NSColor?
         appearance.performAsCurrentDrawingAppearance {
-            foreground = NSColor(ToolTheme.Keycap.onAccentForeground).usingColorSpace(.sRGB)
-            surface = NSColor(ToolTheme.Keycap.onAccentSurface).usingColorSpace(.sRGB)
-            accent = NSColor(ToolTheme.accent).usingColorSpace(.sRGB)
+            foreground = ToolPalette.onAccentForeground.usingColorSpace(.sRGB)
+            surface = ToolPalette.onAccentSurface.usingColorSpace(.sRGB)
+            accent = ToolPalette.accent.usingColorSpace(.sRGB)
         }
         let ink = try #require(foreground)
         let top = try #require(surface)
@@ -1457,7 +1462,7 @@ struct WorkbenchAccessibilityTests {
             [base.redComponent, base.greenComponent, base.blueComponent]
         ).map { $0 * top.alphaComponent + $1 * (1 - top.alphaComponent) }
         // Check both the top and its white sheen extreme, independently of the
-        // SwiftUI renderer. Real-window visual acceptance remains separate.
+        // renderer. Real-window visual acceptance remains separate.
         let sheen: CGFloat = appearanceName == .aqua ? 0.5 : 0.08
         for background in [blendedTop, blendedTop.map { $0 * (1 - sheen) + sheen }] {
             let backgroundLuminance = luminance(background)
@@ -1467,28 +1472,40 @@ struct WorkbenchAccessibilityTests {
         }
     }
 
-    /// These are injected-environment and in-process accessibility contracts.
-    /// They do not replace VoiceOver speech, visual contrast or keyboard Tab
-    /// traversal acceptance on the user's configured system. The separately
-    /// hosted system popover does not inherit this root's test-only semantic
-    /// tree activation: its copy button must be checked by an external AX
-    /// client against the packaged app, not claimed as covered by this suite.
+    /// 在原生窗口中覆盖外观、对比度、透明度、动态效果偏好与诊断操作。
     @Test(arguments: Array(0..<16))
     func diagnosticActionsRemainAccessibleAcrossAppearancePreferences(_ flags: Int) async throws {
         let preferences = AccessibilityPreferences(flags: flags)
         let model = AccessibilityWorkbenchModel()
-        let hosting = NSHostingView(rootView: AccessibilityWorkbenchProbe(model: model)
-            // This fixture explicitly enables the SwiftUI semantic tree through
-            // the public environment, independently of an external AX client.
-            .environment(\.accessibilityEnabled, true)
-            .environment(\.colorScheme, preferences.dark ? .dark : .light)
-            .environment(\._colorSchemeContrast, preferences.increasedContrast ? .increased : .standard)
-            .environment(\._accessibilityReduceMotion, preferences.reduceMotion)
-            .environment(\._accessibilityReduceTransparency, preferences.reduceTransparency))
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        controller.reduceMotion = preferences.reduceMotion
+        let pasteboard = NSPasteboard.withUniqueName()
+        controller.pasteboard = pasteboard
+        defer { pasteboard.releaseGlobally() }
+        let hosting = IndexFormatWorkbench(
+            owner: controller, onEdit: { model.input = $0 },
+            onFormat: { model.formatCount += 1; model.showsDiagnostic = true }, onClear: {}
+        )
+        hosting.reduceTransparency = preferences.reduceTransparency
+        let banner = try #require(hosting.subviews.compactMap { $0 as? IndexDiagnosticBanner }.first)
+        banner.increasedContrast = preferences.increasedContrast
+        controller.view = hosting
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
+        hosting.setLive(true)
+        model.refresh = { [weak model, weak hosting] in
+            guard let model else { return }
+            let diagnostic = model.showsDiagnostic ? model.diagnostic : nil
+            hosting?.display(input: model.input, output: "", diagnostic: diagnostic?.message,
+                             diagnosticDetail: diagnostic, diagnosticMarker: diagnostic.flatMap {
+                                 IndexTextAreaDiagnosticMarker(diagnostic: $0, sourceText: model.input)
+                             })
+        }
+        model.refresh?()
         hosting.frame = NSRect(x: 0, y: 0, width: 1000, height: 500)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: preferences.appearance)
+        window.appearance = NSAppearance(named: preferences.dark ? .darkAqua : .aqua)
         window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
         defer {
@@ -1502,11 +1519,12 @@ struct WorkbenchAccessibilityTests {
                     let rawTypes = $0.children.map { String(describing: type(of: $0.object)) }.joined(separator: ",")
                     return "\(type(of: $0.object)) \($0.role ?? "nil"):\($0.label ?? ""):\(($0.value ?? "").prefix(100)) children=[\(rawTypes)]"
                 }.joined(separator: " | ")
-                return "flags=\(flags) expected=\(preferences) observed=\(String(describing: model.observedPreferences)) accessibilityEnabled=\(model.observedAccessibilityEnabled) editor=\(findEditor(hosting) != nil) formatCount=\(model.formatCount) AX=\(tree)"
+                return "flags=\(flags) expected=\(preferences) observed=\(AccessibilityPreferences(workbench: hosting)) editor=\(findEditor(hosting) != nil) formatCount=\(model.formatCount) AX=\(tree)"
             }, condition)
         }
         try await wait("environment and native editor") {
-            model.observedPreferences == preferences && model.observedAccessibilityEnabled && findEditor(hosting) != nil
+            AccessibilityPreferences(workbench: hosting) == preferences && findEditor(hosting) != nil
+                && findAction("格式化（⌘↩）", in: window)?.isEnabled == true
         }
         let editor = try #require(findEditor(hosting))
         let scrollView = try #require(editor.enclosingScrollView)
@@ -1515,8 +1533,7 @@ struct WorkbenchAccessibilityTests {
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         #expect(window.makeFirstResponder(editor))
 
-        // Exercise the actual SwiftUI keyboard shortcut through the window,
-        // rather than calling the fixture's closure directly.
+        // 通过真实窗口分发键盘事件。
         let commandReturn = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "\r",
@@ -1524,7 +1541,14 @@ struct WorkbenchAccessibilityTests {
         ))
         #expect(window.performKeyEquivalent(with: commandReturn))
         try await wait("Command-Return dispatch") { model.formatCount == 1 }
-        try await wait("diagnostic accessibility publication") { findAction("查看诊断详情", in: window) != nil }
+        try await wait("diagnostic accessibility publication") {
+            findAction("查看诊断详情", in: window) != nil && accessibleElements(in: window).contains {
+                $0.role == NSAccessibility.Role.group.rawValue && $0.label == "错误：缺少右括号"
+            }
+        }
+        #expect(!banner.isHidden)
+        #expect(banner.strokeWidth == (preferences.increasedContrast ? 1.5 : 0.5))
+        #expect(abs(banner.stroke.alphaComponent - (preferences.increasedContrast ? 0.9 : 0.3)) < 0.001)
         #expect(findEditor(hosting) === editor)
         let expectedDiagnosticFrame = NSRect(
             x: originalFrame.minX,
@@ -1558,10 +1582,15 @@ struct WorkbenchAccessibilityTests {
         #expect(details.press())
         try await wait("detail popover accessibility publication") {
             accessibleText(in: window).contains { $0.contains("补全右括号后重试。") }
+                && findAction("复制诊断", in: window)?.isEnabled == true
         }
-        // The real popover's selectable AppKit text is available in process;
-        // its SwiftUI-only copy action is verified externally on the app build.
-        // Do not replace that check with a direct closure call or a fake button.
+        let copy = try #require(findAction("复制诊断", in: window))
+        #expect(copy.press())
+        try await wait("detail copy excludes excerpt") {
+            pasteboard.string(forType: .string) == IndexDiagnosticPresentation(
+                diagnostic: model.diagnostic, message: model.diagnostic.message
+            ).copyPayload
+        }
         #expect(!accessibleText(in: window).contains { $0.contains("PRIVATE_DIAGNOSTIC_EXCERPT") })
         #expect(findEditor(hosting) === editor)
         #expect(scrollView.convert(scrollView.bounds, to: hosting) == diagnosticFrame)
@@ -1569,6 +1598,7 @@ struct WorkbenchAccessibilityTests {
         model.showsDiagnostic = false
         try await wait("diagnostic cleared and space reclaimed") {
             findAction("查看诊断详情", in: window) == nil
+                && !accessibleText(in: window).contains { $0.contains("补全右括号后重试。") }
                 && scrollView.convert(scrollView.bounds, to: hosting) == originalFrame
         }
         #expect(findEditor(hosting) === editor)
@@ -1698,7 +1728,7 @@ struct WorkbenchAccessibilityTests {
         window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
-        try await activateSwiftUIAccessibilityClient()
+        try await activateAccessibilityClient()
         try await exercise(hosting, window)
     }
 
@@ -1786,9 +1816,9 @@ struct WorkbenchAccessibilityTests {
         NSApplication.shared.finishLaunching()
     }()
 
-    private func activateSwiftUIAccessibilityClient() async throws {
+    private func activateAccessibilityClient() async throws {
         _ = Self.accessibilityApplicationReady
-        // A real AX client query initializes SwiftUI scroll-area providers.
+        // Query the running test window through the system accessibility service.
         let script = #"""
         ObjC.import('ApplicationServices');
         function run(argv) {
@@ -1873,7 +1903,7 @@ struct WorkbenchAccessibilityTests {
     }
 }
 
-/// SwiftUI's virtual AccessibilityNode objects implement public accessibility
+/// Virtual accessibility elements can implement public accessibility
 /// selectors without declaring NSAccessibilityProtocol. Objective-C optional
 /// dispatch preserves those nodes and the declared return types without an
 /// unchecked protocol cast. The informal attribute API remains a fallback for
@@ -1959,64 +1989,27 @@ private struct AccessibilityPreferences: Equatable {
         reduceTransparency = flags & 8 != 0
     }
 
-    init(environment: EnvironmentValues) {
-        dark = environment.colorScheme == .dark
-        increasedContrast = environment.colorSchemeContrast == .increased
-        reduceMotion = environment.accessibilityReduceMotion
-        reduceTransparency = environment.accessibilityReduceTransparency
-    }
-
-    var appearance: NSAppearance.Name {
-        if increasedContrast { return dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua }
-        return dark ? .darkAqua : .aqua
+    @MainActor
+    init(workbench: IndexFormatWorkbench) {
+        let name = workbench.effectiveAppearance.name
+        dark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
+        increasedContrast = workbench.subviews.contains { ($0 as? IndexDiagnosticBanner)?.strokeWidth == 1.5 }
+        reduceMotion = workbench.reduceMotion
+        reduceTransparency = workbench.reduceTransparency
     }
 }
 
 @MainActor
-private final class AccessibilityWorkbenchModel: ObservableObject {
-    @Published var input = "SELECT (1"
-    @Published var showsDiagnostic = false
+private final class AccessibilityWorkbenchModel {
+    var input = "SELECT (1" { didSet { refresh?() } }
+    var showsDiagnostic = false { didSet { refresh?() } }
+    var refresh: (() -> Void)?
     var formatCount = 0
-    var observedPreferences: AccessibilityPreferences?
-    var observedAccessibilityEnabled = false
     let diagnostic = FormatDiagnostic(
         formatName: "SQL", message: "缺少右括号", line: 1, column: 8,
         excerpt: "PRIVATE_DIAGNOSTIC_EXCERPT", suggestion: "补全右括号后重试。",
         sourceUTF16Range: NSRange(location: 7, length: 1)
     )
-}
-
-private struct AccessibilityWorkbenchProbe: View {
-    @ObservedObject var model: AccessibilityWorkbenchModel
-    var body: some View {
-        IndexFormatWorkbench(
-            inputTitle: "SQL 输入", outputTitle: "输出", input: $model.input, output: "",
-            diagnostic: model.showsDiagnostic ? model.diagnostic.message : nil,
-            diagnosticDetail: model.showsDiagnostic ? model.diagnostic : nil,
-            diagnosticMarker: model.showsDiagnostic
-                ? IndexTextAreaDiagnosticMarker(diagnostic: model.diagnostic, sourceText: model.input) : nil,
-            autoFocus: false,
-            onFormat: {
-                model.formatCount += 1
-                model.showsDiagnostic = true
-            },
-            onClear: {}
-        )
-        .background(AccessibilityEnvironmentProbe(model: model).frame(width: 0, height: 0).accessibilityHidden(true))
-    }
-}
-
-private struct AccessibilityEnvironmentProbe: NSViewRepresentable {
-    let model: AccessibilityWorkbenchModel
-    func makeNSView(context: Context) -> NSView {
-        model.observedPreferences = AccessibilityPreferences(environment: context.environment)
-        model.observedAccessibilityEnabled = context.environment.accessibilityEnabled
-        return NSView()
-    }
-    func updateNSView(_ view: NSView, context: Context) {
-        model.observedPreferences = AccessibilityPreferences(environment: context.environment)
-        model.observedAccessibilityEnabled = context.environment.accessibilityEnabled
-    }
 }
 
 @MainActor
@@ -2025,8 +2018,7 @@ private struct FeedbackProbeAnnouncer: ToolAccessibilityAnnouncing {
 }
 
 @MainActor
-private final class FeedbackControlProbeModel: ObservableObject, IndexTextConversionTextSaving {
-    @Published var showsSave = true
+private final class FeedbackControlProbeModel: IndexTextConversionTextSaving {
     var nextResult = IndexTextConversionSaveResult.cancelled
     var calls: [(text: String, fileName: String, result: IndexTextConversionSaveResult)] = []
     var prepareCalls = 0
@@ -2038,31 +2030,46 @@ private final class FeedbackControlProbeModel: ObservableObject, IndexTextConver
     }
 }
 
-private struct FeedbackControlProbeView: View {
-    @ObservedObject var model: FeedbackControlProbeModel
-
-    var body: some View {
-        VStack(spacing: 20) {
-            if model.showsSave {
-                ToolSaveButton(text: "expiry-save-payload", fileName: "expiry.txt", saveClient: model)
-            } else {
-                Text("save-unmounted")
-            }
-            ToolCopyButton(text: "", title: "准备复制探针", prepareText: {
-                model.prepareCalls += 1
-                return nil
-            })
+private final class FeedbackControlProbeView: ToolSurface {
+    private weak var owner: ToolPageController?
+    private let model: FeedbackControlProbeModel
+    private var save: NSView?
+    var showsSave = true { didSet { mount() } }
+    private lazy var prepare: ToolActionButton = ToolActionButton("准备复制探针", style: .secondary) { [weak self] in
+        guard let self else { return }
+        self.owner?.copyPreparedText(from: self.prepare) { [model = self.model] in
+            model.prepareCalls += 1
+            return nil
         }
-        .padding(20)
-    }
-}
-
-private struct StepperAccessibilityProbe: NSViewRepresentable {
-    func makeNSView(context: Context) -> IndexStepperInput {
-        IndexStepperInput(value: 1, range: 0...2) { _ in }
     }
 
-    func updateNSView(_ nsView: IndexStepperInput, context: Context) {}
+    init(owner: ToolPageController, model: FeedbackControlProbeModel) {
+        self.owner = owner
+        self.model = model
+        super.init(frame: .zero)
+        prepare.frame = NSRect(origin: NSPoint(x: 20, y: 80), size: prepare.intrinsicContentSize)
+        addSubview(prepare)
+        mount()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func mount() {
+        save?.removeFromSuperview()
+        guard let owner else { return }
+        let child: NSView
+        if showsSave {
+            let button = ToolSaveButton(owner: owner, fileName: "expiry.txt", saveClient: model)
+            button.display("expiry-save-payload")
+            child = button
+        } else {
+            child = NSTextField(labelWithString: "save-unmounted")
+        }
+        child.frame = NSRect(origin: NSPoint(x: 20, y: 20), size: child.intrinsicContentSize)
+        addSubview(child)
+        save = child
+    }
 }
 
 private final class GeneratedRowFeedbackProbeView: ToolSurface {
@@ -2134,24 +2141,52 @@ private final class EphemeralFeedbackLifecycleModel: ObservableObject {
 }
 
 @MainActor
-private struct EphemeralFeedbackLifecycleView: View {
-    @ObservedObject var model: EphemeralFeedbackLifecycleModel
+private final class EphemeralFeedbackLifecycleView: NSView {
+    private let model: EphemeralFeedbackLifecycleModel
+    private let first = NSTextField(labelWithString: "")
+    private let second = NSTextField(labelWithString: "")
+    private let removed = NSTextField(labelWithString: "lifecycle-first-unmounted")
+    private let firstExpiry = IndexEphemeralActionFeedbackExpiry()
+    private let secondExpiry = IndexEphemeralActionFeedbackExpiry()
+    private var subscriptions = Set<AnyCancellable>()
 
-    var body: some View {
-        VStack(spacing: 20) {
-            if model.mountsFirst {
-                Text(model.firstFeedback.isPresented
-                     ? "lifecycle-first-active-\(model.firstFeedback.generation)" : "lifecycle-first-idle")
-                    .modifier(IndexEphemeralActionFeedbackExpiry(feedback: $model.firstFeedback))
-                    .onAppear { model.recordFirstAppearance() }
+    init(model: EphemeralFeedbackLifecycleModel) {
+        self.model = model
+        super.init(frame: .zero)
+        first.frame = NSRect(x: 20, y: 80, width: 450, height: 24)
+        removed.frame = first.frame
+        second.frame = NSRect(x: 20, y: 20, width: 450, height: 24)
+        addSubview(second)
+        model.$mountsFirst.removeDuplicates().sink { [weak self] mounted in
+            guard let self else { return }
+            if mounted {
+                self.removed.removeFromSuperview()
+                self.addSubview(self.first)
+                self.model.recordFirstAppearance()
+                self.render(self.model.firstFeedback, first: true)
             } else {
-                Text("lifecycle-first-unmounted")
+                self.firstExpiry.cancel()
+                self.first.removeFromSuperview()
+                self.addSubview(self.removed)
             }
-            Text(model.secondFeedback.isPresented
-                 ? "lifecycle-second-active-\(model.secondFeedback.generation)" : "lifecycle-second-idle")
-                .modifier(IndexEphemeralActionFeedbackExpiry(feedback: $model.secondFeedback))
+        }.store(in: &subscriptions)
+        model.$firstFeedback.sink { [weak self] in self?.render($0, first: true) }.store(in: &subscriptions)
+        model.$secondFeedback.sink { [weak self] in self?.render($0, first: false) }.store(in: &subscriptions)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func render(_ feedback: IndexEphemeralActionFeedbackState, first isFirst: Bool) {
+        let label = isFirst ? first : second
+        guard label.superview != nil else { return }
+        let prefix = isFirst ? "lifecycle-first-" : "lifecycle-second-"
+        label.stringValue = prefix + (feedback.isPresented ? "active-\(feedback.generation)" : "idle")
+        guard feedback.isPresented else { return }
+        let expiry = isFirst ? firstExpiry : secondExpiry
+        expiry.start(generation: feedback.generation) { [weak model] generation in
+            if isFirst { model?.firstFeedback.finish(generation: generation) }
+            else { model?.secondFeedback.finish(generation: generation) }
         }
-        .padding(20)
-        .accessibilityElement(children: .contain)
     }
 }

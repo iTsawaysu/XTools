@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -114,22 +113,25 @@ struct FormatterDiagnosticInteractionTests {
     }
 
     @Test func realCoordinatorEditClearsMarkerBeforePublishingNewInput() throws {
-        let (_, editor, gutter) = editorFixture()
+        weak var coordinator: ToolTextEditor?
+        var published = false
+        let surface = ToolTextEditor(placeholder: "", semantic: .structuredEditorTransform, lineNumbers: true) { value in
+            published = value == "abcd"
+            #expect(coordinator?.gutter?.diagnosticLine == nil)
+            #expect(coordinator?.textView.layoutManager?.temporaryAttribute(.underlineStyle, atCharacterIndex: 0, effectiveRange: nil) == nil)
+        }
+        coordinator = surface
+        let editor = surface.textView
         editor.string = "abc"
-        let coordinator = IndexUndoableTextView.Coordinator(
-            text: Binding(get: { "abc" }, set: { _ in
-                #expect(gutter.diagnosticLine == nil)
-                #expect(editor.layoutManager?.temporaryAttribute(.underlineStyle, atCharacterIndex: 0, effectiveRange: nil) == nil)
-            }), measuredHeight: .constant(0), growsWithContent: false, inputPolicy: nil
-        )
-        coordinator.lineNumberGutter = gutter
+        let gutter = try #require(surface.gutter)
         let marker = try #require(IndexTextAreaDiagnosticMarker(
             diagnostic: FormatDiagnostic(formatName: "JSON", message: "invalid", line: 1, sourceUTF16Range: NSRange(location: 0, length: 1)), sourceText: editor.string
         ))
-        coordinator.diagnosticController.update(marker, requestToken: 0, in: editor, gutter: gutter)
+        surface.updateDiagnostic(marker, requestToken: 0)
         #expect(gutter.diagnosticLine == 1)
         editor.string = "abcd"
-        coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        surface.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        #expect(published)
         #expect(gutter.diagnosticLine == nil)
     }
 
@@ -165,8 +167,11 @@ struct FormatterDiagnosticInteractionTests {
     }
 
     @Test func hostedWorkbenchCollapsesAbsentDiagnosticAndKeepsEditorIdentity() async throws {
-        let model = DiagnosticLayoutProbeModel()
-        let hosting = NSHostingView(rootView: DiagnosticLayoutProbe(model: model))
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        controller.reduceMotion = true
+        let hosting = IndexFormatWorkbench(owner: controller, onEdit: { _ in }, onClear: {})
+        hosting.setLive(true)
+        hosting.display(input: "draft", output: "result")
         hosting.frame = NSRect(x: 0, y: 0, width: 1000, height: 500)
         hosting.layoutSubtreeIfNeeded()
         let editor = try #require(findEditor(hosting))
@@ -179,7 +184,7 @@ struct FormatterDiagnosticInteractionTests {
         let topInset = hosting.isFlipped ? originalFrame.minY : hosting.bounds.maxY - originalFrame.maxY
         #expect(abs(topInset - 52) < 0.5, "No diagnostic must leave no reserved status row")
         for message in ["输入有误", String(repeating: "很长的错误消息", count: 100), ""] {
-            model.message = message
+            hosting.display(input: "draft", output: "result", diagnostic: message.isEmpty ? nil : message)
             try await Task.sleep(for: .milliseconds(60))
             hosting.layoutSubtreeIfNeeded()
             #expect(findEditor(hosting) === editor)
@@ -214,19 +219,4 @@ struct FormatterDiagnosticInteractionTests {
     var reportsMarkedText = false
     override var undoManager: UndoManager? { testUndo }
     override func hasMarkedText() -> Bool { reportsMarkedText }
-}
-
-@MainActor private final class DiagnosticLayoutProbeModel: ObservableObject {
-    @Published var input = "draft"
-    @Published var message = ""
-}
-
-private struct DiagnosticLayoutProbe: View {
-    @ObservedObject var model: DiagnosticLayoutProbeModel
-    var body: some View {
-        IndexFormatWorkbench(inputTitle: "输入", outputTitle: "输出", input: $model.input,
-                             output: "result", diagnostic: model.message.isEmpty ? nil : model.message,
-                             autoFocus: false, onClear: {})
-            .transaction { $0.disablesAnimations = true }
-    }
 }

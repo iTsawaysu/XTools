@@ -1,4 +1,4 @@
-import SwiftUI
+import AppKit
 import XToolsCore
 
 // MARK: - JSONSyntaxHighlighter
@@ -30,22 +30,17 @@ enum JSONSyntaxHighlighter {
         }
     }
 
-    /// Highlight one line of JSON. Designed for the per-line gutter path in
-    /// `IndexOutputSurface`, where each visual row is colored independently.
-    /// Pretty-printed JSON keeps each token on a single line, so line-local
-    /// scanning is accurate in practice.
+    /// 逐行着色，不改变原文字符或规范化形式。
     static func highlight(line: String) -> AttributedString {
         var out = AttributedString(line)
-        out.foregroundColor = ToolTheme.textPrimary
-        out.appKit.foregroundColor = ToolTheme.SynNSColor.textPrimary
+        out.appKit.foregroundColor = ToolPalette.textPrimary
 
         for token in JSONHighlighting.tokens(in: line) {
             guard let range = attributedRange(for: token, in: out) else {
                 continue
             }
 
-            out[range].foregroundColor = color(for: token.kind)
-            out[range].appKit.foregroundColor = nsColor(for: token.kind)
+            out[range].appKit.foregroundColor = tokenKind(for: token.kind).nsColor
         }
         return out
     }
@@ -69,35 +64,5 @@ enum JSONSyntaxHighlighter {
         }
 
         return start..<end
-    }
-
-    private static func color(for kind: JSONHighlightToken.Kind) -> Color {
-        switch kind {
-        case .key:
-            return ToolTheme.synKey
-        case .string:
-            return ToolTheme.synString
-        case .number:
-            return ToolTheme.synNumber
-        case .literal:
-            return ToolTheme.synBool
-        case .punctuation:
-            return ToolTheme.synPunctuation
-        }
-    }
-
-    private static func nsColor(for kind: JSONHighlightToken.Kind) -> NSColor {
-        switch kind {
-        case .key:
-            return ToolTheme.SynNSColor.key
-        case .string:
-            return ToolTheme.SynNSColor.string
-        case .number:
-            return ToolTheme.SynNSColor.number
-        case .literal:
-            return ToolTheme.SynNSColor.bool
-        case .punctuation:
-            return ToolTheme.SynNSColor.punctuation
-        }
     }
 }

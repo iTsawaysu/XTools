@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class SQLPrettifyToolWorkspaceModel: ObservableObject {
@@ -44,98 +45,43 @@ final class SQLPrettifyToolWorkspaceModel: ObservableObject {
         execution.invalidate()
         input = ""
     }
-}
 
-/// 「格式化」Hub 的 SQL 分段。workspace key 沿用 toolID "sql-prettify"，
-/// 输入与执行状态由 ToolWorkspaceRepository 保活，分段切换不丢。
-struct IndexSQLPrettifySegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: SQLPrettifyToolWorkspaceModel.key) { workspace, _ in
-            IndexSQLPrettifyWorkspaceContent(
-                workspace: workspace,
-                execution: workspace.execution
-            )
+    func makeWorkbench(owner: ToolPageController) -> IndexFormatWorkbench {
+        let indent = NumberConversionOptions(indentLabel: nil) { [self] mode in
+            formatMode = mode
+            if !execution.binding.output.isEmpty { format() }
         }
-    }
-}
-
-private struct IndexSQLPrettifyWorkspaceContent: View {
-    @ObservedObject var workspace: SQLPrettifyToolWorkspaceModel
-    @ObservedObject var execution: IndexFormatExecutionSession
-
-    var body: some View {
-        IndexFormatWorkbench(
-            inputTitle: "输入",
-            outputTitle: "输出",
-            input: $workspace.input,
-            output: execution.binding.output,
+        let casing = NumberConversionOptions(items: [("upper", "大写"), ("lower", "小写")],
+                                             compact: true, accessibilityLabel: "关键字大小写") { [self] id in
+            keywordCase = id == "lower" ? .lower : .upper
+            if !execution.binding.output.isEmpty { format() }
+        }
+        let bench = IndexFormatWorkbench(
+            owner: owner,
             inputPlaceholder: "with active_users as (select id,name from users where deleted_at is null) select * from active_users order by name",
-            diagnostic: execution.binding.error ?? execution.binding.warning,
-            diagnosticTone: execution.binding.error == nil ? .warning : .error,
-            diagnosticDetail: execution.diagnostic,
-            diagnosticMarker: execution.diagnosticMarker,
-            // SQL output is line-oriented; keep the gutter aligned with syntax colors.
-            outputLineNumbers: true,
-            outputSyntax: .sql,
-            isRunning: execution.isRunning,
-            isOutputFresh: execution.isOutputFresh,
-            clearDisabled: workspace.input.isEmpty && !execution.hasClearableContent,
-            onFormat: format,
-            onClear: workspace.clear,
-            leadingControl: {
-                HStack(spacing: 6) {
-                    IndexSegmentedControl(
-                        items: FormatterIndentMode.allCases.map { ($0.id, $0.label) },
-                        selection: formatModeSelection,
-                        density: .compact
-                    )
-                    IndexSegmentedControl(
-                        items: [("upper", "大写"), ("lower", "小写")],
-                        selection: keywordCaseSelection,
-                        density: .compact
-                    )
-                }
-            }
+            leadingControls: [indent, casing],
+            onEdit: { self.input = $0 }, onFormat: format, onClear: clear
         )
-    }
-
-    private var keywordCaseSelection: Binding<String> {
-        Binding(
-            get: { workspace.keywordCase.rawValue },
-            set: { value in
-                workspace.keywordCase = value == "lower" ? .lower : .upper
-                if !execution.binding.output.isEmpty {
-                    format()
-                }
-            }
-        )
-    }
-
-    private var formatModeSelection: Binding<String> {
-        Binding(
-            get: { workspace.formatMode.id },
-            set: { value in
-                guard let newMode = FormatterIndentMode(rawValue: value) else { return }
-                workspace.formatMode = newMode
-                if !execution.binding.output.isEmpty {
-                    format()
-                }
-            }
-        )
+        bench.bind(execution) { [self] workbench in
+            indent.select(formatMode.id, reduceMotion: workbench.reduceMotion)
+            casing.select(keywordCase.rawValue, reduceMotion: workbench.reduceMotion)
+            workbench.display(input: input, execution: execution, syntax: .sql)
+        }
+        return bench
     }
 
     private func format() {
-        guard !workspace.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             execution.invalidate()
             return
         }
 
-        let indentWidth = workspace.formatMode == .four ? 4 : 2
-        let minify = workspace.formatMode == .compact
+        let indentWidth = formatMode == .four ? 4 : 2
+        let minify = formatMode == .compact
         let snapshot = (
-            input: workspace.input,
+            input: input,
             options: SQLFormatting.Options(
-                keywordCase: workspace.keywordCase,
+                keywordCase: keywordCase,
                 indentWidth: indentWidth,
                 minify: minify
             )

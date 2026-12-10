@@ -1,4 +1,4 @@
-import SwiftUI
+import AppKit
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -37,6 +37,83 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
         session.cancel()
     }
 
+    @MainActor
+    @Test func nativePreviewRevokesImagesWhenInputChangesOrPageParks() async throws {
+        let requests = PreviewImageRequestRecorder()
+        var sessions: [MarkdownRemoteImageSession] = []
+        let preview = IndexMarkdownPreviewSurface(makeSession: {
+            let session = MarkdownRemoteImageSession(loader: { url in
+                requests.record(url)
+                try await Task.sleep(for: .seconds(10))
+                throw MarkdownRemoteImageError.requestFailed
+            })
+            sessions.append(session)
+            return session
+        })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 240),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = preview
+        defer { preview.setLive(false); window.contentView = nil }
+        preview.setLive(true)
+        func wait(_ condition: () -> Bool) async throws {
+            let end = ContinuousClock.now + .seconds(3)
+            while !condition() && ContinuousClock.now < end {
+                preview.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(condition())
+        }
+        let markdown = """
+            ![é](https://fixture.invalid/block.png)
+
+            text ![inline](https://fixture.invalid/inline.png)
+            """
+        let button = try #require(preview.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }.first {
+            $0.accessibilityLabel() == "加载当前 Markdown 结果中的远程图片"
+        })
+        for (index, source) in [markdown, markdown.decomposedStringWithCanonicalMapping, markdown].enumerated() {
+            let generation = index < 2 ? 1 : 2
+            preview.display(source, authorizationGeneration: generation)
+            if index > 0 { #expect(sessions[index - 1].isCancelled) }
+            try await wait { !button.isHiddenOrHasHiddenAncestor }
+            #expect(sessions.count == index)
+            #expect(requests.urls.count == index * 2)
+            try #require(button.accessibilityPerformPress())
+            try await wait { requests.urls.count == (index + 1) * 2 }
+            try #require(sessions.count == index + 1)
+            #expect(button.isHiddenOrHasHiddenAncestor)
+        }
+        let scroll = try #require(preview.subviews.compactMap { $0 as? NSScrollView }.first)
+        window.contentView = nil
+        #expect(sessions.allSatisfy { $0.isCancelled })
+        #expect(scroll.documentView == nil)
+        window.contentView = preview
+        try await wait { !button.isHiddenOrHasHiddenAncestor }
+        let restored = try #require(scroll.documentView as? IndexMarkdownPreviewContent)
+        #expect(restored.textView.string.contains("text"))
+        #expect(!restored.hasAuthorizedImages)
+        #expect(sessions.count == 3)
+        #expect(requests.urls.count == 6)
+        try #require(button.accessibilityPerformPress())
+        try await wait { requests.urls.count == 8 }
+        preview.revokeRemoteImages()
+        preview.display(markdown, authorizationGeneration: 2)
+        try await wait { !button.isHiddenOrHasHiddenAncestor }
+        #expect(sessions.allSatisfy { $0.isCancelled })
+        #expect((scroll.documentView as? IndexMarkdownPreviewContent)?.hasAuthorizedImages == false)
+        #expect(requests.urls.count == 8)
+        try #require(button.accessibilityPerformPress())
+        try await wait { requests.urls.count == 10 }
+        preview.setLive(false)
+        #expect(sessions.allSatisfy { $0.isCancelled })
+        #expect(!button.accessibilityPerformPress())
+        preview.setLive(true)
+        try await wait { !button.isHiddenOrHasHiddenAncestor }
+        #expect(sessions.count == 5)
+        #expect(requests.urls.count == 10)
+    }
+
     @Test func authorizationScopeDistinguishesCanonicallyEquivalentSourceBytes() {
         let composed = MarkdownRemoteImageAuthorizationScope(resultText: "![é](https://example.com/a.png)", generation: 1)
         let decomposed = MarkdownRemoteImageAuthorizationScope(resultText: "![e\u{301}](https://example.com/a.png)", generation: 1)
@@ -73,7 +150,7 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
             policy: .httpAndHTTPSOnly,
             loader: { requestedURL in
                 requests.record(requestedURL)
-                return AnyView(EmptyView())
+                return MarkdownRemoteImageView(message: "fixture")
             }
         )
         let inlineProvider = MarkdownPreviewInlineImageProvider(
@@ -81,7 +158,7 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
             policy: .httpAndHTTPSOnly,
             loader: { requestedURL, _ in
                 requests.record(requestedURL)
-                return Image(systemName: "photo")
+                return NSImage(systemSymbolName: "photo", accessibilityDescription: nil)!
             }
         )
 
@@ -102,7 +179,7 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
             policy: policy,
             loader: { requestedURL in
                 requests.record(requestedURL)
-                return AnyView(EmptyView())
+                return MarkdownRemoteImageView(message: "fixture")
             }
         )
         let inlineProvider = MarkdownPreviewInlineImageProvider(
@@ -110,7 +187,7 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
             policy: policy,
             loader: { requestedURL, _ in
                 requests.record(requestedURL)
-                return Image(systemName: "photo")
+                return NSImage(systemSymbolName: "photo", accessibilityDescription: nil)!
             }
         )
 
@@ -257,8 +334,10 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
     @Test func pageMountsWithoutOverflowAtStandardDetailWidth() {
         let defaults = UserDefaults(suiteName: "HTMLToMarkdownPreviewWorkspaceTests.Mount.\(UUID().uuidString)")!
         let repository = ToolWorkspaceRepository(defaults: defaults)
-        let view = IndexHTMLToMarkdownPage().environmentObject(repository)
-        let hostingView = NSHostingView(rootView: view)
+        let controller = HTMLToMarkdownPageController(workspace: repository.model(for: HTMLToMarkdownToolWorkspaceModel.key))
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
+        let hostingView = controller.view
         hostingView.frame = NSRect(x: 0, y: 0, width: 680, height: 600)
         hostingView.layoutSubtreeIfNeeded()
 

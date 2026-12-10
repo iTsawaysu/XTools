@@ -140,7 +140,7 @@ final class IndexDiagnosticBanner: ToolSurface {
         let controller = NSViewController()
         let content = ToolSurface(frame: NSRect(x: 0, y: 0, width: 380, height: height))
         content.fill = ToolPalette.popoverBackground
-        let text = ToolReadOnlyTextSurface(text: presentation.copyPayload, placeholder: "", fillsHeight: true)
+        let text = IndexReadOnlyTextSurface(text: presentation.copyPayload, placeholder: "", fillsHeight: true)
         text.textView.font = ToolFonts.body
         text.textView.textColor = ToolPalette.textPrimary
         text.fill = .clear

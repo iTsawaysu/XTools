@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -245,8 +244,11 @@ struct CodeViewerSurfaceTests {
     @Test func jsonFormatterPageMountsWithCleanEmptyStateInHostingView() {
         let defaults = UserDefaults(suiteName: "CodeViewerSurfaceTests.Mount.\(UUID().uuidString)")!
         let repository = ToolWorkspaceRepository(defaults: defaults)
-        let view = IndexJSONFormatterSegment().environmentObject(repository)
-        let hostingView = NSHostingView(rootView: view)
+        repository.model(for: FormatterHubWorkspaceModel.key).segment = .json
+        let controller = FormatterHubPageController(repository: repository)
+        controller.setEntryGeneration(1)
+        let hostingView = controller.view
+        defer { controller.setEntryGeneration(0) }
         hostingView.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
         hostingView.layoutSubtreeIfNeeded()
 
@@ -260,8 +262,11 @@ struct CodeViewerSurfaceTests {
     @Test func jsonFormatterEditorViewportsFitMinimumRootWindowDetailWidth() {
         let defaults = UserDefaults(suiteName: "CodeViewerSurfaceTests.Layout.\(UUID().uuidString)")!
         let repository = ToolWorkspaceRepository(defaults: defaults)
-        let view = IndexJSONFormatterSegment().environmentObject(repository)
-        let hostingView = NSHostingView(rootView: view)
+        repository.model(for: FormatterHubWorkspaceModel.key).segment = .json
+        let controller = FormatterHubPageController(repository: repository)
+        controller.setEntryGeneration(1)
+        let hostingView = controller.view
+        defer { controller.setEntryGeneration(0) }
         let rootWidth: CGFloat = 960
         let sidebarWidth: CGFloat = 220
         let detailWidth = rootWidth - sidebarWidth
@@ -348,7 +353,7 @@ struct CodeViewerSurfaceTests {
             lineNumbers: true,
             fillsHeight: true
         )
-        let hostingView = NSHostingView(rootView: view)
+        let hostingView = view
         hostingView.frame = NSRect(x: 0, y: 0, width: 350, height: 400)
         hostingView.layoutSubtreeIfNeeded()
 
@@ -384,8 +389,7 @@ struct CodeViewerSurfaceTests {
         #expect(composed == decomposed)
         #expect(!composed.utf8.elementsEqual(decomposed.utf8))
 
-        let model = ViewerModel(text: composed, syntax: .sql)
-        let hostingView = NSHostingView(rootView: ViewerProbe(model: model))
+        let hostingView = IndexCodeViewerSurface(text: composed, lineNumbers: false, syntax: .sql)
         hostingView.frame = NSRect(x: 0, y: 0, width: 640, height: 260)
         hostingView.layoutSubtreeIfNeeded()
         guard let textView = Self.findDescendant(of: hostingView, type: NSTextView.self) else {
@@ -394,17 +398,17 @@ struct CodeViewerSurfaceTests {
         }
         #expect(textView.string.utf8.elementsEqual(composed.utf8))
 
-        model.text = decomposed
+        hostingView.display(decomposed, syntax: .sql)
         let updated = Self.waitForViewerUpdate(hostingView) {
             textView.string.utf8.elementsEqual(decomposed.utf8)
         }
         #expect(updated)
         #expect(Self.findDescendant(of: hostingView, type: NSTextView.self) === textView,
-                "The update must reuse the same representable and coordinator")
+                "The update must reuse the same native viewer")
         #expect(textView.string.utf8.elementsEqual(decomposed.utf8),
                 "The native viewer must keep the formatter's exact Unicode representation")
 
-        model.text = composed
+        hostingView.display(composed, syntax: .sql)
         #expect(Self.waitForViewerUpdate(hostingView) {
             textView.string.utf8.elementsEqual(composed.utf8)
         })
@@ -414,8 +418,7 @@ struct CodeViewerSurfaceTests {
     @MainActor
     @Test func codeViewerBatchesVisibleTokenEditsAndPreservesAttributes() {
         let text = "{" + Array(repeating: #""key":1"#, count: 2_000).joined(separator: ",") + "}"
-        let model = ViewerModel(text: text, syntax: nil)
-        let hostingView = NSHostingView(rootView: ViewerProbe(model: model))
+        let hostingView = IndexCodeViewerSurface(text: text, lineNumbers: false, syntax: nil)
         hostingView.frame = NSRect(x: 0, y: 0, width: 800, height: 260)
         hostingView.layoutSubtreeIfNeeded()
         guard let textView = Self.findDescendant(of: hostingView, type: NSTextView.self),
@@ -434,7 +437,7 @@ struct CodeViewerSurfaceTests {
         )
         defer { NotificationCenter.default.removeObserver(editCounter) }
 
-        model.syntax = .json
+        hostingView.display(text, syntax: .json)
         let highlighted = Self.waitForViewerUpdate(hostingView) {
             storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor
                 == IndexSyntaxToken.Kind.key.nsColor
@@ -451,7 +454,7 @@ struct CodeViewerSurfaceTests {
         #expect(storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont != nil)
         #expect(storage.attribute(.paragraphStyle, at: 2, effectiveRange: nil) as? NSParagraphStyle != nil)
 
-        model.syntax = nil
+        hostingView.display(text, syntax: nil)
         let reset = Self.waitForViewerUpdate(hostingView) {
             storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor
                 != IndexSyntaxToken.Kind.key.nsColor
@@ -461,7 +464,7 @@ struct CodeViewerSurfaceTests {
                 != IndexSyntaxToken.Kind.key.nsColor)
 
         let editsBeforeRehighlight = editCounter.count
-        model.syntax = .json
+        hostingView.display(text, syntax: .json)
         let highlightedAgain = Self.waitForViewerUpdate(hostingView) {
             storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor
                 == IndexSyntaxToken.Kind.key.nsColor
@@ -469,7 +472,7 @@ struct CodeViewerSurfaceTests {
         #expect(highlightedAgain)
         #expect(editCounter.count - editsBeforeRehighlight <= 5)
 
-        model.text = ""
+        hostingView.display("", syntax: .json)
         #expect(Self.waitForViewerUpdate(hostingView) { textView.string.isEmpty })
         #expect(textView.string.isEmpty)
         #expect(storage.length == 0)
@@ -478,8 +481,7 @@ struct CodeViewerSurfaceTests {
     @MainActor
     @Test func codeViewerHighlightsNewlyVisibleLinesAfterScroll() async {
         let text = (0..<200).map { #"{"key":\#($0)}"# }.joined(separator: "\n")
-        let model = ViewerModel(text: text, syntax: .json)
-        let hostingView = NSHostingView(rootView: ViewerProbe(model: model))
+        let hostingView = IndexCodeViewerSurface(text: text, lineNumbers: false, syntax: .json)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 240),
             styleMask: [.borderless],
@@ -522,8 +524,11 @@ struct CodeViewerSurfaceTests {
     @Test func xmlFormatPagePanesExpandResponsivelyWithoutFixedDeadZones() {
         let defaults = UserDefaults(suiteName: "CodeViewerSurfaceTests.XMLResponsive.\(UUID().uuidString)")!
         let repository = ToolWorkspaceRepository(defaults: defaults)
-        let view = IndexXMLFormatterSegment().environmentObject(repository)
-        let hostingView = NSHostingView(rootView: view)
+        repository.model(for: FormatterHubWorkspaceModel.key).segment = .xml
+        let controller = FormatterHubPageController(repository: repository)
+        controller.setEntryGeneration(1)
+        let hostingView = controller.view
+        defer { controller.setEntryGeneration(0) }
 
         hostingView.frame = NSRect(x: 0, y: 0, width: 700, height: 500)
         hostingView.layoutSubtreeIfNeeded()
@@ -553,9 +558,7 @@ struct CodeViewerSurfaceTests {
             try #require(expected.range.location != NSNotFound && expected.range.length > 0
                          && NSMaxRange(expected.range) <= sourceLength)
         }
-        let model = ViewerModel(text: text, syntax: syntax)
-        let hostingView = NSHostingView(rootView: ViewerProbe(model: model))
-        hostingView.sizingOptions = []
+        let hostingView = IndexCodeViewerSurface(text: text, lineNumbers: false, syntax: syntax)
         hostingView.frame = NSRect(x: 0, y: 0, width: 1200, height: 900)
         let window = NSWindow(
             contentRect: hostingView.frame, styleMask: [.borderless], backing: .buffered, defer: false
@@ -632,25 +635,6 @@ struct CodeViewerSurfaceTests {
             try? await Task.sleep(for: .milliseconds(10))
         } while ProcessInfo.processInfo.systemUptime < deadline
         return condition()
-    }
-}
-
-@MainActor
-private final class ViewerModel: ObservableObject {
-    @Published var text: String
-    @Published var syntax: IndexSyntaxKind?
-
-    init(text: String, syntax: IndexSyntaxKind?) {
-        self.text = text
-        self.syntax = syntax
-    }
-}
-
-private struct ViewerProbe: View {
-    @ObservedObject var model: ViewerModel
-
-    var body: some View {
-        IndexCodeViewerSurface(text: model.text, lineNumbers: false, syntax: model.syntax)
     }
 }
 

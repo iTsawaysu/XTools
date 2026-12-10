@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class DockerConversionToolWorkspaceModel: ObservableObject {
@@ -61,61 +62,59 @@ final class DockerConversionToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexDockerPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: DockerConversionToolWorkspaceModel.key) { workspace, _ in
-            IndexDockerWorkspaceContent(
-                workspace: workspace,
-                execution: workspace.execution
-            )
-        }
+final class DockerPageController: ToolPageController {
+    private let content: IndexDockerWorkspaceContent
+    private lazy var workbench = content.makeWorkbench(owner: self)
+
+    init(workspace: DockerConversionToolWorkspaceModel) {
+        content = IndexDockerWorkspaceContent(workspace: workspace)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var initialFocus: NSView? { workbench.initialFocus }
+
+    override func loadView() {
+        let page = ToolPageView("Docker Run ↔ Compose", subtitle: "docker run 命令与 Compose YAML 双向转换。",
+                                semantic: .structuredEditorTransform)
+        page.addSection(workbench)
+        view = page
+        workbench.setLive(entryGeneration > 0)
+    }
+
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        if isViewLoaded { workbench.setLive(generation > 0) }
     }
 }
 
-struct IndexDockerWorkspaceContent: View {
+@MainActor
+struct IndexDockerWorkspaceContent {
     nonisolated private static let maxInputCharacters = 200_000
+    let workspace: DockerConversionToolWorkspaceModel
+    private var execution: IndexFormatExecutionSession { workspace.execution }
 
-    @ObservedObject var workspace: DockerConversionToolWorkspaceModel
-    @ObservedObject var execution: IndexFormatExecutionSession
-
-    var body: some View {
-        IndexPage("Docker Run ↔ Compose", subtitle: "docker run 命令与 Compose YAML 双向转换。", workspaceSemantic: .structuredEditorTransform) {
-            IndexFormatWorkbench(
-                inputTitle: "输入",
-                outputTitle: "输出",
-                input: $workspace.input,
-                output: execution.binding.output,
-                inputPlaceholder: inputPlaceholder,
-                diagnostic: execution.binding.error ?? execution.binding.warning,
-                diagnosticTone: execution.binding.error == nil ? .warning : .error,
-                diagnosticDetail: execution.diagnostic,
-                outputLineNumbers: true,
-                outputSyntax: workspace.direction == .runToCompose ? .yaml : nil,
-                action: .convert,
-                isRunning: execution.isRunning,
-                isOutputFresh: execution.isOutputFresh,
-                clearDisabled: workspace.input.isEmpty && !execution.hasClearableContent,
-                onFormat: convert,
-                onClear: workspace.clear,
-                leadingControl: {
-                    IndexSegmentedControl(
-                        items: DockerConversionToolWorkspaceModel.Direction.allCases.map { ($0.id, $0.label) },
-                        selection: Binding(
-                            get: { workspace.direction.id },
-                            set: { raw in
-                                guard let direction = DockerConversionToolWorkspaceModel.Direction(rawValue: raw) else { return }
-                                workspace.direction = direction
-                                if !execution.binding.output.isEmpty {
-                                    convert()
-                                }
-                            }
-                        ),
-                        density: .compact
-                    )
-                    .fixedSize(horizontal: true, vertical: false)
-                }
-            )
+    func makeWorkbench(owner: ToolPageController) -> IndexFormatWorkbench {
+        typealias Direction = DockerConversionToolWorkspaceModel.Direction
+        let options = NumberConversionOptions(items: Direction.allCases.map { ($0.id, $0.label) },
+                                              compact: true, accessibilityLabel: "转换方向") { id in
+            guard let direction = Direction(rawValue: id) else { return }
+            workspace.direction = direction
+            if !execution.binding.output.isEmpty { convert() }
         }
+        let bench = IndexFormatWorkbench(
+            owner: owner, inputPlaceholder: inputPlaceholder, action: .convert, leadingControls: [options],
+            onEdit: { workspace.input = $0 }, onFormat: convert, onClear: workspace.clear
+        )
+        bench.bind(execution) { workbench in
+            options.select(workspace.direction.id, reduceMotion: workbench.reduceMotion)
+            workbench.editor.setPlaceholder(inputPlaceholder)
+            workbench.display(input: workspace.input, execution: execution,
+                              syntax: workspace.direction == .runToCompose ? .yaml : nil)
+        }
+        return bench
     }
 
     private var inputPlaceholder: String {

@@ -1,4 +1,5 @@
 @testable import XTools
+import AppKit
 import SwiftUI
 import Testing
 
@@ -166,7 +167,6 @@ struct ToolWorkspaceSemanticTests {
     }
 
     @Test @MainActor func shortResultEntrypointsDefaultToNaturalHeightAndLongTokenWrapping() {
-        let kv = IndexShortResultKV(rows: [("文件", "very-long-token-without-natural-breaks", nil)])
         let controller = ToolPageController(nibName: nil, bundle: nil)
         let cards = IndexShortResultCardList(
             owner: controller, items: [
@@ -177,39 +177,36 @@ struct ToolWorkspaceSemanticTests {
                 )
             ]
         )
-        let surface = IndexWorkspaceResultSurface {
-            EmptyView()
-        }
-
-        #expect(kv.workspaceSemantic == .naturalHeightShortResultPanel)
-        #expect(kv.valueLineBreakMode == .byCharWrapping)
+        let kv = NumberConversionValue(key: "文件", owner: controller)
+        kv.display(String(repeating: "very-long-token-without-natural-breaks", count: 8))
+        #expect(kv.value.lineBreakMode == .byCharWrapping)
+        #expect(kv.height(forWidth: 350) > kv.height(forWidth: 900))
+        #expect(kv.value.enclosingScrollView == nil)
         #expect(cards.workspaceSemantic == .naturalHeightShortResultPanel)
-        #expect(surface.workspaceSemantic == .naturalHeightShortResultPanel)
-        #expect(!kv.workspaceSemantic.behavior.outputScrollsInternally)
+        #expect(cards.height(for: 150) > cards.height(for: 900))
         #expect(!cards.workspaceSemantic.behavior.outputScrollsInternally)
-        #expect(kv.workspaceSemantic.behavior.wrapsLongTokensToAvailableWidth)
         #expect(cards.workspaceSemantic.behavior.wrapsLongTokensToAvailableWidth)
     }
 
     @Test @MainActor func contentTextSurfacesWrapLongTokensByDefault() {
-        let textArea = IndexTextArea(placeholder: "输入", text: .constant(""))
-        let outputSurface = IndexOutputSurface(text: "very-long-token-without-natural-breaks", placeholder: "输出")
-        let kv = IndexKV(rows: [("值", "very-long-token-without-natural-breaks", nil)])
-        let scrollableKV = IndexScrollableKV(rows: [
-            IndexScrollableKVRow(
-                id: "value",
-                key: "值",
-                value: "very-long-token-without-natural-breaks",
-                color: nil
-            )
-        ])
-        let resultRow = IndexKVRow(key: "值", value: "very-long-token-without-natural-breaks", valueLineBreakMode: .byCharWrapping)
+        let textArea = ToolTextEditor(placeholder: "输入", semantic: .structuredEditorTransform) { _ in }
+        let outputSurface = IndexCodeViewerSurface(text: "very-long-token-without-natural-breaks", placeholder: "输出")
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        let value = "very-long-token-without-natural-breaks"
+        let kv = NumberConversionValue(key: "值", owner: controller)
+        kv.display(value)
+        let scrollable = IndexGeneratedValueRowList(owner: controller, copyHelp: "复制", wrapsValues: true)
+        scrollable.display([value], animate: false)
+        let cards = IndexShortResultCardList(owner: controller, items: [.init(id: "value", label: "值", value: value)])
+        func result(_ root: NSView) -> ToolResultLabel? {
+            (root as? ToolResultLabel) ?? root.subviews.lazy.compactMap { result($0) }.first
+        }
 
-        #expect(textArea.lineBreakMode == .byCharWrapping)
+        #expect(textArea.textView.textContainer?.lineBreakMode == .byCharWrapping)
         #expect(outputSurface.lineBreakMode == .byCharWrapping)
-        #expect(kv.valueLineBreakMode == .byCharWrapping)
-        #expect(scrollableKV.valueLineBreakMode == .byCharWrapping)
-        #expect(resultRow.valueLineBreakMode == .byCharWrapping)
+        #expect(kv.value.lineBreakMode == .byCharWrapping)
+        #expect(result(scrollable)?.lineBreakMode == .byCharWrapping)
+        #expect(result(cards)?.lineBreakMode == .byCharWrapping)
         #expect(IndexWorkspaceSemantic.fixedInputWorkspace.behavior.wrapsLongTokensToAvailableWidth)
         #expect(IndexWorkspaceSemantic.queryListWorkspace.behavior.wrapsLongTokensToAvailableWidth)
     }
@@ -278,41 +275,29 @@ struct ToolWorkspaceSemanticTests {
 
         // 默认导出名由仍提供保存操作的格式化工作台使用。
         let saving = IndexFormatWorkbench(
-            inputTitle: "输入", outputTitle: "输出", input: .constant(""), output: "",
-            onClear: {}, showsOutputSave: true
+            owner: controller, onEdit: { _ in }, onClear: {}, showsOutputSave: true
         )
         #expect(saving.outputFileName == "output.txt")
     }
 
     @Test @MainActor func jwtMixedSurfacesComposeDistinctWorkspaceSemantics() {
-        let tokenInput = IndexWorkspaceTextArea(
-            placeholder: "粘贴 JWT（eyJ...）",
-            text: .constant(""),
-            minHeight: 84,
-            workspaceSemantic: .longTextNaturalInput
-        )
-        let headerSurface = IndexWorkspaceOutputSurface(
-            text: "{}",
-            placeholder: "解析后显示 Header",
-            workspaceSemantic: .structuredOutputReading
-        )
-        let payloadSurface = IndexWorkspaceOutputSurface(
-            text: "{}",
-            placeholder: "解析后显示 Payload",
-            workspaceSemantic: .structuredOutputReading
-        )
-        let verificationSurface = IndexWorkspaceResultSurface(workspaceSemantic: .naturalHeightShortResultPanel) {
-            EmptyView()
+        let tokenInput = ToolTextEditor(placeholder: "粘贴 JWT（eyJ...）", semantic: .longTextNaturalInput) { _ in }
+        let header = ToolTextOutput(placeholder: "解析后显示 Header", semantic: .structuredOutputReading, json: true)
+        let payload = ToolTextOutput(placeholder: "解析后显示 Payload", semantic: .structuredOutputReading, json: true)
+        let verification = JWTResultDetails()
+        let longText = String(repeating: "claim\n", count: 90)
+        tokenInput.display(longText)
+        #expect(tokenInput.growsWithContent)
+        #expect(tokenInput.naturalHeight(width: 480, minimum: 84) > 84)
+        #expect(tokenInput.textView.enclosingScrollView?.hasVerticalScroller == false)
+        for output in [header, payload] {
+            output.display(longText)
+            #expect(output.textView.enclosingScrollView?.hasVerticalScroller == false)
+            #expect(output.naturalHeight(width: 480, minimum: 84) > 84)
         }
-
-        #expect(tokenInput.workspaceSemantic.behavior == IndexWorkspaceSemantic.longTextNaturalInput.behavior)
-        #expect(headerSurface.workspaceSemantic.behavior == IndexWorkspaceSemantic.structuredOutputReading.behavior)
-        #expect(payloadSurface.workspaceSemantic.behavior == IndexWorkspaceSemantic.structuredOutputReading.behavior)
-        #expect(verificationSurface.workspaceSemantic.behavior == IndexWorkspaceSemantic.naturalHeightShortResultPanel.behavior)
-        #expect(tokenInput.workspaceSemantic.behavior.inputExpandsWithContent)
-        #expect(!headerSurface.workspaceSemantic.behavior.outputScrollsInternally)
-        #expect(!payloadSurface.workspaceSemantic.behavior.outputScrollsInternally)
-        #expect(verificationSurface.workspaceSemantic.behavior.usesNaturalHeightSurface)
+        verification.displayCheck(nil)
+        #expect(verification.height(for: 480) > 0)
+        #expect(verification.subviews.allSatisfy { !($0 is NSScrollView) })
     }
 
     @Test @MainActor func sharedTextConversionWorkbenchUsesStructuredEditorTransformSemantic() {
@@ -380,13 +365,9 @@ struct ToolWorkspaceSemanticTests {
     }
 
     @Test @MainActor func lowLevelTextAreaDoesNotInferNaturalGrowthFromMissingBounds() {
-        let defaultTextArea = IndexTextArea(placeholder: "输入", text: .constant(""))
-        let fillingTextArea = IndexTextArea(placeholder: "输入", text: .constant(""), fillsHeight: true)
-        let explicitNaturalTextArea = IndexTextArea(
-            placeholder: "输入",
-            text: .constant(""),
-            expandsWithContent: true
-        )
+        let defaultTextArea = ToolTextEditor(placeholder: "输入", semantic: .unmigratedPageDefault) { _ in }
+        let fillingTextArea = ToolTextEditor(placeholder: "输入", semantic: .copyTransformWorkspace) { _ in }
+        let explicitNaturalTextArea = ToolTextEditor(placeholder: "输入", semantic: .longTextNaturalInput) { _ in }
 
         #expect(!defaultTextArea.growsWithContent)
         #expect(!fillingTextArea.growsWithContent)

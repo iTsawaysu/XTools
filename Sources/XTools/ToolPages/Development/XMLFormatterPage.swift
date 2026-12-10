@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class XMLFormatterToolWorkspaceModel: ObservableObject {
@@ -33,75 +34,34 @@ final class XMLFormatterToolWorkspaceModel: ObservableObject {
         execution.invalidate()
         input = ""
     }
-}
 
-/// 「格式化」Hub 的 XML 分段。workspace key 沿用 toolID "xml-formatter"，
-/// 输入与执行状态由 ToolWorkspaceRepository 保活，分段切换不丢。
-struct IndexXMLFormatterSegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: XMLFormatterToolWorkspaceModel.key) { workspace, _ in
-            IndexXMLFormatWorkspaceContent(
-                workspace: workspace,
-                execution: workspace.execution
-            )
+    func makeWorkbench(owner: ToolPageController) -> IndexFormatWorkbench {
+        let indent = NumberConversionOptions(indentLabel: nil) { [self] mode in
+            formatMode = mode
+            if !execution.binding.output.isEmpty { format() }
         }
-    }
-}
-
-private struct IndexXMLFormatWorkspaceContent: View {
-    @ObservedObject var workspace: XMLFormatterToolWorkspaceModel
-    @ObservedObject var execution: IndexFormatExecutionSession
-
-    var body: some View {
-        IndexFormatWorkbench(
-            inputTitle: "输入",
-            outputTitle: "输出",
-            input: $workspace.input,
-            output: execution.binding.output,
+        let bench = IndexFormatWorkbench(
+            owner: owner,
             inputPlaceholder: #"<root><item id="1">a</item></root>"#,
-            diagnostic: execution.binding.error ?? execution.binding.warning,
-            diagnosticTone: execution.binding.error == nil ? .warning : .error,
-            diagnosticDetail: execution.diagnostic,
-            diagnosticMarker: execution.diagnosticMarker,
-            outputLineNumbers: true,
-            outputSyntax: .xml,
-            isRunning: execution.isRunning,
-            isOutputFresh: execution.isOutputFresh,
-            clearDisabled: workspace.input.isEmpty && !execution.hasClearableContent,
-            onFormat: format,
-            onClear: workspace.clear,
-            leadingControl: {
-                IndexSegmentedControl(
-                    items: FormatterIndentMode.allCases.map { ($0.id, $0.label) },
-                    selection: formatModeSelection,
-                    density: .compact
-                )
-            }
+            leadingControls: [indent],
+            onEdit: { self.input = $0 }, onFormat: format, onClear: clear
         )
-    }
-
-    private var formatModeSelection: Binding<String> {
-        Binding(
-            get: { workspace.formatMode.id },
-            set: { value in
-                guard let newMode = FormatterIndentMode(rawValue: value) else { return }
-                workspace.formatMode = newMode
-                if !execution.binding.output.isEmpty {
-                    format()
-                }
-            }
-        )
+        bench.bind(execution) { [self] workbench in
+            indent.select(formatMode.id, reduceMotion: workbench.reduceMotion)
+            workbench.display(input: input, execution: execution, syntax: .xml)
+        }
+        return bench
     }
 
     private func format() {
-        guard !workspace.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             execution.invalidate()
             return
         }
 
-        let indentWidth = workspace.formatMode == .four ? 4 : 2
-        let minify = workspace.formatMode == .compact
-        let snapshot = (input: workspace.input, indentWidth: indentWidth, minify: minify)
+        let indentWidth = formatMode == .four ? 4 : 2
+        let minify = formatMode == .compact
+        let snapshot = (input: input, indentWidth: indentWidth, minify: minify)
         execution.schedule(snapshot: snapshot, sourceText: snapshot.input, delay: .zero, cooperativeCancellation: true) { snapshot in
             FormatRunner.run(snapshot.input) {
                 try XMLFormatting.format($0, indentWidth: snapshot.indentWidth, minify: snapshot.minify)

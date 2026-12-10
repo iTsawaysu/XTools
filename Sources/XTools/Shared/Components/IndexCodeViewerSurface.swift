@@ -1,17 +1,5 @@
 import AppKit
-import SwiftUI
-
-/// SwiftUI diffing must distinguish canonically equivalent formatter output
-/// when its Unicode bytes differ, so the native viewer can copy exact output.
-private struct IndexCodeViewerText: Equatable {
-    let value: String
-
-    var isEmpty: Bool { value.isEmpty }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.value.utf8.elementsEqual(rhs.value.utf8)
-    }
-}
+import XToolsCore
 
 /// Native text, empty placeholders and status footers share one reading edge.
 private enum IndexCodeViewerLayout {
@@ -22,282 +10,259 @@ private enum IndexCodeViewerLayout {
     }
 }
 
-/// Reports the floating footer's fitted height so the native document can grow
-/// an equally tall tail (scroll-end clearance) without a second layout system.
-private struct IndexCodeViewerFooterHeightPreferenceKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+/// 编辑器随内容更新而复用。巨型段落默认只排版安全前缀，复制和导出仍取完整原文。
+final class IndexCodeViewerSurface: ToolSurface {
+    private let textView = IndexCodeViewerTextViewInternal(frame: .zero)
+    private let scrollView = IndexCodeViewerScrollView(frame: .zero)
+    private let highlighting = IndexViewportHighlighting()
+    private let placeholder: NSTextField
+    private let lineNumbers: Bool
+    private let minimum: CGFloat
+    let lineBreakMode: NSLineBreakMode
+    weak var owner: ToolPageController?
+    private var source = ""
+    private var syntax: IndexSyntaxKind?
+    private var previewCount: Int?
+    private var limited = false
+    private let footer = ToolSurface()
+    private let glass = NSVisualEffectView()
+    var reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+        didSet {
+            glass.isHidden = reduceTransparency
+            footer.fill = reduceTransparency ? ToolPalette.editorBackground : .clear
+        }
     }
-}
-
-/// Glass mask for the floating status footer: a square top edge (the hairline)
-/// and bottom corners matching the field the band floats inside.
-private struct IndexCodeViewerFooterGlassShape: Shape {
-    let cornerRadius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let radius = min(cornerRadius, rect.width / 2, rect.height)
-        guard radius > 0 else { return Path(rect) }
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radius))
-        path.addArc(
-            center: CGPoint(x: rect.maxX - radius, y: rect.maxY - radius),
-            radius: radius,
-            startAngle: .degrees(0),
-            endAngle: .degrees(90),
-            clockwise: false
-        )
-        path.addLine(to: CGPoint(x: rect.minX + radius, y: rect.maxY))
-        path.addArc(
-            center: CGPoint(x: rect.minX + radius, y: rect.maxY - radius),
-            radius: radius,
-            startAngle: .degrees(90),
-            endAngle: .degrees(180),
-            clockwise: false
-        )
-        path.closeSubpath()
-        return path
+    private let rule = ToolSurface()
+    private let notice = NSTextField(wrappingLabelWithString: "")
+    private lazy var copy: ToolActionButton = ToolActionButton("复制全文", style: .secondary) { [weak self] in
+        guard let self else { return }
+        if let owner = self.owner {
+            owner.copyText(self.source, from: self.copy)
+        } else if IndexPasteboard.copyString(self.source, to: nil) {
+            self.copy.confirmCopy()
+        }
     }
-}
+    private lazy var load = ToolActionButton("载入全文", style: .secondary) { [weak self] in
+        self?.installSource(permitsFullText: true)
+    }
 
-/// High-performance read-only code surface built on AppKit `NSTextView` and
-/// `IndexEditorLineNumberGutterView`.
-///
-/// Provides:
-/// - Viewport-lazy syntax highlighting with bounded line and pass budgets
-/// - Complete native text selection/copy when expensive coloring is skipped
-/// - Native First Responder support for `⌘A` (Select All) and `⌘C` (Copy)
-/// - Native macOS Find Bar support (`⌘F`)
-/// - Line spacing matching the input editor
-struct IndexCodeViewerSurface: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var highlightingLimited = false
-    @State private var fullTextSource: IndexCodeViewerText?
-    @State private var previewSource: IndexCodeViewerText?
-    @State private var previewCharacterCount: Int?
-    /// Fitted height of the currently mounted glass footer; feeds the native
-    /// document's scroll-end clearance (see `IndexCodeViewerFooterHeightPreferenceKey`).
-    @State private var footerHeight: CGFloat = 0
-    private let text: IndexCodeViewerText
-    var placeholder: String = IndexEmptyStateCopy.outputWillShowHere
-    var lineNumbers: Bool = true
-    var syntax: IndexSyntaxKind? = nil
-    var fillsHeight: Bool = true
-    var minHeight: CGFloat = 220
-    var lineBreakMode: NSLineBreakMode = .byCharWrapping
-    var embedsFlat: Bool = false
-
-    init(
-        text: String,
-        placeholder: String = IndexEmptyStateCopy.outputWillShowHere,
-        lineNumbers: Bool = true,
-        syntax: IndexSyntaxKind? = nil,
-        fillsHeight: Bool = true,
-        minHeight: CGFloat = 220,
-        lineBreakMode: NSLineBreakMode = .byCharWrapping,
-        embedsFlat: Bool = false
-    ) {
-        self.text = IndexCodeViewerText(value: text)
-        self.placeholder = placeholder
+    init(text: String, placeholder: String = IndexEmptyStateCopy.outputWillShowHere,
+         lineNumbers: Bool = true, syntax: IndexSyntaxKind? = nil, fillsHeight: Bool = true,
+         minHeight: CGFloat = 220, lineBreakMode: NSLineBreakMode = .byCharWrapping, embedsFlat: Bool = false) {
         self.lineNumbers = lineNumbers
-        self.syntax = syntax
-        self.fillsHeight = fillsHeight
-        self.minHeight = minHeight
         self.lineBreakMode = lineBreakMode
-        self.embedsFlat = embedsFlat
-    }
-
-    private var effectiveMinHeight: CGFloat { fillsHeight ? 60 : minHeight }
-
-    /// The footer overlays the viewport only while a notice exists; the scroll
-    /// document's tail grows to match (prototype G1 glass band).
-    private var footerOverlayHeight: CGFloat {
-        let showsPreviewFooter = previewSource == text && previewCharacterCount != nil
-        let showsDegradationFooter = highlightingLimited && !text.isEmpty
-        return showsPreviewFooter || showsDegradationFooter ? footerHeight : 0
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            ZStack(alignment: .topLeading) {
-                IndexCodeViewerTextView(
-                    text: text,
-                    lineNumbers: lineNumbers,
-                    syntax: syntax,
-                    lineBreakMode: lineBreakMode,
-                    permitsFullText: fullTextSource == text,
-                    bottomInset: footerOverlayHeight,
-                    onPreviewChange: { source, count in
-                        Task { @MainActor in
-                            previewSource = source
-                            previewCharacterCount = count
-                        }
-                    },
-                    onHighlightingDegradation: { limited in
-                        Task { @MainActor in highlightingLimited = limited }
-                    }
-                )
-                .opacity(text.isEmpty ? 0 : 1)
-                .accessibilityHidden(text.isEmpty)
-
-                if text.isEmpty {
-                    placeholderView
-                        // Shared single-beat placeholder arrival.
-                        .transition(
-                            .opacity.combined(with: .offset(y: ToolMotion.EmptyArrival.riseDistance))
-                        )
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-            if previewSource == text, let previewCharacterCount {
-                statusFooter {
-                    VStack(alignment: .leading, spacing: ToolMetrics.Spacing.xs) {
-                        noticeRow(
-                            icon: "eye",
-                            "预览前 \(previewCharacterCount) 个字符；选择与查找仅限预览"
-                        )
-                        HStack(spacing: ToolMetrics.Spacing.sm) {
-                            ToolCopyButton(text: text.value, title: "复制全文", showsIcon: false, framed: true)
-                            Button("载入全文") { fullTextSource = text }
-                                .buttonStyle(ToolSmallButtonStyle(framed: true))
-                                .indexTooltip("全文排版可能需要较长时间", wantsVisibleBubble: false)
-                        }
-                    }
-                }
-            } else if highlightingLimited, !text.isEmpty {
-                statusFooter {
-                    noticeRow(icon: "paintpalette", "部分内容已简化着色；仍可选择和复制全文")
-                }
-            }
+        self.minimum = fillsHeight ? 60 : minHeight
+        self.placeholder = .toolLabel(placeholder, font: ToolFonts.codeBody, color: ToolPalette.textTertiary)
+        super.init(frame: .zero)
+        if !embedsFlat {
+            radius = ToolMetrics.CornerRadius.field
+            fill = ToolPalette.editorBackground
+            stroke = ToolPalette.border
         }
-        .onPreferenceChange(IndexCodeViewerFooterHeightPreferenceKey.self) { footerHeight = $0 }
-        .onChange(of: text) { _, _ in fullTextSource = nil }
-        .toolAnimation(ToolMotion.EmptyArrival.elementArrival, reduceMotion: reduceMotion, value: text.isEmpty)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: effectiveMinHeight,
-            maxHeight: fillsHeight ? .infinity : nil,
-            alignment: .topLeading
+        setAccessibilityRole(.group)
+        setAccessibilityElement(true)
+        addSubview(self.placeholder)
+        addSubview(scrollView)
+        scrollView.contentView = IndexLeadingLockedClipView(frame: .zero)
+        scrollView.documentView = textView
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+
+        textView.autoresizingMask = [.width]
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.backgroundColor = .clear
+
+        configure(textView)
+        textView.onEffectiveAppearanceChange = { [weak highlighting] in
+            highlighting?.resetAppliedTokens()
+        }
+
+        if lineNumbers {
+            let gutter = IndexEditorLineNumberGutterView(scrollView: scrollView, textView: textView)
+            gutter.autoresizingMask = [.height]
+            scrollView.addSubview(gutter)
+            scrollView.lineNumberGutter = gutter
+        }
+
+        highlighting.onDegradationChange = { [weak self] limited in
+            self?.limited = limited
+            self?.updateFooter()
+        }
+        highlighting.install(scrollView: scrollView, textView: textView, syntax: syntax,
+                             baseAttributes: Self.baseAttributes(lineSpacing: 6))
+        scrollView.onViewportSizeChange = { [weak highlighting] in
+            Task { @MainActor in highlighting?.highlightVisibleIfNeeded() }
+        }
+        glass.isHidden = reduceTransparency
+        footer.fill = reduceTransparency ? ToolPalette.editorBackground : .clear
+        glass.blendingMode = .withinWindow
+        glass.material = .underWindowBackground
+        glass.state = .active
+        glass.setAccessibilityElement(false)
+        rule.fill = ToolPalette.border
+        rule.strokeWidth = 0
+        rule.setAccessibilityElement(false)
+        notice.font = ToolFonts.caption()
+        notice.textColor = ToolPalette.textSecondary
+        load.setAccessibilityHelp("全文排版可能需要较长时间")
+        addSubview(footer)
+        for view in [glass, rule, notice, copy, load] as [NSView] { footer.addSubview(view) }
+        source = text
+        self.syntax = syntax
+        installSource(permitsFullText: false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: minimum) }
+
+    func setLive(_ live: Bool) {
+        textView.isSelectable = live
+        copy.isEnabled = live
+        load.isEnabled = live
+    }
+
+    func display(_ text: String, syntax: IndexSyntaxKind?) {
+        let changed = !ExactUTF8Identity.isExactlyEqual(text, source)
+        guard changed || syntax != self.syntax else { return }
+        source = text
+        self.syntax = syntax
+        installSource(permitsFullText: !changed && previewCount == nil)
+    }
+
+    private func installSource(permitsFullText: Bool) {
+        let plan = IndexCodePreviewPlan.make(text: source, permitsFullText: permitsFullText)
+        let selection = textView.selectedRanges
+        previewCount = plan.previewCharacterCount
+        copy.resetCopyFeedback()
+        placeholder.isHidden = !source.isEmpty
+        textView.setAccessibilityHidden(source.isEmpty)
+        applyContent(plan.displayedText, to: textView)
+        let length = (plan.displayedText as NSString).length
+        let ranges = selection.filter { $0.rangeValue.location != NSNotFound && $0.rangeValue.upperBound <= length }
+        if !ranges.isEmpty { textView.selectedRanges = ranges }
+        scrollView.synchronizeGeometryIfNeeded()
+        highlighting.contentChanged(text: plan.displayedText, syntax: syntax)
+        scrollView.lineNumberGutter?.refresh()
+        updateFooter()
+    }
+
+    private func updateFooter() {
+        let preview = previewCount != nil
+        footer.isHidden = !preview && (!limited || source.isEmpty)
+        copy.isHidden = !preview
+        load.isHidden = !preview
+        defer { needsLayout = true }
+        guard !footer.isHidden else { return }
+        let message = previewCount.map { "预览前 \($0) 个字符；选择与查找仅限预览" }
+            ?? "部分内容已简化着色；仍可选择和复制全文"
+        let content = NSMutableAttributedString()
+        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.small, weight: .medium)
+            .applying(.init(paletteColors: [ToolPalette.textSecondary]))
+        if let icon = NSImage(systemSymbolName: preview ? "eye" : "paintpalette", accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) {
+            let attachment = NSTextAttachment()
+            attachment.image = icon
+            attachment.bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: icon.size)
+            content.append(NSAttributedString(attachment: attachment))
+            content.append(NSAttributedString(string: "  "))
+        }
+        content.append(NSAttributedString(string: message, attributes: [
+            .font: ToolFonts.caption(), .foregroundColor: ToolPalette.textSecondary
+        ]))
+        notice.attributedStringValue = content
+        notice.setAccessibilityLabel(message)
+    }
+
+    override func layout() {
+        super.layout()
+        let x = IndexCodeViewerLayout.leadingInset(lineNumbers: lineNumbers)
+        let width = max(0, bounds.width - x - IndexCodeViewerLayout.horizontalInset)
+        placeholder.frame = NSRect(x: x, y: 12, width: width, height: placeholder.intrinsicContentSize.height)
+        scrollView.frame = bounds
+        var height: CGFloat = 0
+        if !footer.isHidden {
+            let measured = notice.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, width), height: 1000))
+            let padding = ToolMetrics.Spacing.sm
+            notice.frame = NSRect(x: x, y: padding, width: width, height: ceil(measured?.height ?? 20))
+            height = notice.frame.maxY + padding
+            if !copy.isHidden {
+                // 原生标签的文字边界内收 1pt，按钮的可操作边界外扩 1pt，按实际阅读边缘对齐。
+                let actionX = notice.frame.minX + 2
+                copy.frame = NSRect(origin: NSPoint(x: actionX, y: notice.frame.maxY + 4), size: copy.intrinsicContentSize)
+                load.frame = NSRect(origin: NSPoint(x: copy.frame.maxX + 8, y: copy.frame.minY), size: load.intrinsicContentSize)
+                height = max(copy.frame.maxY, load.frame.maxY) + padding
+            }
+            footer.frame = NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
+            glass.frame = footer.bounds
+            rule.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 0.5)
+        }
+        if scrollView.bottomInset != height {
+            scrollView.bottomInset = height
+            scrollView.synchronizeTextGeometry()
+        }
+        highlighting.highlightVisibleIfNeeded()
+    }
+
+    private func configure(_ textView: NSTextView) {
+        IndexNativeViewportLayout.configure(textView)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        AppKitTextEditingConfiguration.configurePlainTextEditor(textView, allowsUndo: false)
+
+        let font = ToolFonts.codeBody
+        if textView.font != font { textView.font = font }
+        // The attributed document owns its colors. Setting textColor again
+        // would erase token colors during an unrelated layout update.
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.lineSpacing = 6
+        if textView.defaultParagraphStyle != paragraphStyle {
+            textView.defaultParagraphStyle = paragraphStyle
+        }
+
+        textView.textContainerInset = NSSize(
+            width: IndexCodeViewerLayout.leadingInset(lineNumbers: lineNumbers),
+            height: 12
         )
-        .background(
-            embedsFlat ? Color.clear : ToolTheme.editorBackground,
-            in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-        )
-        .overlay {
-            if !embedsFlat {
-                RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                    .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-            }
+
+        if let textContainer = textView.textContainer {
+            textContainer.widthTracksTextView = false
+            textContainer.lineFragmentPadding = 0
+            textContainer.lineBreakMode = lineBreakMode
         }
-        // Workbenches name the whole output surface. Keep that label on a
-        // container so it cannot replace the preview notice/action labels.
-        .accessibilityElement(children: .contain)
     }
 
-    /// Icon + notice line. The glyph shares the notice's secondary ink so the
-    /// monochrome viewport never gains a competing color accent. Icon and text
-    /// form one static-text element whose frame keeps the code reading edge
-    /// (the icon marks the column the text no longer starts at).
-    private func noticeRow(icon systemImage: String, _ message: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: systemImage)
-                .font(.system(size: ToolMetrics.IconSize.small, weight: .medium))
-                .foregroundStyle(ToolTheme.textSecondary)
-                .padding(.top, 1.5)
-                .accessibilityHidden(true)
-            Text(verbatim: message)
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel(message)
+    /// The explicit preview policy owns the displayed document. Toolbar copy
+    /// and export continue to use the complete formatter result.
+    private func applyContent(_ displayedText: String, to textView: NSTextView) {
+        let attributed = NSAttributedString(string: displayedText, attributes: Self.baseAttributes(lineSpacing: 6))
+        textView.textStorage?.setAttributedString(attributed)
     }
 
-    /// Frosted chrome band floating over the viewport's bottom edge (prototype
-    /// G1): the notice and its actions ride the system material, so scrolling
-    /// content passes under them blurred instead of reading as more output.
-    private func statusFooter<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(ToolTheme.border)
-                .frame(height: 0.5)
-                .accessibilityHidden(true)
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, IndexCodeViewerLayout.leadingInset(lineNumbers: lineNumbers))
-                .padding(.trailing, IndexCodeViewerLayout.horizontalInset)
-                .padding(.vertical, ToolMetrics.Spacing.sm)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .background {
-            // ultraThin keeps the light frost translucent; the adaptive
-            // editor tint restores enough body in dark mode that the notice
-            // stays legible over busy content.
-            IndexCodeViewerFooterGlassShape(cornerRadius: ToolMetrics.CornerRadius.field)
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    IndexCodeViewerFooterGlassShape(cornerRadius: ToolMetrics.CornerRadius.field)
-                        .fill(ToolTheme.editorBackground.opacity(0.35))
-                }
-        }
-        .background {
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: IndexCodeViewerFooterHeightPreferenceKey.self,
-                    value: proxy.size.height
-                )
-            }
-        }
-        // The band is chrome over the selectable text surface, never a
-        // typeable/selectable hover target itself.
-        .arrowCursorOnHover()
-    }
-
-    private var placeholderView: some View {
-        HStack(alignment: .top, spacing: 0) {
-            if lineNumbers {
-                Text("1")
-                    .font(ToolTypography.monoCaption)
-                    .monospacedDigit()
-                    .foregroundStyle(ToolTheme.textTertiary)
-                    .frame(width: 34, alignment: .trailing)
-                    .padding(.trailing, 10)
-            }
-            Text(placeholder)
-                .font(ToolTypography.codeBody)
-                .foregroundStyle(ToolTheme.textTertiary)
-                .lineLimit(nil)
-                .multilineTextAlignment(.leading)
-                .lineSpacing(6)
-                .padding(.leading, lineNumbers ? IndexCodeViewerLayout.horizontalInset : 0)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .padding(.vertical, 12)
-        .padding(.trailing, IndexCodeViewerLayout.horizontalInset)
-        .padding(.leading, lineNumbers ? 0 : IndexCodeViewerLayout.horizontalInset)
-        // Fill the pane first so the gutter hairline spans the full height
-        // like the native gutter instead of just the placeholder text block.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(alignment: .leading) {
-            if lineNumbers {
-                // 1pt at half opacity renders reliably where a 0.5pt frame
-                // gets rounded away in this overlay hierarchy, and reads
-                // identical to the native gutter hairline.
-                Rectangle()
-                    .fill(ToolTheme.border)
-                    .frame(width: 1)
-                    .opacity(0.5)
-                    .padding(.leading, IndexEditorLineNumberGutter.width - 0.5)
-            }
-        }
+    private static func baseAttributes(lineSpacing: CGFloat) -> [NSAttributedString.Key: Any] {
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.lineSpacing = lineSpacing
+        return [
+            .font: ToolFonts.codeBody,
+            .paragraphStyle: paragraphStyle,
+            .foregroundColor: ToolPalette.textSecondary
+        ]
     }
 }
 
@@ -371,174 +336,6 @@ private final class IndexCodeViewerScrollView: NSScrollView {
             bottomPadding: bottomInset,
             usesViewportLayout: true
         )
-    }
-}
-
-private struct IndexCodeViewerTextView: NSViewRepresentable {
-    let text: IndexCodeViewerText
-    var lineNumbers: Bool
-    var syntax: IndexSyntaxKind?
-    var lineBreakMode: NSLineBreakMode
-    var permitsFullText: Bool
-    var bottomInset: CGFloat
-    var onPreviewChange: (IndexCodeViewerText, Int?) -> Void
-    var onHighlightingDegradation: (Bool) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let textView = IndexCodeViewerTextViewInternal(frame: .zero)
-        let scrollView = IndexCodeViewerScrollView(frame: .zero)
-        scrollView.contentView = IndexLeadingLockedClipView(frame: .zero)
-        scrollView.documentView = textView
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = true
-        scrollView.bottomInset = bottomInset
-
-        textView.autoresizingMask = [.width]
-        textView.minSize = NSSize(width: 0, height: 0)
-        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.isRichText = false
-        textView.importsGraphics = false
-        textView.usesFindBar = true
-        textView.isIncrementalSearchingEnabled = true
-        textView.isEditable = false
-        textView.isSelectable = true
-        textView.drawsBackground = false
-        textView.backgroundColor = .clear
-
-        configure(textView)
-        textView.onEffectiveAppearanceChange = { [weak coordinator = context.coordinator] in
-            coordinator?.highlighting.resetAppliedTokens()
-        }
-
-        if lineNumbers {
-            let gutter = IndexEditorLineNumberGutterView(scrollView: scrollView, textView: textView)
-            gutter.autoresizingMask = [.height]
-            scrollView.addSubview(gutter)
-            scrollView.lineNumberGutter = gutter
-            context.coordinator.lineNumberGutter = gutter
-        }
-
-        let plan = IndexCodePreviewPlan.make(text: text.value, permitsFullText: permitsFullText)
-        applyContent(plan.displayedText, to: textView)
-        onPreviewChange(text, plan.previewCharacterCount)
-
-        context.coordinator.highlighting.onDegradationChange = onHighlightingDegradation
-        context.coordinator.highlighting.install(
-            scrollView: scrollView,
-            textView: textView,
-            syntax: syntax,
-            baseAttributes: Self.baseAttributes(lineSpacing: 6)
-        )
-        scrollView.onViewportSizeChange = { [weak coordinator = context.coordinator] in
-            Task { @MainActor in
-                coordinator?.highlighting.highlightVisibleIfNeeded()
-            }
-        }
-        context.coordinator.highlighting.contentChanged(text: plan.displayedText, syntax: syntax)
-        scrollView.synchronizeGeometryIfNeeded()
-        context.coordinator.lastText = text
-        context.coordinator.lastSyntax = syntax
-        context.coordinator.lastPermitsFullText = permitsFullText
-        return scrollView
-    }
-
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        guard let customScrollView = scrollView as? IndexCodeViewerScrollView,
-              let textView = customScrollView.documentView as? IndexCodeViewerTextViewInternal else { return }
-        configure(textView)
-        context.coordinator.highlighting.onDegradationChange = onHighlightingDegradation
-
-        if customScrollView.bottomInset != bottomInset {
-            customScrollView.bottomInset = bottomInset
-            customScrollView.synchronizeTextGeometry()
-        }
-
-        if context.coordinator.lastText != text || context.coordinator.lastSyntax != syntax
-            || context.coordinator.lastPermitsFullText != permitsFullText {
-            context.coordinator.lastText = text
-            context.coordinator.lastSyntax = syntax
-            context.coordinator.lastPermitsFullText = permitsFullText
-            let plan = IndexCodePreviewPlan.make(text: text.value, permitsFullText: permitsFullText)
-            let previousSelectedRanges = textView.selectedRanges
-            applyContent(plan.displayedText, to: textView)
-            onPreviewChange(text, plan.previewCharacterCount)
-            let stringLength = (plan.displayedText as NSString).length
-            let validRanges = previousSelectedRanges.filter { $0.rangeValue.upperBound <= stringLength }
-            if !validRanges.isEmpty {
-                textView.selectedRanges = validRanges
-            }
-            customScrollView.synchronizeTextGeometry()
-            context.coordinator.highlighting.contentChanged(text: plan.displayedText, syntax: syntax)
-            context.coordinator.lineNumberGutter?.refresh()
-        } else {
-            customScrollView.synchronizeTextGeometry()
-            context.coordinator.highlighting.highlightVisibleIfNeeded()
-        }
-    }
-
-    private func configure(_ textView: NSTextView) {
-        IndexNativeViewportLayout.configure(textView)
-        textView.isEditable = false
-        textView.isSelectable = true
-        textView.usesFindBar = true
-        textView.isIncrementalSearchingEnabled = true
-        AppKitTextEditingConfiguration.configurePlainTextEditor(textView, allowsUndo: false)
-
-        let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
-        if textView.font != font { textView.font = font }
-        // The attributed document owns its colors. Setting textColor again
-        // would erase token colors during an unrelated SwiftUI state update.
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.lineSpacing = 6
-        if textView.defaultParagraphStyle != paragraphStyle {
-            textView.defaultParagraphStyle = paragraphStyle
-        }
-
-        textView.textContainerInset = NSSize(
-            width: IndexCodeViewerLayout.leadingInset(lineNumbers: lineNumbers),
-            height: 12
-        )
-
-        if let textContainer = textView.textContainer {
-            textContainer.widthTracksTextView = false
-            textContainer.lineFragmentPadding = 0
-            textContainer.lineBreakMode = lineBreakMode
-        }
-    }
-
-    /// The explicit preview policy owns the displayed document. Toolbar copy
-    /// and export continue to use the complete formatter result.
-    private func applyContent(_ displayedText: String, to textView: NSTextView) {
-        let attributed = NSAttributedString(string: displayedText, attributes: Self.baseAttributes(lineSpacing: 6))
-        textView.textStorage?.setAttributedString(attributed)
-    }
-
-    private static func baseAttributes(lineSpacing: CGFloat) -> [NSAttributedString.Key: Any] {
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.lineSpacing = lineSpacing
-        return [
-            .font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular),
-            .paragraphStyle: paragraphStyle,
-            .foregroundColor: NSColor(ToolTheme.textSecondary)
-        ]
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var lastText: IndexCodeViewerText?
-        var lastSyntax: IndexSyntaxKind?
-        var lastPermitsFullText = false
-        weak var lineNumberGutter: IndexEditorLineNumberGutterView?
-        let highlighting = IndexViewportHighlighting()
     }
 }
 

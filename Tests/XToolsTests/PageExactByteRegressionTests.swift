@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 import XToolsCore
 @testable import XTools
@@ -119,14 +118,14 @@ struct PageExactByteRegressionTests {
     }
 
     @Test func readOnlySurfacePublishesExactNativeBytesWithoutReplacingEditor() async throws {
-        let model = ExactReadOnlyProbe()
-        let host = NSHostingView(rootView: ExactReadOnlyHost(model: model))
+        let host = IndexReadOnlyTextSurface(text: "é", placeholder: "", fillsHeight: true)
+        host.setLive(true)
         let window = makeWindow(host)
         defer { window.close() }
         await settle(host)
         let editor = try #require(descendant(NSTextView.self, in: host))
         for text in ["e\u{301}", "é"] {
-            model.text = text
+            host.display(text)
             await settle(host)
             #expect(descendant(NSTextView.self, in: host) === editor)
             #expect(editor.string.utf8.elementsEqual(text.utf8))
@@ -189,17 +188,5 @@ struct PageExactByteRegressionTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(condition())
-    }
-}
-
-@MainActor
-private final class ExactReadOnlyProbe: ObservableObject {
-    @Published var text = "é"
-}
-
-private struct ExactReadOnlyHost: View {
-    @ObservedObject var model: ExactReadOnlyProbe
-    var body: some View {
-        IndexReadOnlyTextSurface(text: model.text, placeholder: "", fillsHeight: true)
     }
 }

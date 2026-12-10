@@ -1,192 +1,172 @@
 import AppKit
-import SwiftUI
 import XToolsCore
 
-/// Rendered Markdown preview backed by the in-house GFM renderer
-/// (swift-cmark parsing + IndexMarkdownPreviewContent Clay views). This is the
-/// `.markdownPreview` output presentation; monospaced source reading stays on
-/// `IndexReadOnlyTextSurface`.
-struct IndexMarkdownPreviewSurface: View {
-    let text: String
-    // SwiftUI must re-evaluate this view for NFC/NFD-only changes even when no
-    // parent generation is supplied; String's canonical equality is too broad.
-    private let exactTextIdentity: ExactUTF8Identity
-    var placeholder: String = IndexEmptyStateCopy.outputWillShowHere
-    var fillsHeight = false
-    var remoteImagePolicy: MarkdownRemoteImagePolicy = .publicHTTPAndHTTPS
-    var accessibilityTitle: String? = nil
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
-    @Environment(\.markdownPreviewAuthorizationGeneration) private var authorizationGeneration
-    @State private var remoteImageAuthorization = MarkdownRemoteImageAuthorizationState()
-    @State private var remoteImageDetection = MarkdownRemoteImageDetectionState()
-    @State private var remoteImageLoader: MarkdownRemoteImageSession?
-    @State private var parser = MarkdownPreviewParser()
-    @State private var parsed: MarkdownPreviewParseResult?
+/// 预览只消费 cmark 解析后的节点。图片授权以当前结果的精确字节和输入版本为界。
+final class IndexMarkdownPreviewSurface: ToolSurface {
+    private let placeholder: NSTextField
+    private let scroll = NSScrollView()
+    private let banner = ToolSurface()
+    private let icon = NSImageView()
+    private let notice = NSTextField.toolLabel("远程图片默认不会加载。", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    private lazy var authorize = ToolActionButton("加载远程图片", style: .quiet) { [weak self] in self?.authorizeImages() }
+    private var scope = MarkdownRemoteImageAuthorizationScope(resultText: "", generation: 0)
+    private let parser = MarkdownPreviewParser()
+    private var parsed: MarkdownPreviewParseResult?
+    private var parsing: Task<Void, Never>?
+    private var authorization = MarkdownRemoteImageAuthorizationState()
+    private var detection = MarkdownRemoteImageDetectionState()
+    private var session: MarkdownRemoteImageSession?
+    private let policy: MarkdownRemoteImagePolicy
+    private let makeSession: () -> MarkdownRemoteImageSession
+    private var live = false
 
-    init(
-        text: String,
-        placeholder: String = IndexEmptyStateCopy.outputWillShowHere,
-        fillsHeight: Bool = false,
-        remoteImagePolicy: MarkdownRemoteImagePolicy = .publicHTTPAndHTTPS,
-        accessibilityTitle: String? = nil
-    ) {
-        self.text = text
-        self.exactTextIdentity = ExactUTF8Identity(text)
-        self.placeholder = placeholder
-        self.fillsHeight = fillsHeight
-        self.remoteImagePolicy = remoteImagePolicy
-        self.accessibilityTitle = accessibilityTitle
+    init(placeholder: String = IndexEmptyStateCopy.outputWillShowHere, accessibilityTitle: String = "输出",
+         remoteImagePolicy: MarkdownRemoteImagePolicy = .publicHTTPAndHTTPS,
+         makeSession: @escaping () -> MarkdownRemoteImageSession = { MarkdownRemoteImageSession() }) {
+        self.placeholder = .toolLabel(placeholder, font: ToolFonts.body, color: ToolPalette.textTertiary)
+        policy = remoteImagePolicy
+        self.makeSession = makeSession
+        super.init(frame: .zero)
+        fill = ToolPalette.editorBackground
+        stroke = ToolPalette.border
+        radius = ToolMetrics.CornerRadius.field
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.setAccessibilityLabel(accessibilityTitle)
+        scroll.isHidden = true
+        addSubview(self.placeholder)
+        addSubview(scroll)
+        banner.fill = ToolPalette.accentSoft
+        banner.stroke = ToolPalette.accentBorder
+        banner.radius = ToolMetrics.CornerRadius.control
+        icon.image = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+        icon.contentTintColor = ToolPalette.textSecondary
+        icon.setAccessibilityElement(false)
+        authorize.setActionLabel("加载当前 Markdown 结果中的远程图片")
+        banner.addSubview(icon)
+        banner.addSubview(notice)
+        banner.addSubview(authorize)
+        banner.isHidden = true
+        addSubview(banner)
     }
 
-    private var authorizationScope: MarkdownRemoteImageAuthorizationScope {
-        MarkdownRemoteImageAuthorizationScope(
-            resultText: text,
-            generation: authorizationGeneration
-        )
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    private var remoteImagesAuthorized: Bool {
-        entryGeneration > 0 && remoteImageAuthorization.isAuthorized(for: authorizationScope)
-            && remoteImageLoader?.isCancelled == false
-    }
-
-    private var containsRemoteImages: Bool {
-        remoteImageDetection.containsRemoteImages(for: authorizationScope)
-    }
-
-    private var parsedBlocks: [MarkdownBlock] {
-        guard let parsed, parsed.identity == exactTextIdentity else { return [] }
-        return parsed.blocks
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if containsRemoteImages, !remoteImagesAuthorized {
-                remoteImageAuthorizationBanner
-            }
-
-            ZStack(alignment: .topLeading) {
-                ScrollView(.vertical) {
-                    IndexMarkdownPreviewContent(
-                        blocks: self.parsedBlocks,
-                        imageProvider: MarkdownPreviewImageProvider(
-                            authorized: remoteImagesAuthorized,
-                            policy: remoteImagePolicy,
-                            session: remoteImageLoader
-                        ),
-                        inlineImageProvider: MarkdownPreviewInlineImageProvider(
-                            authorized: remoteImagesAuthorized,
-                            policy: remoteImagePolicy,
-                            session: remoteImageLoader
-                        )
-                    )
-                    // Inline image caches key by image source, not provider
-                    // identity. Refresh this read-only tree when authorization
-                    // changes so revoked images cannot linger.
-                    .id(remoteImagesAuthorized ? remoteImageLoader?.id : nil)
-                    .textSelection(.enabled)
-                    .arrowCursorOnHover()
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(14)
-                }
-                .opacity(text.isEmpty ? 0 : 1)
-                .accessibilityHidden(text.isEmpty)
-                .accessibilityElement(children: .contain)
-                .modifier(MarkdownPreviewAccessibilityTitle(title: accessibilityTitle))
-
-                if text.isEmpty {
-                    Text(placeholder)
-                        .font(ToolTypography.body)
-                        .foregroundStyle(ToolTheme.textTertiary)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .accessibilityLabel(placeholder)
-                }
-            }
-
-        }
-        .onChange(of: authorizationScope) { _, _ in
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
             revokeRemoteImages()
+        } else if live && scroll.documentView == nil && parsing == nil {
+            prepare()
         }
-        .onDisappear { revokeRemoteImages() }
-        .onChange(of: entryGeneration) { _, generation in
-            if generation == 0 { revokeRemoteImages() }
+    }
+
+    func setLive(_ live: Bool) {
+        guard self.live != live else { return }
+        self.live = live
+        authorize.isEnabled = live
+        if live {
+            prepare()
+        } else {
+            revokeRemoteImages()
+            removeDocument()
         }
-        .task(id: entryGeneration == 0 ? nil : authorizationScope) {
-            guard entryGeneration > 0, !Task.isCancelled else { return }
-            guard !text.isEmpty else {
-                parsed = nil
-                remoteImageDetection = .init()
-                return
-            }
-            let scope = authorizationScope
-            let result: MarkdownPreviewParseResult
-            if let cached = parsed, cached.identity == exactTextIdentity {
-                result = cached
-            } else {
-                guard let prepared = await parser.parse(text),
-                      !Task.isCancelled else { return }
-                parsed = prepared
-                result = prepared
-            }
-            guard remoteImageDetection.beginDetection(for: scope) else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(120))
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            remoteImageDetection.publish(
-                containsRemoteImages: result.containsRemoteImages,
-                for: scope,
-                currentScope: authorizationScope
-            )
+    }
+
+    func display(_ text: String, authorizationGeneration: Int) {
+        let next = MarkdownRemoteImageAuthorizationScope(resultText: text, generation: authorizationGeneration)
+        guard next != scope else {
+            // 同一轮连续切回预览时，授权已同步撤销，输出模式的刷新可能被合并。
+            if live && scroll.documentView == nil && parsing == nil { prepare() }
+            return
         }
-        .frame(
-            maxWidth: .infinity,
-            minHeight: fillsHeight ? 60 : 220,
-            maxHeight: fillsHeight ? .infinity : nil,
-            alignment: .topLeading
+        revokeRemoteImages()
+        removeDocument()
+        scope = next
+        if parsed?.identity != ExactUTF8Identity(text) { parsed = nil }
+        prepare()
+    }
+
+    func revokeRemoteImages() {
+        authorization.revoke()
+        session?.cancel()
+        session = nil
+        if let document = scroll.documentView as? IndexMarkdownPreviewContent, document.hasAuthorizedImages {
+            removeDocument()
+        }
+    }
+
+    private func removeDocument() {
+        parsing?.cancel()
+        parsing = nil
+        (scroll.documentView as? IndexMarkdownPreviewContent)?.cancelImages()
+        scroll.documentView = nil
+        banner.isHidden = true
+    }
+
+    private func prepare() {
+        placeholder.isHidden = !scope.resultText.isEmpty
+        scroll.isHidden = scope.resultText.isEmpty
+        guard live, !scope.resultText.isEmpty else { return }
+        parsing = Task { @MainActor [weak self, parser, scope, parsed] in
+            let result: MarkdownPreviewParseResult?
+            if let parsed { result = parsed } else { result = await parser.parse(scope.resultText) }
+            guard let result, !Task.isCancelled, self?.scope == scope, self?.live == true else { return }
+            self?.parsed = result
+            self?.render(result.blocks)
+            if self?.detection.beginDetection(for: scope) == true {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled, self?.scope == scope else { return }
+                self?.detection.publish(containsRemoteImages: result.containsRemoteImages, for: scope, currentScope: scope)
+            }
+            self?.updateBanner()
+        }
+    }
+
+    private func authorizeImages() {
+        guard live, window != nil, !isHiddenOrHasHiddenAncestor, !banner.isHidden,
+              detection.containsRemoteImages(for: scope), let parsed,
+              parsed.identity == ExactUTF8Identity(scope.resultText) else { return }
+        session?.cancel()
+        session = makeSession()
+        authorization.authorize(scope)
+        updateBanner()
+        render(parsed.blocks)
+    }
+
+    private func updateBanner() {
+        banner.isHidden = !live || !detection.containsRemoteImages(for: scope) || authorization.isAuthorized(for: scope)
+        needsLayout = true
+    }
+
+    private func render(_ blocks: [MarkdownBlock]) {
+        let allowed = live && authorization.isAuthorized(for: scope) && session?.isCancelled == false
+        let document = IndexMarkdownPreviewContent(
+            blocks: blocks,
+            imageProvider: .init(authorized: allowed, policy: policy, session: session),
+            inlineImageProvider: .init(authorized: allowed, policy: policy, session: session)
         )
-        .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-        }
+        document.onHeightChange = { [weak self] in self?.needsLayout = true }
+        (scroll.documentView as? IndexMarkdownPreviewContent)?.cancelImages()
+        scroll.documentView = document
+        needsLayout = true
     }
 
-    private var remoteImageAuthorizationBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "photo")
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-                .accessibilityHidden(true)
-            Text("远程图片默认不会加载。")
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-            Spacer(minLength: 0)
-            Button("加载远程图片") {
-                remoteImageLoader?.cancel()
-                remoteImageLoader = MarkdownRemoteImageSession()
-                remoteImageAuthorization.authorize(authorizationScope)
-            }
-            .buttonStyle(ToolSmallButtonStyle())
-            .accessibilityLabel("加载当前 Markdown 结果中的远程图片")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(ToolTheme.accentSoft, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-                .strokeBorder(ToolTheme.accentBorder, lineWidth: 0.5)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func revokeRemoteImages() {
-        remoteImageAuthorization.revoke()
-        remoteImageLoader?.cancel()
-        remoteImageLoader = nil
+    override func layout() {
+        super.layout()
+        placeholder.frame = NSRect(x: 12, y: 12, width: max(0, bounds.width - 24), height: placeholder.intrinsicContentSize.height)
+        let size = authorize.intrinsicContentSize
+        banner.frame = NSRect(x: 0, y: 0, width: bounds.width, height: size.height + 16)
+        icon.frame = NSRect(x: 12, y: banner.bounds.midY - 7, width: 14, height: 14)
+        authorize.frame = NSRect(origin: NSPoint(x: banner.bounds.width - 12 - size.width, y: 8), size: size)
+        notice.frame = NSRect(x: 34, y: banner.bounds.midY - 9, width: max(0, authorize.frame.minX - 42), height: 18)
+        let y = banner.isHidden ? 0 : banner.frame.maxY + 8
+        scroll.frame = NSRect(x: 0, y: y, width: bounds.width, height: max(0, bounds.height - y))
+        guard let document = scroll.documentView as? IndexMarkdownPreviewContent, scroll.contentSize.width > 0 else { return }
+        document.fit(to: scroll.contentSize)
     }
 }
 
@@ -208,30 +188,6 @@ actor MarkdownPreviewParser {
             blocks: blocks,
             containsRemoteImages: MarkdownRemoteImageDetector.containsRemoteImage(in: text, cachedBlocks: blocks)
         )
-    }
-}
-
-private struct MarkdownPreviewAccessibilityTitle: ViewModifier {
-    let title: String?
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if let title {
-            content.accessibilityLabel(title)
-        } else {
-            content
-        }
-    }
-}
-
-private struct MarkdownPreviewAuthorizationGenerationKey: EnvironmentKey {
-    static let defaultValue = 0
-}
-
-extension EnvironmentValues {
-    var markdownPreviewAuthorizationGeneration: Int {
-        get { self[MarkdownPreviewAuthorizationGenerationKey.self] }
-        set { self[MarkdownPreviewAuthorizationGenerationKey.self] = newValue }
     }
 }
 
@@ -383,50 +339,33 @@ private extension MarkdownInline {
     }
 }
 
+@MainActor
 struct MarkdownPreviewImageProvider {
-    typealias Loader = (URL) -> AnyView
-
+    typealias Loader = (URL) -> MarkdownRemoteImageView
     let authorized: Bool
     let policy: MarkdownRemoteImagePolicy
     let loader: Loader
 
-    init(
-        authorized: Bool,
-        policy: MarkdownRemoteImagePolicy,
-        session: MarkdownRemoteImageSession? = nil,
-        loader: Loader? = nil
-    ) {
+    init(authorized: Bool, policy: MarkdownRemoteImagePolicy, session: MarkdownRemoteImageSession? = nil, loader: Loader? = nil) {
         self.authorized = authorized
         self.policy = policy
-        self.loader = loader ?? { url in
-            AnyView(MarkdownRemoteImageView(url: url, session: session))
-        }
+        self.loader = loader ?? { MarkdownRemoteImageView(url: $0, session: session) }
     }
 
-    /// 环境缺省出口：未授权占位；正常链路由 Surface 注入当前会话的出口。
-    static var unavailable: Self {
-        .init(authorized: false, policy: .httpAndHTTPSOnly)
-    }
+    static var unavailable: Self { .init(authorized: false, policy: .httpAndHTTPSOnly) }
 
-    @ViewBuilder
-    func makeImage(url: URL?) -> some View {
+    func makeImage(url: URL?) -> MarkdownRemoteImageView {
         let decision = url.map {
             MarkdownRemoteImageLoadDecision(authorized: authorized, url: $0, policy: policy)
         } ?? .deniedByPolicy
-
-        if let url, decision == .load {
-            loader(url)
-        } else {
-            Text(decision.statusText ?? "图片地址未获准加载。")
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textTertiary)
-                .accessibilityLabel(decision.statusText ?? "图片地址未获准加载")
-        }
+        if let url, decision == .load { return loader(url) }
+        return MarkdownRemoteImageView(message: decision.statusText ?? "图片地址未获准加载。")
     }
 }
 
+@MainActor
 struct MarkdownPreviewInlineImageProvider {
-    typealias Loader = @Sendable (URL, String) async throws -> Image
+    typealias Loader = @MainActor (URL, String) async throws -> NSImage
 
     let authorized: Bool
     let policy: MarkdownRemoteImagePolicy
@@ -445,16 +384,18 @@ struct MarkdownPreviewInlineImageProvider {
             let image = try await session.image(for: url)
             try Task.checkCancellation()
             guard !session.isCancelled else { throw CancellationError() }
-            return Image(image.image, scale: 1, label: Text(label))
+            let result = NSImage(cgImage: image.image, size: .zero)
+            result.accessibilityDescription = label
+            return result
         }
     }
 
-    /// 环境缺省出口：未授权占位；正常链路由 Surface 注入当前会话的出口。
+    /// 缺省出口：未授权占位；正常链路由 Surface 注入当前会话的出口。
     static var unavailable: Self {
         .init(authorized: false, policy: .httpAndHTTPSOnly)
     }
 
-    func image(with url: URL, label: String) async throws -> Image {
+    func image(with url: URL, label: String) async throws -> NSImage {
         switch MarkdownRemoteImageLoadDecision(authorized: authorized, url: url, policy: policy) {
         case .blockedUntilExplicitAction:
             return blockedImage(accessibilityDescription: "远程图片未加载")
@@ -473,12 +414,12 @@ struct MarkdownPreviewInlineImageProvider {
         }
     }
 
-    private func blockedImage(accessibilityDescription: String) -> Image {
+    private func blockedImage(accessibilityDescription: String) -> NSImage {
         let image = NSImage(
             systemSymbolName: "nosign",
             accessibilityDescription: accessibilityDescription
         ) ?? NSImage()
-        return Image(nsImage: image)
+        return image
     }
 }
 

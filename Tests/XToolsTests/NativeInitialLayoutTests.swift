@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -74,7 +73,8 @@ struct NativeInitialLayoutTests {
 
     @Test func codeViewerFirstViewportDoesNotTypesetEntireMultilineDocument() throws {
         let text = String(repeating: "{\"value\":1}\n", count: 100_000)
-        let host = NSHostingView(rootView: IndexCodeViewerSurface(text: text, syntax: .json))
+        let host = IndexCodeViewerSurface(text: text, syntax: .json)
+        host.setLive(true)
         host.frame = NSRect(x: 0, y: 0, width: 500, height: 400)
         host.layoutSubtreeIfNeeded()
         let view = try #require(findTextView(in: host))
@@ -116,7 +116,8 @@ struct NativeInitialLayoutTests {
 
     @Test func giantCodeViewerUsesExplicitBoundedNativePreviewAndKeepsEditorAcrossSourceChange() throws {
         let text = String(repeating: "x", count: 1_000_000)
-        let host = NSHostingView(rootView: IndexCodeViewerSurface(text: text, syntax: .json))
+        let host = IndexCodeViewerSurface(text: text, syntax: .json)
+        host.setLive(true)
         host.frame = NSRect(x: 0, y: 0, width: 500, height: 400)
         host.layoutSubtreeIfNeeded()
         let view = try #require(findTextView(in: host))
@@ -124,7 +125,7 @@ struct NativeInitialLayoutTests {
         #expect(view.string == expected.displayedText)
         view.selectAll(nil)
         #expect(view.selectedRange().length == (expected.displayedText as NSString).length)
-        host.rootView = IndexCodeViewerSurface(text: "e\u{301}", syntax: .json)
+        host.display("e\u{301}", syntax: .json)
         host.layoutSubtreeIfNeeded()
         let updated = try #require(findTextView(in: host))
         #expect(updated === view)
@@ -136,9 +137,9 @@ struct NativeInitialLayoutTests {
         let text = String(repeating: "x", count: 40_000)
         let plan = IndexCodePreviewPlan.make(text: text, permitsFullText: false)
         let previewCount = try #require(plan.previewCharacterCount)
-        let host = NSHostingView(rootView: IndexCodeViewerSurface(text: text, lineNumbers: lineNumbers, syntax: .json)
-            .accessibilityLabel("输出")
-            .environment(\.accessibilityEnabled, true))
+        let host = IndexCodeViewerSurface(text: text, lineNumbers: lineNumbers, syntax: .json)
+        host.setAccessibilityLabel("输出")
+        host.setLive(true)
         host.frame = NSRect(x: 0, y: 0, width: width, height: 400)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

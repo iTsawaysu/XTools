@@ -96,37 +96,6 @@ struct IndexWorkspaceTextArea: View {
     }
 }
 
-struct IndexWorkspaceOutputSurface: View {
-    let text: String
-    let placeholder: String
-    var minHeight: CGFloat = 220
-    var fillsHeight = false
-    var lineNumbers = false
-    var colorize: ((String) -> AttributedString)? = nil
-    /// Prototype v3 embedded-code presentation: drop the surface's own field
-    /// box so the owning workbench panel supplies the surface edge to edge.
-    var embedsFlat = false
-    var workspaceSemantic: IndexWorkspaceSemantic = .unmigratedPageDefault
-
-    private var behavior: IndexWorkspaceBehaviorContract {
-        workspaceSemantic.behavior
-    }
-
-    var body: some View {
-        IndexOutputSurface(
-            text: text,
-            placeholder: placeholder,
-            minHeight: minHeight,
-            fillsHeight: fillsHeight,
-            scrollsInternally: behavior.outputScrollsInternally,
-            lineBreakMode: behavior.semanticLineBreakMode,
-            lineNumbers: lineNumbers,
-            colorize: colorize,
-            embedsFlat: embedsFlat
-        )
-    }
-}
-
 struct IndexWorkspaceResultSurface<Content: View>: View {
     var workspaceSemantic: IndexWorkspaceSemantic = .naturalHeightShortResultPanel
     let content: Content

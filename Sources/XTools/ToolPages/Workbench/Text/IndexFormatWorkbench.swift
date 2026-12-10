@@ -1,5 +1,5 @@
-import SwiftUI
-import UniformTypeIdentifiers
+import AppKit
+import Combine
 import XToolsCore
 
 enum IndexFormatWorkbenchAction {
@@ -16,603 +16,317 @@ enum IndexFormatWorkbenchAction {
     }
 }
 
-/// Prototype v3 (Clay 收敛 + 轻量过渡) structured formatter workbench.
-///
-/// One framed panel carries the whole editor-transform workspace: a single
-/// toolbar owns both I/O identities — the STDIN capsule, input label, and a
-/// leading control slot on the left, a centered STDOUT cluster with the
-/// inline diagnostic (anchored to the cluster so it never shifts), and the
-/// framed copy/clear actions plus the primary format action on the right —
-/// above a fixed two-pane code split with line-number gutters (plain-text
-/// workbenches like the shared converter opt out of the gutters). A failed
-/// format tints the panel outline; a status row appears only for a current
-/// diagnostic or import rejection. Its details open without changing editor
-/// geometry, and the native editors retain their identity as the row changes.
-/// 泛型化说明：inputHeader / outputControl 以 @ViewBuilder 闭包的泛型存储
-/// 替代 `(() -> AnyView)?` 擦除——每次 body 重建不再经 AnyView 丢类型身份；
-/// 「缺席」用对应泛型 == EmptyView 的约束扩展表达，各调用形态的 API 形状不变。
-struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputControl: View>: View {
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
-    let inputTitle: String
-    let outputTitle: String
-    @Binding var input: String
-    let output: String
-    var inputPlaceholder = ""
-    var diagnostic: String? = nil
-    var diagnosticTone: ToolFeedbackTone = .error
-    var diagnosticDetail: FormatDiagnostic? = nil
-    var diagnosticMarker: IndexTextAreaDiagnosticMarker? = nil
-    var outputLineNumbers = true
-    /// Structured code keeps the editor gutter; plain-text workbenches
-    /// (text encoding, like the diff workspace) opt out.
-    var inputLineNumbers = true
-    /// One-shot caret placement seam for programmatic input backfills
-    /// (converter mode switches); interactive typing never needs it.
-    var inputCaretPlacementRequestToken: Int? = nil
-    /// Opt-in live input metric in the toolbar's STDIN cluster. The structured
-    /// formatter family ships without it; conversion callers pass `.characters`.
-    var inputCountPresentation: IndexInputCountPresentation? = nil
-    var outputSyntax: IndexSyntaxKind? = nil
-    var outputPlaceholder = IndexEmptyStateCopy.outputWillShowHere
+/// 格式化、Docker 和 HTML 转换共享固定双栏。诊断只占用独立的一行，不重建编辑器或切换焦点。
+final class IndexFormatWorkbench: ToolHubContent {
+    let editor: ToolTextEditor
+    let outputFileName: String
+    private(set) var isLive = false
+    var reduceMotion: Bool { owner?.reduceMotion == true || ToolMotion.systemReduceMotionEnabled }
+    var reduceTransparency: Bool {
+        get { outputSurface.reduceTransparency }
+        set { outputSurface.reduceTransparency = newValue }
+    }
+    override var initialFocus: NSView? { editor.textView }
+    private weak var owner: ToolPageController?
     private let action: IndexFormatWorkbenchAction
-    var actionHint = "⌘↩"
-    var autoFocus = true
-    var isRunning = false
-    var isOutputFresh = true
-    var clearDisabled = false
-    /// Pages that convert while the user types (HTML → Markdown) pass nil and
-    /// the primary format action disappears; the toolbar then ends at 清空.
-    var onFormat: (() -> Void)? = nil
-    let onClear: () -> Void
-    /// Markdown-scale output opts into the native read-only text surface and
-    /// an in-pane processing state instead of the standard output surface.
-    var outputPresentation = IndexTextConversionOutputPresentation.standard
-    var outputProcessingText: String? = nil
-    var showsOutputSave = false
-    var outputFileName = "output.txt"
-    @ViewBuilder var leadingControl: () -> LeadingControl
-    /// Optional accessory row pinned to the top of the input pane (e.g. a
-    /// URL fetch bar); the editor keeps the remaining height.
-    var inputHeader: (() -> InputHeader)?
-    var outputControl: (() -> OutputControl)?
-    var workspaceSemantic: IndexWorkspaceSemantic = .structuredEditorTransform
+    private let leadingControls: [NSView]
+    private let outputControl: NSView?
+    private let inputTitle = ToolConversionTitle("STDIN")
+    private let outputTitle = ToolConversionTitle("STDOUT")
+    private let outputSurface: IndexOutputSurface
+    private let status = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.accent)
+    private let spinner = NSProgressIndicator()
+    private let divider = ToolSurface()
+    private let clear: ToolActionButton
+    private let save: ToolSaveButton?
+    private let primary: ToolActionButton?
+    private var output = ""
+    private var refreshing = false
+    private var refresh: ((IndexFormatWorkbench) -> Void)?
+    private lazy var copy: ToolActionButton = ToolActionButton("复制", style: .secondary) { [weak self] in
+        guard let self, self.isLive else { return }
+        self.owner?.copyText(self.output, from: self.copy)
+    }
+    private var hovers: [ConversionPaneHover] = []
+    private let outputPulse = CALayer()
+    private var errorTinted = false
+    private let diagnostic: IndexDiagnosticBanner
+    private var diagnosticNavigationToken = 0
+    private var currentMessage: String?
+    private var currentDetail: FormatDiagnostic?
+    private var currentTone: ToolFeedbackTone = .error
+    private var currentMarker: IndexTextAreaDiagnosticMarker?
+    private let droppedFile = IndexDroppedTextFile()
+    private let onDrop: (String) -> Void
+    private var fresh = true
+    private var running = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var droppedFile = IndexDroppedTextFile()
-    @State private var diagnosticNavigationToken = 0
-    /// Output-breath generation: bumps once per explicit run that lands a
-    /// fresh, non-empty, error-free result — each bump pulses the output
-    /// pane's accent border exactly once (see `toolOutputBreath`).
-    @State private var outputBreathGeneration = 0
-
-    /// 全参 init：完整槽位调用点（输入头行 + 输出控件同时在场，如
-    /// HTML → Markdown）两个可选泛型槽从闭包推断；缺席槽位传 nil。
-    /// 结构化格式化工具族走下方 EmptyView 约束的便捷入口。
-    init(
-        inputTitle: String,
-        outputTitle: String,
-        input: Binding<String>,
-        output: String,
-        inputPlaceholder: String = "",
-        diagnostic: String? = nil,
-        diagnosticTone: ToolFeedbackTone = .error,
-        diagnosticDetail: FormatDiagnostic? = nil,
-        diagnosticMarker: IndexTextAreaDiagnosticMarker? = nil,
-        outputLineNumbers: Bool = true,
-        inputLineNumbers: Bool = true,
-        inputCaretPlacementRequestToken: Int? = nil,
-        inputCountPresentation: IndexInputCountPresentation? = nil,
-        outputSyntax: IndexSyntaxKind? = nil,
-        outputPlaceholder: String = IndexEmptyStateCopy.outputWillShowHere,
-        action: IndexFormatWorkbenchAction = .format,
-        actionHint: String = "⌘↩",
-        autoFocus: Bool = true,
-        isRunning: Bool = false,
-        isOutputFresh: Bool = true,
-        clearDisabled: Bool = false,
-        onFormat: (() -> Void)? = nil,
-        onClear: @escaping () -> Void,
-        outputPresentation: IndexTextConversionOutputPresentation = .standard,
-        outputProcessingText: String? = nil,
-        showsOutputSave: Bool = false,
-        outputFileName: String = "output.txt",
-        @ViewBuilder leadingControl: @escaping () -> LeadingControl,
-        inputHeader: (() -> InputHeader)? = nil,
-        outputControl: (() -> OutputControl)? = nil,
-        workspaceSemantic: IndexWorkspaceSemantic = .structuredEditorTransform
-    ) {
-        self.inputTitle = inputTitle
-        self.outputTitle = outputTitle
-        self._input = input
-        self.output = output
-        self.inputPlaceholder = inputPlaceholder
-        self.diagnostic = diagnostic
-        self.diagnosticTone = diagnosticTone
-        self.diagnosticDetail = diagnosticDetail
-        self.diagnosticMarker = diagnosticMarker
-        self.outputLineNumbers = outputLineNumbers
-        self.inputLineNumbers = inputLineNumbers
-        self.inputCaretPlacementRequestToken = inputCaretPlacementRequestToken
-        self.inputCountPresentation = inputCountPresentation
-        self.outputSyntax = outputSyntax
-        self.outputPlaceholder = outputPlaceholder
+    init(owner: ToolPageController, inputPlaceholder: String = "", action: IndexFormatWorkbenchAction = .format,
+         leadingControls: [NSView] = [], outputControl: NSView? = nil,
+         onEdit: @escaping (String) -> Void, onFormat: (() -> Void)? = nil, onClear: @escaping () -> Void,
+         showsOutputSave: Bool = false, outputFileName: String = "output.txt") {
+        self.owner = owner
         self.action = action
-        self.actionHint = actionHint
-        self.autoFocus = autoFocus
-        self.isRunning = isRunning
-        self.isOutputFresh = isOutputFresh
-        self.clearDisabled = clearDisabled
-        self.onFormat = onFormat
-        self.onClear = onClear
-        self.outputPresentation = outputPresentation
-        self.outputProcessingText = outputProcessingText
-        self.showsOutputSave = showsOutputSave
-        self.outputFileName = outputFileName
-        self.leadingControl = leadingControl
-        self.inputHeader = inputHeader
+        self.leadingControls = leadingControls
         self.outputControl = outputControl
-        self.workspaceSemantic = workspaceSemantic
+        self.outputFileName = outputFileName
+        editor = ToolTextEditor(placeholder: inputPlaceholder, semantic: .structuredEditorTransform,
+                                lineNumbers: true) { [weak droppedFile] value in
+            if droppedFile?.rejection != nil { droppedFile?.dismissRejection() }
+            onEdit(value)
+        }
+        outputSurface = IndexOutputSurface(owner: owner)
+        diagnostic = IndexDiagnosticBanner(owner: owner)
+        save = showsOutputSave ? ToolSaveButton(owner: owner, fileName: outputFileName) : nil
+        clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary) { [weak editor, weak droppedFile] in
+            droppedFile?.invalidate()
+            droppedFile?.dismissRejection()
+            editor?.clear()
+            onClear()
+        }
+        primary = onFormat.map { ToolActionButton(action.labels.title, style: .primary, keycap: "⌘↩", action: $0) }
+        onDrop = { text in
+            onEdit(text)
+            onFormat?()
+        }
+        super.init(frame: .zero)
+        wantsLayer = true
+        radius = ToolMetrics.CornerRadius.panel
+        fill = ToolPalette.panelBackground
+        setErrorState(false)
+        outputPulse.opacity = 0
+        outputPulse.cornerRadius = ToolMetrics.CornerRadius.field
+        outputPulse.borderWidth = 1
+        outputPulse.zPosition = 1
+        layer?.addSublayer(outputPulse)
+        divider.fill = ToolPalette.border
+        divider.strokeWidth = 0
+        inputTitle.title.stringValue = "输入"
+        outputTitle.title.stringValue = "输出"
+        editor.textView.setAccessibilityLabel("输入")
+        editor.textView.sharedDroppedFile = droppedFile
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        spinner.setAccessibilityElement(false)
+        copy.setAccessibilityHelp("复制全部 (⇧⌘C)")
+        copy.keyEquivalentModifierMask = [.command, .shift]
+        primary?.setActionLabel("\(action.labels.title)（⌘↩）")
+        for view in [inputTitle, outputTitle, status, spinner, divider, clear, copy, diagnostic, editor, outputSurface] as [NSView] {
+            addSubview(view)
+        }
+        for control in leadingControls { addSubview(control) }
+        if let outputControl { addSubview(outputControl) }
+        if let save { addSubview(save) }
+        if let primary { addSubview(primary) }
+        for view in [editor, outputSurface] as [ToolSurface] {
+            let hover = ConversionPaneHover(background: view)
+            addSubview(hover)
+            hovers.append(hover)
+        }
+        droppedFile.$rejection.sink { [weak self] in self?.showDiagnostic(rejection: $0) }.store(in: &observations)
+        droppedFile.$isDropTargeted.removeDuplicates().sink { [weak editor] active in
+            editor?.fill = active ? ToolPalette.selectionFill : ToolPalette.editorBackground
+            editor?.stroke = active ? ToolPalette.accentBorder : ToolPalette.border
+            editor?.strokeWidth = active ? 1 : 0.5
+        }.store(in: &observations)
+        setLive(false)
     }
 
-    private var showsErrorState: Bool {
-        !isRunning && isOutputFresh && diagnostic != nil && diagnosticTone == .error
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    private var hasDiagnostic: Bool {
-        !isRunning && isOutputFresh && diagnostic != nil
-    }
-
-    private var hasStaleResult: Bool {
-        !isOutputFresh && (!output.isEmpty || diagnostic != nil)
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            IndexDiagnosticStatusSlot(isActive: hasDiagnostic || droppedFile.rejection != nil) {
-                if let rejection = droppedFile.rejection {
-                    HStack(spacing: 0) {
-                        HostedDiagnosticBanner(diagnostic: nil, message: rejection.message)
-                        IndexIconButton(systemImage: "xmark", help: "关闭导入提示", action: droppedFile.dismissRejection)
-                            .padding(.trailing, 8)
-                    }
-                } else if hasDiagnostic, let diagnostic {
-                    HostedDiagnosticBanner(
-                        diagnostic: diagnosticDetail,
-                        message: diagnostic,
-                        tone: diagnosticTone,
-                        onLocate: diagnosticMarker == nil ? nil : { diagnosticNavigationToken &+= 1 }
-                    )
-                }
+    /// 同一轮输入、诊断与执行结果会发布多次，统一在属性写入后刷新一次。
+    func bind(_ execution: IndexFormatExecutionSession, refresh: @escaping (IndexFormatWorkbench) -> Void) {
+        self.refresh = refresh
+        execution.objectWillChange.sink { [weak self] in
+            guard let self, !self.refreshing else { return }
+            self.refreshing = true
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.refreshing = false
+                refresh(self)
             }
-            HStack(spacing: ToolMetrics.Spacing.sm) {
-                inputPaneWithHeader
-                    .toolPaneHoverChrome()
-                outputPane
-                    .toolPaneHoverChrome()
-                    .toolOutputBreath(generation: outputBreathGeneration)
-            }
-            .padding(.horizontal, ToolMetrics.Spacing.md)
-            .padding(.bottom, ToolMetrics.Spacing.md)
-            .padding(.top, ToolMetrics.Spacing.sm)
-            .onChange(of: isOutputFresh) { _, isFresh in
-                guard isFresh, onFormat != nil, !output.isEmpty, diagnosticTone != .error else {
-                    return
-                }
-                outputBreathGeneration += 1
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.panel, style: .continuous))
-        .background(
-            ToolTheme.panelBackground,
-            in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.panel, style: .continuous)
-        )
-        .toolErrorTint(active: showsErrorState, cornerRadius: ToolMetrics.CornerRadius.panel)
-        .toolShadow(
-            showsErrorState
-                ? ToolTheme.ShadowRecipe(color: ToolTheme.errorSoft, radius: 3, y: 0)
-                : ToolTheme.Shadow.panel
-        )
-        .toolAnimation(ToolMotion.Preset.diagnostic, value: showsErrorState)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.store(in: &observations)
+        refresh(self)
     }
 
-    // MARK: Toolbar
-
-    private var toolbar: some View {
-        // Mirrors the 50/50 pane split below: each I/O identity left-aligns to
-        // its own pane's leading edge (prototype: STDOUT pinned at left:50%),
-        // and the actions right-align inside the output half.
-        HStack(spacing: ToolMetrics.Spacing.sm) {
-            HStack(spacing: 6) {
-                IndexBadge("STDIN", tone: .accent, isCapsule: true)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(10)
-                Text(inputTitle)
-                    .font(ToolTypography.panelTitle)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(9)
-
-                leadingControl()
-
-                // Opt-in live input metric (text encoding keeps the counter the
-                // structured family dropped). Collapses first when the toolbar
-                // runs out of width instead of squeezing the fixed controls.
-                if let inputCountPresentation {
-                    ViewThatFits(in: .horizontal) {
-                        IndexInputCountLabel(text: inputCountPresentation.label(for: input))
-                        EmptyView()
-                    }
-                    .layoutPriority(1)
-                }
-
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 6) {
-                IndexBadge("STDOUT", tone: .accent, isCapsule: true)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(10)
-                Text(outputTitle)
-                    .font(ToolTypography.panelTitle)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(9)
-
-                if let outputControl {
-                    outputControl()
-                }
-
-                inlineDiagnostic
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 6) {
-                    ToolButton(
-                        "清空",
-                        systemImage: IndexActionSymbol.clear,
-                        role: .secondary,
-                        size: .compact28,
-                        isEnabled: !clearDisabled,
-                        help: "清空",
-                        action: onClear
-                    )
-                    ToolCopyButton(text: output, title: "复制", showsIcon: false, framed: true, help: "复制全部 (⇧⌘C)")
-                        .disabled(!isOutputFresh)
-                        .keyboardShortcut(entryGeneration > 0 ? KeyboardShortcut("c", modifiers: [.command, .shift]) : nil)
-                    if showsOutputSave {
-                        ToolSaveButton(text: output, fileName: outputFileName, showsIcon: false, framed: true)
-                            .disabled(!isOutputFresh)
-                    }
-                    formatButton
-                }
-                .layoutPriority(2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(height: ToolMetrics.ControlHeight.bar44)
-        .padding(.horizontal, 12)
-        // Anchored toolbar menus (IndexOptionsMenu) drop below the 44pt row and
-        // over the panes; the toolbar subtree must draw above the later pane
-        // siblings or the editors would paint over the open menu.
-        .zIndex(1)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(ToolTheme.border)
-                .frame(height: 0.5)
-        }
-        .accessibilityElement(children: .contain)
+    func display(input: String, execution: IndexFormatExecutionSession, syntax: IndexSyntaxKind?) {
+        let binding = execution.binding
+        display(input: input, output: binding.output, diagnostic: binding.error ?? binding.warning,
+                diagnosticTone: binding.error == nil ? .warning : .error, diagnosticDetail: execution.diagnostic,
+                diagnosticMarker: execution.diagnosticMarker, syntax: syntax, isRunning: execution.isRunning,
+                isOutputFresh: execution.isOutputFresh, clearDisabled: input.isEmpty && !execution.hasClearableContent)
     }
 
-    @ViewBuilder
-    private var inlineDiagnostic: some View {
-        if isRunning {
-            inlineDiagnosticContent(
-                message: action.labels.running,
-                tone: .info,
-                showsSpinner: true
-            )
-        } else if hasStaleResult {
-            inlineDiagnosticContent(
-                message: action.labels.stale,
-                tone: .info,
-                showsSpinner: false
-            )
+    func display(input: String, output: String, diagnostic: String? = nil, diagnosticTone: ToolFeedbackTone = .error,
+                 diagnosticDetail: FormatDiagnostic? = nil, diagnosticMarker: IndexTextAreaDiagnosticMarker? = nil,
+                 syntax: IndexSyntaxKind? = nil, isRunning: Bool = false, isOutputFresh: Bool = true,
+                 clearDisabled: Bool = false, outputPresentation: IndexTextConversionOutputPresentation = .standard,
+                 outputProcessingText: String? = nil, previewAuthorizationGeneration: Int = 0) {
+        let stale = !isOutputFresh && (!output.isEmpty || diagnostic != nil)
+        let hasDiagnostic = !isRunning && isOutputFresh && diagnostic != nil
+        let arrived = !fresh && isOutputFresh && primary != nil && !output.isEmpty && diagnosticTone != .error
+        fresh = isOutputFresh
+        running = isRunning
+        if !ExactUTF8Identity.isExactlyEqual(output, self.output) {
+            copy.resetCopyFeedback()
+            self.output = output
         }
-    }
-
-    private func inlineDiagnosticContent(
-        message: String,
-        tone: ToolFeedbackTone,
-        showsSpinner: Bool
-    ) -> some View {
-        Group {
-            if showsSpinner {
-                HStack(spacing: 4) {
-                    IndexProgressSpinner()
-                        .accessibilityHidden(true)
-                    Text(message)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .font(ToolTypography.caption)
-                .foregroundStyle(tone.tint)
-            } else {
-                ToolFeedbackSurface(
-                    tone: ToolFeedbackSurface.Tone(toolFeedbackTone: tone),
-                    message: message,
-                    presentation: .statusSlot
-                )
-            }
-        }
-        .frame(maxWidth: 240, alignment: .leading)
-        .layoutPriority(1)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(tone.accessibilityPrefix)：\(message)")
-        .toolTransition(ToolMotion.Transition.diagnostic, reduceMotion: reduceMotion)
-    }
-
-    @ViewBuilder
-    private var formatButton: some View {
-        if let onFormat {
-            let title = action.labels.title
-            let commandLabel = "\(title)（⌘↩）"
-            ToolButton(
-                title,
-                role: .primary,
-                size: .cta32,
-                isEnabled: !isRunning && !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                help: commandLabel,
-                keycap: actionHint,
-                accessibilityLabel: commandLabel,
-                action: onFormat
-            )
-            .keyboardShortcut(entryGeneration > 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        }
-    }
-
-    // MARK: Panes
-
-    @ViewBuilder
-    private var inputPaneWithHeader: some View {
-        Group {
-            if let inputHeader {
-                // The header row (e.g. a URL bar) and the editor share one field
-                // surface: single border, hairline divider, embedded editor.
-                VStack(spacing: 0) {
-                    inputHeader()
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 6)
-                    Rectangle()
-                        .fill(ToolTheme.border)
-                        .frame(height: 0.5)
-                    inputPane
-                }
-                .toolFieldSurface(height: nil)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                inputPane
-            }
-        }
-        .overlay {
-            dropTargetHover
-        }
-    }
-
-    /// 文件拖拽悬停反馈：状态由认领拖拽会话的 `IndexCaretTextView` 经
-    /// `droppedFile.isDropTargeted` 发布（SwiftUI 外层 onDrop 收不到回调）。
-    /// 编辑器面不透明，wash 与描边必须画在上层 overlay（ToolOutputBreath 同法）。
-    private var dropTargetHover: some View {
-        let shape = RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-        return ZStack {
-            shape.fill(ToolTheme.selectionFill)
-            shape.strokeBorder(ToolTheme.accentBorder, lineWidth: 1)
-        }
-        .opacity(droppedFile.isDropTargeted ? 1 : 0)
-        .allowsHitTesting(false)
-        .toolAnimation(ToolMotion.Preset.controlFeedback, value: droppedFile.isDropTargeted)
-    }
-
-    private var inputPane: some View {
-        IndexWorkspaceTextArea(
-            placeholder: inputPlaceholder,
-            text: $input,
-            fillsHeight: true,
-            autoFocus: autoFocus,
-            caretPlacementRequestToken: inputCaretPlacementRequestToken,
-            diagnosticMarker: hasDiagnostic ? diagnosticMarker : nil,
-            diagnosticNavigationToken: diagnosticNavigationToken,
-            embedsFlat: inputHeader != nil,
-            lineNumbers: inputLineNumbers,
-            onFileDrop: { content in
-                input = content
-                onFormat?()
-            },
-            droppedFile: droppedFile,
-            workspaceSemantic: workspaceSemantic
-        )
-        .onChange(of: ExactUTF8Identity(input)) { _, _ in
-            droppedFile.invalidate()
+        if droppedFile.rejection != nil && !ExactUTF8Identity.isExactlyEqual(input, editor.textView.string) {
             droppedFile.dismissRejection()
         }
-        .onDisappear { droppedFile.invalidate() }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .accessibilityLabel(inputTitle)
+        editor.display(input)
+        clear.isEnabled = !clearDisabled
+        copy.isEnabled = isOutputFresh && !output.isEmpty
+        save?.display(output, fresh: isOutputFresh)
+        primary?.isEnabled = !isRunning && !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        status.isHidden = !isRunning && !stale
+        status.stringValue = isRunning ? action.labels.running : action.labels.stale
+        status.setAccessibilityLabel("信息：\(status.stringValue)")
+        updateSpinner()
+        currentMessage = hasDiagnostic ? diagnostic : nil
+        currentDetail = hasDiagnostic ? diagnosticDetail : nil
+        currentTone = diagnosticTone
+        currentMarker = hasDiagnostic ? diagnosticMarker : nil
+        editor.updateDiagnostic(currentMarker, requestToken: diagnosticNavigationToken)
+        showDiagnostic(rejection: droppedFile.rejection)
+        let error = hasDiagnostic && diagnosticTone == .error
+        if error != errorTinted { setErrorState(error) }
+        outputSurface.display(output, syntax: syntax, presentation: outputPresentation, processing: outputProcessingText,
+                              authorizationGeneration: previewAuthorizationGeneration, label: stale ? "输出，结果已过期" : "输出")
+        if arrived && isLive && !reduceMotion { pulseOutput() }
+        needsLayout = true
     }
 
-    @ViewBuilder
-    private var outputPane: some View {
-        if let outputProcessingText {
-            IndexTextConversionProcessingSurface(text: outputProcessingText)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .accessibilityLabel(outputTitle)
-        } else {
-            // 输出呈现（源码/预览/只读文本）是结构性切换：旧表面先退场，
-            // 新表面再进入，避免两种文本表面在同一位置交叉叠影。
-            IndexModeContent(id: outputPresentation, fillsHeight: true) { presentation in
-                switch presentation {
-                case .standard:
-                    IndexCodeViewerSurface(
-                        text: output,
-                        placeholder: outputPlaceholder,
-                        lineNumbers: outputLineNumbers,
-                        syntax: outputSyntax,
-                        fillsHeight: true,
-                        embedsFlat: false
-                    )
-                    .accessibilityLabel(hasStaleResult ? "\(outputTitle)，结果已过期" : outputTitle)
-                case .nativeReadOnlyText:
-                    IndexReadOnlyTextSurface(
-                        text: output,
-                        placeholder: outputPlaceholder,
-                        fillsHeight: true
-                    )
-                    .accessibilityLabel(hasStaleResult ? "\(outputTitle)，结果已过期" : outputTitle)
-                case .markdownPreview:
-                    IndexMarkdownPreviewSurface(
-                        text: output,
-                        placeholder: outputPlaceholder,
-                        fillsHeight: true,
-                        accessibilityTitle: outputTitle
-                    )
-                }
-            }
+    func revokeRemoteImages() { outputSurface.revokeRemoteImages() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
+           event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+           let primary {
+            // 与图片工作台相同，直接把快捷键交给活动按钮，避免模拟鼠标点击的嵌套事件循环。
+            return isLive && primary.accessibilityPerformPress()
         }
+        return super.performKeyEquivalent(with: event)
     }
-}
 
-/// 带 leadingControl、无头行/输出控件的形态（结构化格式化工具族）：
-/// 两个缺席槽位约束为 EmptyView，调用点签名与泛型化前一致。
-extension IndexFormatWorkbench where InputHeader == EmptyView, OutputControl == EmptyView {
-    init(
-        inputTitle: String,
-        outputTitle: String,
-        input: Binding<String>,
-        output: String,
-        inputPlaceholder: String = "",
-        diagnostic: String? = nil,
-        diagnosticTone: ToolFeedbackTone = .error,
-        diagnosticDetail: FormatDiagnostic? = nil,
-        diagnosticMarker: IndexTextAreaDiagnosticMarker? = nil,
-        outputLineNumbers: Bool = true,
-        inputLineNumbers: Bool = true,
-        inputCaretPlacementRequestToken: Int? = nil,
-        inputCountPresentation: IndexInputCountPresentation? = nil,
-        outputSyntax: IndexSyntaxKind? = nil,
-        outputPlaceholder: String = IndexEmptyStateCopy.outputWillShowHere,
-        action: IndexFormatWorkbenchAction = .format,
-        actionHint: String = "⌘↩",
-        autoFocus: Bool = true,
-        isRunning: Bool = false,
-        isOutputFresh: Bool = true,
-        clearDisabled: Bool = false,
-        onFormat: (() -> Void)? = nil,
-        onClear: @escaping () -> Void,
-        outputPresentation: IndexTextConversionOutputPresentation = .standard,
-        outputProcessingText: String? = nil,
-        showsOutputSave: Bool = false,
-        outputFileName: String = "output.txt",
-        @ViewBuilder leadingControl: @escaping () -> LeadingControl,
-        workspaceSemantic: IndexWorkspaceSemantic = .structuredEditorTransform
-    ) {
-        self.init(
-            inputTitle: inputTitle,
-            outputTitle: outputTitle,
-            input: input,
-            output: output,
-            inputPlaceholder: inputPlaceholder,
-            diagnostic: diagnostic,
-            diagnosticTone: diagnosticTone,
-            diagnosticDetail: diagnosticDetail,
-            diagnosticMarker: diagnosticMarker,
-            outputLineNumbers: outputLineNumbers,
-            inputLineNumbers: inputLineNumbers,
-            inputCaretPlacementRequestToken: inputCaretPlacementRequestToken,
-            inputCountPresentation: inputCountPresentation,
-            outputSyntax: outputSyntax,
-            outputPlaceholder: outputPlaceholder,
-            action: action,
-            actionHint: actionHint,
-            autoFocus: autoFocus,
-            isRunning: isRunning,
-            isOutputFresh: isOutputFresh,
-            clearDisabled: clearDisabled,
-            onFormat: onFormat,
-            onClear: onClear,
-            outputPresentation: outputPresentation,
-            outputProcessingText: outputProcessingText,
-            showsOutputSave: showsOutputSave,
-            outputFileName: outputFileName,
-            leadingControl: leadingControl,
-            inputHeader: nil,
-            outputControl: nil,
-            workspaceSemantic: workspaceSemantic
-        )
+    override func setLive(_ live: Bool) {
+        isLive = live
+        for pane in hovers { pane.setLive(live, reduceMotion: reduceMotion) }
+        for case let menu as NSPopUpButton in leadingControls {
+            if !live { menu.menu?.cancelTracking() }
+            menu.isEnabled = live
+        }
+        editor.textView.isEditable = live
+        editor.textView.isSelectable = live
+        outputSurface.setLive(live)
+        copy.keyEquivalent = live ? "c" : ""
+        if live {
+            editor.textView.onFileDrop = { [weak self] text in
+                guard let self, self.isLive else { return }
+                self.onDrop(text)
+            }
+        } else {
+            editor.textView.onFileDrop = nil
+            droppedFile.invalidate()
+            droppedFile.setDropTargeted(false)
+            diagnostic.closeDetails()
+            outputPulse.removeAllAnimations()
+        }
+        updateSpinner()
+        refresh?(self)
     }
-}
 
-/// 无 leading / 头行 / 输出控件槽的便捷入口：三个缺席槽位都落到 EmptyView。
-extension IndexFormatWorkbench where LeadingControl == EmptyView, InputHeader == EmptyView, OutputControl == EmptyView {
-    init(
-        inputTitle: String,
-        outputTitle: String,
-        input: Binding<String>,
-        output: String,
-        inputPlaceholder: String = "",
-        diagnostic: String? = nil,
-        diagnosticTone: ToolFeedbackTone = .error,
-        diagnosticDetail: FormatDiagnostic? = nil,
-        diagnosticMarker: IndexTextAreaDiagnosticMarker? = nil,
-        outputLineNumbers: Bool = true,
-        outputSyntax: IndexSyntaxKind? = nil,
-        outputPlaceholder: String = IndexEmptyStateCopy.outputWillShowHere,
-        action: IndexFormatWorkbenchAction = .format,
-        actionHint: String = "⌘↩",
-        autoFocus: Bool = true,
-        isRunning: Bool = false,
-        isOutputFresh: Bool = true,
-        clearDisabled: Bool = false,
-        onFormat: (() -> Void)? = nil,
-        onClear: @escaping () -> Void,
-        outputPresentation: IndexTextConversionOutputPresentation = .standard,
-        outputProcessingText: String? = nil,
-        showsOutputSave: Bool = false,
-        outputFileName: String = "output.txt",
-        workspaceSemantic: IndexWorkspaceSemantic = .structuredEditorTransform
-    ) {
-        self.init(
-            inputTitle: inputTitle,
-            outputTitle: outputTitle,
-            input: input,
-            output: output,
-            inputPlaceholder: inputPlaceholder,
-            diagnostic: diagnostic,
-            diagnosticTone: diagnosticTone,
-            diagnosticDetail: diagnosticDetail,
-            diagnosticMarker: diagnosticMarker,
-            outputLineNumbers: outputLineNumbers,
-            outputSyntax: outputSyntax,
-            outputPlaceholder: outputPlaceholder,
-            action: action,
-            actionHint: actionHint,
-            autoFocus: autoFocus,
-            isRunning: isRunning,
-            isOutputFresh: isOutputFresh,
-            clearDisabled: clearDisabled,
-            onFormat: onFormat,
-            onClear: onClear,
-            outputPresentation: outputPresentation,
-            outputProcessingText: outputProcessingText,
-            showsOutputSave: showsOutputSave,
-            outputFileName: outputFileName,
-            leadingControl: { EmptyView() },
-            inputHeader: nil,
-            outputControl: nil,
-            workspaceSemantic: workspaceSemantic
-        )
+    private func showDiagnostic(rejection: IndexDroppedTextRejection?) {
+        if let rejection {
+            diagnostic.display(diagnostic: nil, message: rejection.message, onDismiss: droppedFile.dismissRejection)
+        } else {
+            diagnostic.display(diagnostic: currentDetail, message: currentMessage, tone: currentTone,
+                               onLocate: currentMarker == nil ? nil : { [weak self] in self?.locate() })
+        }
+        needsLayout = true
+    }
+
+    private func locate() {
+        guard isLive, let currentMarker else { return }
+        diagnosticNavigationToken &+= 1
+        editor.updateDiagnostic(currentMarker, requestToken: diagnosticNavigationToken)
+    }
+
+    private func updateSpinner() {
+        if isLive && running { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+    }
+
+    private func pulseOutput() {
+        outputPulse.backgroundColor = ToolPalette.accent.withAlphaComponent(0.015).cgColor
+        outputPulse.borderColor = ToolPalette.accentBorder.withAlphaComponent(0.28).cgColor
+        let arc = CAKeyframeAnimation(keyPath: "opacity")
+        arc.beginTime = CACurrentMediaTime() + ToolMotion.Duration.outputBreathDelay
+        arc.duration = ToolMotion.Duration.outputBreathHalfArc * 2
+        arc.values = [0, 1, 0]
+        arc.keyTimes = [0, 0.5, 1]
+        arc.timingFunctions = [ToolMotion.AppKitPreset.controlFeedback.timingFunction,
+                               ToolMotion.AppKitPreset.pageExit.timingFunction]
+        outputPulse.add(arc, forKey: "outputBreath")
+    }
+
+    private func setErrorState(_ active: Bool) {
+        errorTinted = active
+        stroke = active ? ToolPalette.error.withAlphaComponent(0.55) : .clear
+        strokeWidth = 1
+        let shadow = NSShadow()
+        shadow.shadowColor = active ? ToolPalette.errorSoft : ToolPalette.panelShadow
+        shadow.shadowBlurRadius = active ? 3 : ToolTheme.Shadow.panel.radius
+        shadow.shadowOffset = NSSize(width: 0, height: active ? 0 : -ToolTheme.Shadow.panel.y)
+        self.shadow = shadow
+    }
+
+    override func layout() {
+        super.layout()
+        let inset = ToolMetrics.Spacing.md
+        let gap = ToolMetrics.Spacing.sm
+        let row = ToolMetrics.ControlHeight.bar44
+        divider.frame = NSRect(x: 0, y: row - 0.5, width: bounds.width, height: 0.5)
+        diagnostic.frame = NSRect(x: inset, y: row, width: max(0, bounds.width - 2 * inset), height: diagnostic.isHidden ? 0 : 36)
+        let y = diagnostic.frame.maxY + gap
+        let width = max(0, (bounds.width - gap) / 2 - inset)
+        editor.frame = NSRect(x: inset, y: y, width: width, height: max(0, bounds.height - inset - y))
+        outputSurface.frame = editor.frame.offsetBy(dx: width + gap, dy: 0)
+        outputPulse.frame = outputSurface.frame
+        for hover in hovers { hover.frame = hover.background.frame }
+
+        func place(_ view: NSView, at x: CGFloat) {
+            let size = view.intrinsicContentSize
+            view.frame = NSRect(origin: NSPoint(x: x, y: (row - size.height) / 2), size: size)
+        }
+        var right = bounds.width - inset
+        for case let view? in [primary, save, copy, clear] as [NSView?] {
+            right -= view.intrinsicContentSize.width
+            place(view, at: right)
+            right -= 6
+        }
+        let controlWidth = leadingControls.reduce(CGFloat.zero) { $0 + $1.intrinsicContentSize.width + 6 }
+        place(inputTitle, at: inset)
+        inputTitle.isHidden = inputTitle.frame.maxX + controlWidth > outputSurface.frame.minX
+        var x = inputTitle.isHidden ? inset : inputTitle.frame.maxX + 6
+        for control in leadingControls {
+            place(control, at: x)
+            x = control.frame.maxX + 6
+        }
+        let messageWidth = status.isHidden ? 0 : min(160, status.intrinsicContentSize.width + (running ? 20 : 0))
+        let available = right - (outputControl.map { $0.intrinsicContentSize.width + 6 } ?? 0) - messageWidth
+        x = max(x, min(outputSurface.frame.minX, available - outputTitle.intrinsicContentSize.width - 6))
+        place(outputTitle, at: x)
+        outputTitle.isHidden = outputTitle.frame.maxX > available
+        if !outputTitle.isHidden { x = outputTitle.frame.maxX + 6 }
+        if let outputControl {
+            place(outputControl, at: x)
+            x = outputControl.frame.maxX + 6
+        }
+        spinner.frame = NSRect(x: x, y: (row - 16) / 2, width: 16, height: 16)
+        if running { x += 20 }
+        let size = status.intrinsicContentSize
+        status.frame = NSRect(x: x, y: (row - size.height) / 2, width: max(0, min(size.width, right - x)), height: size.height)
     }
 }

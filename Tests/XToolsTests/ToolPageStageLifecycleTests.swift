@@ -24,9 +24,7 @@ struct ToolPageStageLifecycleTests {
             styleMask: [.titled], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: StageTestHost(
-            selection: selection, recorder: recorder
-        ))
+        selection.mount(in: window, recorder: recorder)
         window.orderFront(nil)
         defer { window.close() }
 
@@ -44,7 +42,7 @@ struct ToolPageStageLifecycleTests {
         try await Task.sleep(for: .milliseconds(450))
 
         #expect(recorder.latestIdentity["a"] == original,
-                "A → B → A must reuse the parked page's StateObject")
+                "A → B → A must reuse the parked page's controller")
         #expect(recorder.creationCount["a"] == 1)
         #expect(recorder.creationCount["b"] == 1)
 
@@ -71,7 +69,7 @@ struct ToolPageStageLifecycleTests {
             styleMask: [.titled], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: StageTestHost(selection: selection, recorder: recorder))
+        selection.mount(in: window, recorder: recorder)
         window.orderFront(nil)
         defer { window.close() }
         try await waitForActive("a", recorder: recorder)
@@ -203,7 +201,7 @@ struct ToolPageStageLifecycleTests {
             styleMask: [.titled], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: StageShortcutTestHost(selection: selection, recorder: recorder, images: images))
+        selection.mount(in: window, recorder: recorder, images: images)
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         let keyCharacter = images ? "s" : "\r"
@@ -237,8 +235,23 @@ private final class StageTestResponder: NSView {
 }
 
 @MainActor
-private final class StageTestSelection: ObservableObject {
-    @Published var key = "a"
+private final class StageTestSelection {
+    private let stage = ToolPageStageController(repository: nil)
+    private var onSelection: ((String) -> Void)?
+    var key = "a" { didSet { onSelection?(key) } }
+
+    func mount(in window: NSWindow, recorder: StageTestRecorder, images: Bool? = nil) {
+        stage.view.frame = window.contentView?.bounds ?? .zero
+        window.contentViewController = stage
+        onSelection = { [stage] key in
+            stage.show(.tool(ToolID(rawValue: key)), reduceMotion: false, make: { _ in
+                StageTestPage(key: key, recorder: recorder, images: images)
+            }) { page, generation in
+                (page as? StageTestPage)?.setEntryGeneration(generation)
+            }
+        }
+        onSelection?(key)
+    }
 }
 
 @MainActor
@@ -250,115 +263,56 @@ private final class StageTestRecorder {
     var events: [String] = []
 }
 
-@MainActor
-private struct StageShortcutTestHost: View {
-    @ObservedObject var selection: StageTestSelection
-    let recorder: StageTestRecorder
-    let images: Bool
+private final class StageTestPage: ToolPageController {
+    private let key: String
+    private let recorder: StageTestRecorder
+    private let identity = UUID()
+    private let images: Bool?
 
-    var body: some View {
-        ToolPageStage(target: .tool(ToolID(rawValue: selection.key))) { key in
-            if case .tool(let id) = key.payload {
-                StageShortcutTestPage(key: id.rawValue, recorder: recorder, images: images)
-            }
-        }
-    }
-}
-
-@MainActor
-private struct StageShortcutTestPage: View {
-    let key: String
-    let recorder: StageTestRecorder
-    let images: Bool
-    @Environment(\.toolPageEntryGeneration) private var generation
-
-    var body: some View {
-        Group {
-            if key == "no-shortcut" {
-                Text(key)
-            } else if images {
-                ImageWorkflowSettingsPanel(
-                    primaryTitle: key, primaryHelp: "Save", isPrimaryDisabled: false,
-                    onPrimary: { recorder.actionCount[key, default: 0] += 1 },
-                    settings: { EmptyView() }
-                )
-            } else {
-                IndexFormatWorkbench<EmptyView, EmptyView, EmptyView>(
-                    inputTitle: key, outputTitle: "Output", input: .constant("input"), output: "",
-                    autoFocus: false,
-                    onFormat: { recorder.actionCount[key, default: 0] += 1 },
-                    onClear: {}, leadingControl: { EmptyView() }
-                )
-            }
-        }
-        .onAppear { recordActivity(generation: generation) }
-        .onChange(of: generation) { _, newValue in
-            recorder.events.append("\(key): changed \(newValue), captured \(generation)")
-            recordActivity(generation: newValue)
-        }
-    }
-
-    private func recordActivity(generation: Int) {
-        recorder.events.append("\(key): generation \(generation)")
-        if generation > 0 { recorder.activeKey = key }
-    }
-}
-
-@MainActor
-private final class StageTestIdentity: ObservableObject {
-    let id = UUID()
-
-    init(key: String, recorder: StageTestRecorder) {
-        recorder.creationCount[key, default: 0] += 1
-    }
-}
-
-@MainActor
-private struct StageTestHost: View {
-    @ObservedObject var selection: StageTestSelection
-    let recorder: StageTestRecorder
-
-    var body: some View {
-        ToolPageStage(target: .tool(ToolID(rawValue: selection.key))) { pageKey in
-            if case .tool(let id) = pageKey.payload {
-                StageTestPage(key: id.rawValue, recorder: recorder)
-            }
-        }
-        .environment(\._accessibilityReduceMotion, false)
-    }
-}
-
-@MainActor
-private struct StageTestPage: View {
-    let key: String
-    let recorder: StageTestRecorder
-    @StateObject private var identity: StageTestIdentity
-    @Environment(\.toolPageEntryGeneration) private var generation
-
-    init(key: String, recorder: StageTestRecorder) {
+    init(key: String, recorder: StageTestRecorder, images: Bool?) {
         self.key = key
         self.recorder = recorder
-        _identity = StateObject(wrappedValue: StageTestIdentity(key: key, recorder: recorder))
+        self.images = images
+        super.init(nibName: nil, bundle: nil)
+        recorder.creationCount[key, default: 0] += 1
     }
 
-    var body: some View {
-        Text("\(key): \(identity.id)")
-            .onAppear { recordActivePage(generation: generation) }
-            .onChange(of: generation) { _, newValue in
-                recorder.events.append("\(key): changed \(newValue), captured \(generation)")
-                recordActivePage(generation: newValue)
-            }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        guard let images, key != "no-shortcut" else {
+            view = NSTextField(labelWithString: key)
+            return
+        }
+        let action = { [key, recorder] in recorder.actionCount[key, default: 0] += 1 }
+        if images {
+            view = NSHostingView(rootView: AnyView(EmptyView()))
+        } else {
+            let workbench = IndexFormatWorkbench(owner: self, onEdit: { _ in }, onFormat: action, onClear: {})
+            workbench.display(input: "input", output: "")
+            view = workbench
+        }
     }
 
-    private func recordActivePage(generation: Int) {
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        if let host = view as? NSHostingView<AnyView> {
+            let panel = ImageWorkflowSettingsPanel(
+                primaryTitle: key, primaryHelp: "Save", isPrimaryDisabled: false,
+                onPrimary: { [recorder, key] in recorder.actionCount[key, default: 0] += 1 },
+                settings: { EmptyView() }
+            )
+            host.rootView = AnyView(panel.environment(\.toolPageEntryGeneration, generation))
+        }
+        (view as? IndexFormatWorkbench)?.setLive(generation > 0)
         recorder.events.append("\(key): generation \(generation)")
         guard generation > 0 else { return }
-        recorder.latestIdentity[key] = identity.id
+        recorder.latestIdentity[key] = identity
         recorder.activeKey = key
     }
 }
 
-// 用相同的 AppKit 容器承载带状态、快捷键和原生滚动探针的测试视图。
 extension ToolPageStage {
     init<Page: View>(target: ToolPageKey, workspaceRepository: ToolWorkspaceRepository? = nil,
                      memoryPressureEvents: AsyncStream<Void>? = nil,

@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class JSONFormatterToolWorkspaceModel: ObservableObject {
@@ -63,27 +64,29 @@ final class JSONFormatterToolWorkspaceModel: ObservableObject {
         execution.invalidate()
         input = ""
     }
-}
 
-/// 「格式化」Hub 的 JSON 分段。workspace key 沿用 toolID "json-formatter"，
-/// 输入与执行状态由 ToolWorkspaceRepository 保活，分段切换不丢。
-struct IndexJSONFormatterSegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: JSONFormatterToolWorkspaceModel.key) { workspace, _ in
-            IndexJSONFormatterWorkspaceContent(
-                workspace: workspace,
-                execution: workspace.execution
-            )
+    func makeWorkbench(owner: ToolPageController) -> IndexFormatWorkbench {
+        let indent = NumberConversionOptions(indentLabel: "缩进") { [self] mode in
+            formatMode = mode
+            if !execution.binding.output.isEmpty { format() }
         }
+        let options = JSONFormatOptions(workspace: self) { [self] in
+            if !execution.binding.output.isEmpty { format() }
+        }
+        let bench = IndexFormatWorkbench(
+            owner: owner,
+            inputPlaceholder: #"{"name":"XTools","tags":["dev","macos"]}"#,
+            leadingControls: [indent, options],
+            onEdit: { self.input = $0 }, onFormat: format, onClear: clear
+        )
+        bench.bind(execution) { [self] workbench in
+            indent.select(formatMode.id, reduceMotion: workbench.reduceMotion)
+            options.refresh()
+            workbench.display(input: input, execution: execution, syntax: .json)
+        }
+        return bench
     }
-}
 
-/// Prototype v3 (Clay 收敛) body: one framed workbench whose toolbar carries
-/// STDIN/STDOUT identities, the 2/4-space indent control, the inline
-/// diagnostic, and 清空 · 复制 · 格式化(⌘↩). Formatting is explicit — button or
-/// Command-Return; indent applies at the next format. A failed format tints
-/// the panel outline, rings it, and shakes once per attempt.
-private struct IndexJSONFormatterWorkspaceContent: View {
     private struct Snapshot: Sendable {
         let input: String
         let mode: FormatterIndentMode
@@ -92,133 +95,18 @@ private struct IndexJSONFormatterWorkspaceContent: View {
         let escape: Bool
     }
 
-    @ObservedObject var workspace: JSONFormatterToolWorkspaceModel
-    @ObservedObject var execution: IndexFormatExecutionSession
-
-    var body: some View {
-        IndexFormatWorkbench(
-            inputTitle: "输入",
-            outputTitle: "输出",
-            input: $workspace.input,
-            output: execution.binding.output,
-            inputPlaceholder: #"{"name":"XTools","tags":["dev","macos"]}"#,
-            diagnostic: execution.binding.error ?? execution.binding.warning,
-            diagnosticTone: execution.binding.error == nil ? .warning : .error,
-            diagnosticDetail: execution.diagnostic,
-            diagnosticMarker: execution.diagnosticMarker,
-            outputLineNumbers: true,
-            outputSyntax: .json,
-            isRunning: execution.isRunning,
-            isOutputFresh: execution.isOutputFresh,
-            clearDisabled: workspace.input.isEmpty && !execution.hasClearableContent,
-            onFormat: format,
-            onClear: workspace.clear,
-            leadingControl: {
-                HStack(spacing: 6) {
-                    Text("缩进")
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                    IndexSegmentedControl(
-                        items: FormatterIndentMode.allCases.map { ($0.id, $0.label) },
-                        selection: formatModeSelection,
-                        density: .compact
-                    )
-                    // 转义/去转义/Key 排序收进次级「处理选项 ▾」菜单：
-                    // 互斥仍由下方 escapeSelection/unescapeSelection 保证，
-                    // 状态变化沿工作区 didSet 自动重跑格式化。
-                    IndexOptionsMenu(
-                        menuTitle: "处理选项",
-                        triggerTitle: "处理选项",
-                        options: [
-                            IndexOptionsMenuOption(
-                                id: "escape",
-                                title: "转义",
-                                help: "转义为字符串",
-                                isOn: escapeSelection
-                            ),
-                            IndexOptionsMenuOption(
-                                id: "unescape",
-                                title: "去转义",
-                                help: "去除转义",
-                                isOn: unescapeSelection
-                            ),
-                            IndexOptionsMenuOption(
-                                id: "sort-keys",
-                                title: "Key 排序",
-                                help: "按字典序排序所有键",
-                                isOn: $workspace.sortKeys
-                            ),
-                        ],
-                        dividersBefore: ["sort-keys"]
-                    )
-                }
-            }
-        )
-        .onChange(of: workspace.sortKeys) { _, _ in
-            if !execution.binding.output.isEmpty {
-                format()
-            }
-        }
-        .onChange(of: workspace.unescape) { _, _ in
-            if !execution.binding.output.isEmpty {
-                format()
-            }
-        }
-        .onChange(of: workspace.escape) { _, _ in
-            if !execution.binding.output.isEmpty {
-                format()
-            }
-        }
-    }
-
-    private var formatModeSelection: Binding<String> {
-        Binding(
-            get: { workspace.formatMode.id },
-            set: { value in
-                guard let newMode = FormatterIndentMode(rawValue: value) else { return }
-                workspace.formatMode = newMode
-                if !execution.binding.output.isEmpty {
-                    format()
-                }
-            }
-        )
-    }
-
-    /// 去除转义与转义为字符串语义互斥：两个联动开关，点亮一个自动熄灭
-    /// 另一个，再次点按可取消回到「不处理」。互斥由 UI 层保证，底层两
-    /// 个布尔值与格式化管线保持不变。
-    private var unescapeSelection: Binding<Bool> {
-        Binding(
-            get: { workspace.unescape },
-            set: { on in
-                workspace.unescape = on
-                if on { workspace.escape = false }
-            }
-        )
-    }
-
-    private var escapeSelection: Binding<Bool> {
-        Binding(
-            get: { workspace.escape },
-            set: { on in
-                workspace.escape = on
-                if on { workspace.unescape = false }
-            }
-        )
-    }
-
     private func format() {
-        guard !workspace.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             execution.invalidate()
             return
         }
 
         let snapshot = Snapshot(
-            input: workspace.input,
-            mode: workspace.formatMode,
-            sortKeys: workspace.sortKeys,
-            unescape: workspace.unescape,
-            escape: workspace.escape
+            input: input,
+            mode: formatMode,
+            sortKeys: sortKeys,
+            unescape: unescape,
+            escape: escape
         )
         execution.schedule(snapshot: snapshot, sourceText: snapshot.unescape ? nil : snapshot.input, delay: .zero, cooperativeCancellation: true) { snapshot in
             return FormatRunner.run(snapshot.input) { raw -> JSONFormatting.FormattingResult in
@@ -261,5 +149,47 @@ private struct IndexJSONFormatterWorkspaceContent: View {
             }
             .binding(text: { $0.text }, warning: { $0.warning })
         }
+    }
+}
+
+/// 选项可独立勾选，转义与去转义的互斥及偏好持久化由工作区统一处理。
+private final class JSONFormatOptions: NSPopUpButton {
+    private let workspace: JSONFormatterToolWorkspaceModel
+    private let didChange: () -> Void
+    private let keys: [ReferenceWritableKeyPath<JSONFormatterToolWorkspaceModel, Bool>]
+
+    init(workspace: JSONFormatterToolWorkspaceModel, didChange: @escaping () -> Void) {
+        self.workspace = workspace
+        self.didChange = didChange
+        keys = [\.escape, \.unescape, \.sortKeys]
+        super.init(frame: .zero, pullsDown: true)
+        font = ToolFonts.groupHeader
+        setAccessibilityLabel("处理选项")
+        addItem(withTitle: "处理选项")
+        let items = [("转义", "转义为字符串"), ("去转义", "去除转义"), ("Key 排序", "按字典序排序所有键")]
+        for (index, element) in items.enumerated() {
+            if index == 2 { menu?.addItem(.separator()) }
+            let item = NSMenuItem(title: element.0, action: #selector(toggle(_:)), keyEquivalent: "")
+            item.target = self
+            item.toolTip = element.1
+            item.tag = index
+            menu?.addItem(item)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func refresh() {
+        for item in itemArray.dropFirst() where !item.isSeparatorItem {
+            item.state = workspace[keyPath: keys[item.tag]] ? .on : .off
+        }
+    }
+
+    @objc private func toggle(_ item: NSMenuItem) {
+        guard isEnabled, window != nil, !isHiddenOrHasHiddenAncestor else { return }
+        workspace[keyPath: keys[item.tag]].toggle()
+        refresh()
+        didChange()
     }
 }

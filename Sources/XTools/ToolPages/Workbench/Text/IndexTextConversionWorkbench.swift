@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 import UniformTypeIdentifiers
 import XToolsCore
 
@@ -79,23 +79,5 @@ struct AppKitIndexTextConversionTextSaver: IndexTextConversionTextSaving {
         } catch {
             return .failed
         }
-    }
-}
-
-/// In-pane processing state for workbench outputs (debounced conversion,
-/// URL fetches): replaces the pane content without covering text.
-struct IndexTextConversionProcessingSurface: View {
-    let text: String
-
-    var body: some View {
-        IndexProgressLabel(message: text, layout: .centered)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(text)
     }
 }

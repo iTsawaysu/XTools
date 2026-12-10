@@ -29,7 +29,7 @@ extension Array where Element == MarkdownBlock {
     }
 
     /// 与预览共用的行内渲染器出口：把第一个文本块渲染成 AttributedString，
-    /// 供回归测试在不进 SwiftUI 的前提下锁定行内渲染行为（HTML 注释不可见、
+    /// 供回归测试在不挂载视图 的前提下锁定行内渲染行为（HTML 注释不可见、
     /// 邮箱不得变成 mailto 链接）。
     func renderFirstTextBlockAttributedString() -> AttributedString? {
         guard let block = first else { return nil }

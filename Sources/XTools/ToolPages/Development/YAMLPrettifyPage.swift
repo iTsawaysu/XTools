@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class YAMLPrettifyToolWorkspaceModel: ObservableObject {
@@ -33,65 +34,37 @@ final class YAMLPrettifyToolWorkspaceModel: ObservableObject {
         execution.invalidate()
         input = ""
     }
-}
 
-/// 「格式化」Hub 的 YAML 分段。workspace key 沿用 toolID "yaml-prettify"，
-/// 输入与执行状态由 ToolWorkspaceRepository 保活，分段切换不丢。
-struct IndexYAMLPrettifySegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: YAMLPrettifyToolWorkspaceModel.key) { workspace, _ in
-            IndexYAMLPrettifyWorkspaceContent(
-                workspace: workspace,
-                execution: workspace.execution
-            )
+    func makeWorkbench(owner: ToolPageController) -> IndexFormatWorkbench {
+        let sort = ToolOptionSwitch(title: "Key 排序", isOn: sortKeys) { [self] value in
+            sortKeys = value
+            if !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { format() }
         }
-    }
-}
-
-private struct IndexYAMLPrettifyWorkspaceContent: View {
-    @ObservedObject var workspace: YAMLPrettifyToolWorkspaceModel
-    @ObservedObject var execution: IndexFormatExecutionSession
-
-    var body: some View {
-        IndexFormatWorkbench(
-            inputTitle: "输入",
-            outputTitle: "输出",
-            input: $workspace.input,
-            output: execution.binding.output,
+        let bench = IndexFormatWorkbench(
+            owner: owner,
             inputPlaceholder: "key:   value\nlist:\n   - a\n   - b",
-            diagnostic: execution.binding.error ?? execution.binding.warning,
-            diagnosticTone: execution.binding.error == nil ? .warning : .error,
-            diagnosticDetail: execution.diagnostic,
-            diagnosticMarker: execution.diagnosticMarker,
-            outputLineNumbers: true,
-            outputSyntax: .yaml,
-            isRunning: execution.isRunning,
-            isOutputFresh: execution.isOutputFresh,
-            clearDisabled: workspace.input.isEmpty && !execution.hasClearableContent,
-            onFormat: format,
-            onClear: workspace.clear,
-            leadingControl: {
-                IndexOptionSwitch(title: "Key 排序", style: .button, isOn: $workspace.sortKeys)
-            }
+            leadingControls: [sort],
+            onEdit: { self.input = $0 }, onFormat: format, onClear: clear
         )
-        .onChange(of: workspace.sortKeys) { _, _ in
-            if !workspace.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                format()
-            }
+        bench.bind(execution) { [self] workbench in
+            sort.display(sortKeys)
+            sort.setLive(workbench.isLive)
+            workbench.display(input: input, execution: execution, syntax: .yaml)
         }
+        return bench
     }
 
     private func format() {
-        guard !workspace.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             execution.invalidate()
             return
         }
 
         let options = YAMLPrettifier.Options(
             indent: 2,
-            sortKeys: workspace.sortKeys
+            sortKeys: sortKeys
         )
-        let snapshot = (input: workspace.input, options: options)
+        let snapshot = (input: input, options: options)
         execution.schedule(snapshot: snapshot, sourceText: snapshot.input, delay: .zero, cooperativeCancellation: true) { snapshot in
             FormatRunner.run(snapshot.input) {
                 try YAMLPrettifier.formatValidated($0, options: snapshot.options)

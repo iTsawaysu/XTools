@@ -1,5 +1,5 @@
+import AppKit
 import Foundation
-import SwiftUI
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -132,14 +132,20 @@ struct MarkdownDocumentTests {
         #expect(linkRuns == [URL(string: "https://example.com/x")!])
     }
 
+    @MainActor
     @Test func nestedStylesComposeInsteadOfOverwriting() throws {
         let attributed = try #require(
             MarkdownDocument.parse("***both***").renderFirstTextBlockAttributedString()
         )
         #expect(String(attributed.characters) == "both")
         // 粗斜体必须同时具备 italic 与 semibold：字段级组合不能让 semibold 冲掉 italic。
-        let expectedFont = Font.system(size: 13, weight: .semibold, design: .default).italic()
-        let fonts = attributed.runs.compactMap { $0.font }
+        let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let expectedFont = NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask)
+        let native = NSAttributedString(attributed)
+        var fonts: [NSFont] = []
+        native.enumerateAttribute(.font, in: NSRange(location: 0, length: native.length)) { value, _, _ in
+            if let font = value as? NSFont { fonts.append(font) }
+        }
         #expect(fonts == [expectedFont])
     }
 

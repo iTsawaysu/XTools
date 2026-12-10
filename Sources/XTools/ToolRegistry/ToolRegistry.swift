@@ -330,10 +330,11 @@ extension ToolRegistry {
                 pasteRoutes: [
                     .init(kind: .json, message: "剪贴板里是 JSON", hubSegment: FormatterHubWorkspaceModel.Segment.json.rawValue),
                     .init(kind: .xml, message: "剪贴板里是 XML", hubSegment: FormatterHubWorkspaceModel.Segment.xml.rawValue)
-                ]
-            ) {
-                IndexFormatterHubPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    FormatterHubPageController(repository: repository)
+                }
+            ),
             RegisteredTool(
                 id: DiffHubWorkspaceModel.toolID,
                 title: "对比",
@@ -363,20 +364,22 @@ extension ToolRegistry {
                 title: "Docker Run ↔ Compose",
                 categoryID: .development,
                 systemImage: "shippingbox",
-                keywords: ["docker", "compose", "convert", "run", "容器", "双向转换"]
-            ) {
-                IndexDockerPage()
-            },
+                keywords: ["docker", "compose", "convert", "run", "容器", "双向转换"],
+                pageFactory: .native { repository in
+                    DockerPageController(workspace: repository.model(for: DockerConversionToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: HTMLToMarkdownToolWorkspaceModel.toolID,
                 title: "HTML → Markdown",
                 categoryID: .development,
                 systemImage: "doc.plaintext",
                 keywords: ["html", "markdown", "convert", "url", "转换"],
-                pasteRoutes: [.init(kind: .html, message: "剪贴板里是 HTML")]
-            ) {
-                IndexHTMLToMarkdownPage()
-            },
+                pasteRoutes: [.init(kind: .html, message: "剪贴板里是 HTML")],
+                pageFactory: .native { repository in
+                    HTMLToMarkdownPageController(workspace: repository.model(for: HTMLToMarkdownToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: CrontabToolWorkspaceModel.toolID,
                 title: "Crontab 生成",

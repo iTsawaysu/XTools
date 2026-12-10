@@ -184,10 +184,12 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         #expect(workspace.segment == .json)
         let entryHint = HubSegmentEntryHint()
         entryHint.request = .init(toolID: "formatter", segment: "xml")
-        let hosting = NSHostingView(rootView: IndexFormatterHubPage()
-            .environmentObject(repository)
-            .environmentObject(entryHint)
-            .environment(\._accessibilityReduceMotion, true))
+        let tool = try #require(ToolRegistry.default.tool(for: "formatter"))
+        let controller = try #require(tool.makePage(in: repository, hint: entryHint) as? ToolPageController)
+        controller.reduceMotion = true
+        let hosting = controller.view
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
