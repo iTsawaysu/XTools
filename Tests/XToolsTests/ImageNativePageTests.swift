@@ -23,7 +23,7 @@ struct ImageNativePageTests {
         defer { defaults.removePersistentDomain(forName: domain) }
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let tool = try #require(ToolRegistry.default.tool(for: id))
-        let page = try #require(tool.makePage(in: repository, hint: HubSegmentEntryHint()) as? ToolPageController)
+        let page = tool.pageFactory(repository)
         let board = NSPasteboard.withUniqueName()
         page.pasteboard = board
         page.reduceMotion = true

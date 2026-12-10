@@ -10,10 +10,7 @@ struct NativeTextResultPageTests {
         _ id: ToolID, repository: ToolWorkspaceRepository, board: NSPasteboard
     ) throws -> (NSWindow, ToolPageController, ToolPageView, NSTextView) {
         let tool = try #require(ToolRegistry.default.tool(for: id))
-        guard case .native(let build) = tool.pageFactory else {
-            Issue.record("工具应使用 AppKit 控制器")
-            throw CocoaError(.featureUnsupported)
-        }
+        let build = tool.pageFactory
         let page = build(repository)
         page.pasteboard = board
         page.reduceMotion = true

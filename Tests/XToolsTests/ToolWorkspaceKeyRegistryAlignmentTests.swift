@@ -121,7 +121,7 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         let initialSegment = try #require(segments.last)
         entryHint.request = .init(toolID: ToolID(rawValue: rawID), segment: initialSegment)
         let tool = try #require(ToolRegistry.default.tool(for: ToolID(rawValue: rawID)))
-        let controller = try #require(tool.makePage(in: repository, hint: entryHint) as? ToolPageController)
+        let controller = tool.makePage(in: repository, hint: entryHint)
         let hosting = controller.view
         hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 900)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -178,7 +178,7 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         let entryHint = HubSegmentEntryHint()
         entryHint.request = .init(toolID: "formatter", segment: "xml")
         let tool = try #require(ToolRegistry.default.tool(for: "formatter"))
-        let controller = try #require(tool.makePage(in: repository, hint: entryHint) as? ToolPageController)
+        let controller = tool.makePage(in: repository, hint: entryHint)
         controller.reduceMotion = true
         let hosting = controller.view
         controller.setEntryGeneration(1)
@@ -227,7 +227,7 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         let entryHint = HubSegmentEntryHint()
         entryHint.request = .init(toolID: "diff", segment: "json")
         let tool = try #require(ToolRegistry.default.tool(for: "diff"))
-        let controller = try #require(tool.makePage(in: repository, hint: entryHint) as? ToolPageController)
+        let controller = tool.makePage(in: repository, hint: entryHint)
         controller.reduceMotion = true
         let hosting = controller.view
         controller.setEntryGeneration(1)

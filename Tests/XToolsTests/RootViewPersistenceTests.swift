@@ -1,6 +1,5 @@
 @testable import XTools
 import Foundation
-import SwiftUI
 import Testing
 
 struct RootViewPersistenceTests {
@@ -197,9 +196,7 @@ struct RootViewPersistenceTests {
             categoryID: .persistenceCategory,
             systemImage: "gear",
             keywords: []
-        ) {
-            EmptyView()
-        }
+        ) { _ in ToolPageController(nibName: nil, bundle: nil) }
     }
 
     private static func defaults() -> UserDefaults {

@@ -18,7 +18,7 @@ struct NativeEncodingPageTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let tool = try #require(ToolRegistry.default.tool(for: id))
-        guard case .native(let build) = tool.pageFactory else { throw CocoaError(.featureUnsupported) }
+        let build = tool.pageFactory
         let page = build(repository)
         let board = NSPasteboard.withUniqueName()
         page.pasteboard = board

@@ -24,10 +24,7 @@ struct CrontabPageTests {
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let workspace = repository.model(for: CrontabToolWorkspaceModel.key)
         let tool = try #require(ToolRegistry.default.tool(for: CrontabToolWorkspaceModel.toolID))
-        guard case .native(let make) = tool.pageFactory else {
-            Issue.record("Crontab 必须使用原生控制器")
-            return
-        }
+        let make = tool.pageFactory
         let controller = make(repository)
         controller.pasteboard = board
         controller.reduceMotion = true

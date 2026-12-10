@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 import Testing
 @testable import XTools
 
@@ -20,9 +19,7 @@ struct ToolSearchEngineTests {
                     categoryID: .development,
                     systemImage: "gear",
                     keywords: keywords
-                ) {
-                    EmptyView()
-                }
+                ) { _ in ToolPageController(nibName: nil, bundle: nil) }
             }
         )
     }

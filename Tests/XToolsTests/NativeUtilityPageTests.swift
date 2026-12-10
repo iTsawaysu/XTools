@@ -87,10 +87,7 @@ struct NativeUtilityPageTests {
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: EmojiToolWorkspaceModel.key)
         let tool = try #require(ToolRegistry.default.tool(for: EmojiToolWorkspaceModel.toolID))
-        guard case .native(let make) = tool.pageFactory else {
-            Issue.record("Emoji 与符号应使用 AppKit 控制器")
-            return
-        }
+        let make = tool.pageFactory
         let page = try #require(make(repository) as? EmojiPageController)
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

@@ -49,7 +49,7 @@ struct RegisteredTool: Identifiable, Hashable {
         keywords: [String],
         aliases: [ToolAlias] = [],
         pasteRoutes: [PasteRoute] = [],
-        pageFactory: ToolPageFactory
+        pageFactory: @escaping ToolPageFactory
     ) {
         self.id = id
         self.title = title

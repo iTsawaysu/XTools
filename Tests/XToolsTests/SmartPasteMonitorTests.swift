@@ -3,7 +3,6 @@ import AppKit
 import Foundation
 import Observation
 import os
-import SwiftUI
 import Testing
 import XToolsCore
 
@@ -69,13 +68,13 @@ struct SmartPasteMonitorTests {
     @Test func clipboardSuggestionUsesOnlyTheSuppliedRegistration() {
         let formatter = RegisteredTool(
             id: "formatter", title: "格式化", categoryID: .development, systemImage: "doc", keywords: []
-        ) { EmptyView() }
+        ) { _ in ToolPageController(nibName: nil, bundle: nil) }
         let xmlTool = RegisteredTool(
             id: "xml-suggestion-fixture", title: "XML 工具", categoryID: .development,
             systemImage: "doc", keywords: [], pasteRoutes: [
                 .init(kind: .xml, message: "本注册接收 XML")
             ]
-        ) { EmptyView() }
+        ) { _ in ToolPageController(nibName: nil, bundle: nil) }
         let registry = ToolRegistry(
             categories: [ToolCategory(id: .development, title: "开发", systemImage: "hammer")],
             tools: [formatter, xmlTool]

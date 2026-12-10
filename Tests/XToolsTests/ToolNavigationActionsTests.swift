@@ -1,6 +1,5 @@
 @testable import XTools
 import Foundation
-import SwiftUI
 import Testing
 
 struct ToolNavigationActionsTests {
@@ -331,9 +330,7 @@ struct ToolNavigationActionsTests {
             categoryID: categoryID,
             systemImage: "gear",
             keywords: []
-        ) {
-            EmptyView()
-        }
+        ) { _ in ToolPageController(nibName: nil, bundle: nil) }
     }
 
     private static func defaults() -> UserDefaults {

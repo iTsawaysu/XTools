@@ -13,7 +13,7 @@ struct NativeSensitivePageTests {
     private func mount(_ id: ToolID, repository: ToolWorkspaceRepository, board: NSPasteboard) throws
         -> (NSWindow, ToolPageController) {
         let tool = try #require(ToolRegistry.default.tool(for: id))
-        guard case .native(let factory) = tool.pageFactory else { throw CocoaError(.featureUnsupported) }
+        let factory = tool.pageFactory
         let page = factory(repository)
         page.reduceMotion = true
         page.pasteboard = board

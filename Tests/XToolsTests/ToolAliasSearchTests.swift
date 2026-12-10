@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 import Testing
 @testable import XTools
 
@@ -141,9 +140,7 @@ struct ToolAliasSearchTests {
                     systemImage: "gear",
                     keywords: keywords,
                     aliases: aliases
-                ) {
-                    EmptyView()
-                }
+                ) { _ in ToolPageController(nibName: nil, bundle: nil) }
             }
         )
     }

@@ -1,5 +1,5 @@
 @testable import XTools
-import SwiftUI
+import Foundation
 import Testing
 
 struct ToolNavigationProjectionTests {
@@ -126,9 +126,7 @@ struct ToolNavigationProjectionTests {
             categoryID: categoryID,
             systemImage: "gear",
             keywords: keywords
-        ) {
-            EmptyView()
-        }
+        ) { _ in ToolPageController(nibName: nil, bundle: nil) }
     }
 }
 

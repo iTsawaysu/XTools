@@ -189,7 +189,7 @@ extension ToolRegistry {
                 pasteRoutes: [
                     .init(kind: .dataURL, message: "剪贴板里是 Data URL")
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     Base64FilePageController(workspace: repository.model(for: Base64FileWorkflowSession.workspaceKey))
                 }
             ),
@@ -209,7 +209,7 @@ extension ToolRegistry {
                     .init(kind: .urlEncoded, message: "剪贴板里是 URL 编码文本", hubSegment: EncodingHubWorkspaceModel.Segment.url.rawValue),
                     .init(kind: .base64, message: "剪贴板里是 Base64", hubSegment: EncodingHubWorkspaceModel.Segment.base64.rawValue)
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     EncodingHubPageController(repository: repository)
                 }
             ),
@@ -225,7 +225,7 @@ extension ToolRegistry {
                     ToolAlias("十进制", matching: ["decimal"]),
                     ToolAlias("十六进制", matching: ["hex", "hexadecimal"])
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     IntegerBasePageController(workspace: repository.model(for: IntegerBaseToolWorkspaceModel.key))
                 }
             ),
@@ -235,7 +235,7 @@ extension ToolRegistry {
                 categoryID: .converter,
                 systemImage: "building.columns",
                 keywords: ["roman", "numeral", "convert"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     RomanNumeralPageController(workspace: repository.model(for: RomanNumeralToolWorkspaceModel.key))
                 }
             ),
@@ -252,7 +252,7 @@ extension ToolRegistry {
                     ToolAlias("大写", matching: ["upper"]),
                     ToolAlias("小写", matching: ["lower"])
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     CaseConverterPageController(workspace: repository.model(for: CaseConverterToolWorkspaceModel.key))
                 }
             ),
@@ -271,7 +271,7 @@ extension ToolRegistry {
                     ToolAlias("SHA-512", matching: ["sha512", "sha-512"]),
                     ToolAlias("SHA-3", matching: ["sha3", "sha-3"])
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     HashTextPageController(workspace: repository.model(for: HashTextToolWorkspaceModel.key))
                 }
             ),
@@ -284,7 +284,7 @@ extension ToolRegistry {
                 aliases: [
                     ToolAlias("AES", matching: ["aes"])
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     TextEncryptionPageController(workspace: repository.model(for: TextEncryptionToolWorkspaceModel.key))
                 }
             ),
@@ -294,7 +294,7 @@ extension ToolRegistry {
                 categoryID: .crypto,
                 systemImage: "eye.slash",
                 keywords: ["string", "obfuscate", "mask", "redact", "混淆", "脱敏", "遮蔽"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     StringObfuscatorPageController(workspace: repository.model(for: StringObfuscatorToolWorkspaceModel.key))
                 }
             ),
@@ -309,7 +309,7 @@ extension ToolRegistry {
                     ToolAlias(GeneratorHubWorkspaceModel.Segment.uuid.label, matching: ["uuid", "guid"], segment: GeneratorHubWorkspaceModel.Segment.uuid.rawValue),
                     ToolAlias(GeneratorHubWorkspaceModel.Segment.password.label, matching: ["password"], segment: GeneratorHubWorkspaceModel.Segment.password.rawValue)
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     GeneratorHubPageController(repository: repository)
                 }
             ),
@@ -331,7 +331,7 @@ extension ToolRegistry {
                     .init(kind: .json, message: "剪贴板里是 JSON", hubSegment: FormatterHubWorkspaceModel.Segment.json.rawValue),
                     .init(kind: .xml, message: "剪贴板里是 XML", hubSegment: FormatterHubWorkspaceModel.Segment.xml.rawValue)
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     FormatterHubPageController(repository: repository)
                 }
             ),
@@ -345,7 +345,7 @@ extension ToolRegistry {
                     ToolAlias(DiffHubWorkspaceModel.Segment.json.label, matching: ["json"], segment: DiffHubWorkspaceModel.Segment.json.rawValue),
                     ToolAlias(DiffHubWorkspaceModel.Segment.text.label, matching: ["text"], segment: DiffHubWorkspaceModel.Segment.text.rawValue)
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     DiffHubPageController(repository: repository)
                 }
             ),
@@ -355,7 +355,7 @@ extension ToolRegistry {
                 categoryID: .development,
                 systemImage: "text.magnifyingglass",
                 keywords: ["regex", "regular expression", "pattern", "test", "正则"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     RegexPageController(workspace: repository.model(for: RegexToolWorkspaceModel.key))
                 }
             ),
@@ -365,7 +365,7 @@ extension ToolRegistry {
                 categoryID: .development,
                 systemImage: "shippingbox",
                 keywords: ["docker", "compose", "convert", "run", "容器", "双向转换"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     DockerPageController(workspace: repository.model(for: DockerConversionToolWorkspaceModel.key))
                 }
             ),
@@ -376,7 +376,7 @@ extension ToolRegistry {
                 systemImage: "doc.plaintext",
                 keywords: ["html", "markdown", "convert", "url", "转换"],
                 pasteRoutes: [.init(kind: .html, message: "剪贴板里是 HTML")],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     HTMLToMarkdownPageController(workspace: repository.model(for: HTMLToMarkdownToolWorkspaceModel.key))
                 }
             ),
@@ -386,7 +386,7 @@ extension ToolRegistry {
                 categoryID: .development,
                 systemImage: "clock.arrow.circlepath",
                 keywords: ["cron", "crontab", "schedule", "定时"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     CrontabPageController(workspace: repository.model(for: CrontabToolWorkspaceModel.key))
                 }
             ),
@@ -396,7 +396,7 @@ extension ToolRegistry {
                 categoryID: .development,
                 systemImage: "server.rack",
                 keywords: ["port", "random", "network", "socket", "随机端口", "可用端口"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     RandomPortPageController(workspace: repository.model(for: RandomPortToolWorkspaceModel.key))
                 }
             ),
@@ -406,7 +406,7 @@ extension ToolRegistry {
                 categoryID: .development,
                 systemImage: "terminal",
                 keywords: ["chmod", "permission", "unix", "linux", "权限"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     ChmodPageController(workspace: repository.model(for: ChmodToolWorkspaceModel.key))
                 }
             ),
@@ -419,7 +419,7 @@ extension ToolRegistry {
                 systemImage: "ticket",
                 keywords: ["jwt", "json web token", "generate", "sign", "encode", "parse", "decode", "生成", "签名", "解析"],
                 pasteRoutes: [.init(kind: .jwt, message: "剪贴板里是 JWT")],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     JWTPageController(workspace: repository.model(for: JWTToolWorkspaceModel.key))
                 }
             ),
@@ -429,7 +429,7 @@ extension ToolRegistry {
                 categoryID: .web,
                 systemImage: "key",
                 keywords: ["basic", "auth", "authorization", "header", "generate", "parse", "decode", "生成", "解析", "解码"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     BasicAuthPageController(workspace: repository.model(for: BasicAuthToolWorkspaceModel.key))
                 }
             ),
@@ -439,7 +439,7 @@ extension ToolRegistry {
                 categoryID: .web,
                 systemImage: "network",
                 keywords: ["http", "status", "code", "response"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     HTTPStatusPageController(workspace: repository.model(for: HTTPStatusToolWorkspaceModel.key))
                 }
             ),
@@ -449,7 +449,7 @@ extension ToolRegistry {
                 categoryID: .web,
                 systemImage: "rectangle.and.text.magnifyingglass",
                 keywords: ["useragent", "user agent", "browser", "parser", "浏览器"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     UserAgentParserPageController(workspace: repository.model(for: UserAgentToolWorkspaceModel.key))
                 }
             ),
@@ -459,7 +459,7 @@ extension ToolRegistry {
                 categoryID: .web,
                 systemImage: "keyboard",
                 keywords: ["keycode", "keyboard", "key", "event", "按键", "键盘事件"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     KeycodePageController(workspace: repository.model(for: KeycodeToolWorkspaceModel.key))
                 }
             ),
@@ -481,7 +481,7 @@ extension ToolRegistry {
                     ToolAlias(ImageHubWorkspaceModel.Segment.watermark.label, matching: ["watermark", "水印"], segment: ImageHubWorkspaceModel.Segment.watermark.rawValue),
                     ToolAlias(ImageHubWorkspaceModel.Segment.favicon.label, matching: ["favicon", "icon", "图标"], segment: ImageHubWorkspaceModel.Segment.favicon.rawValue)
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     ImageHubPageController(repository: repository)
                 }
             ),
@@ -499,7 +499,7 @@ extension ToolRegistry {
                 pasteRoutes: [
                     .init(kind: .cssColor, message: "剪贴板里是 CSS 颜色")
                 ],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     ColorPageController(workspace: repository.model(for: ColorToolWorkspaceModel.key))
                 }
             ),
@@ -512,7 +512,7 @@ extension ToolRegistry {
                 systemImage: "calendar",
                 keywords: ["date", "time", "timestamp", "unix", "epoch", "convert", "时间戳"],
                 pasteRoutes: [.init(kind: .unixTimestamp, message: "剪贴板里是 Unix 时间戳")],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     DateTimePageController(workspace: repository.model(for: DateTimeToolWorkspaceModel.key))
                 }
             ),
@@ -522,7 +522,7 @@ extension ToolRegistry {
                 categoryID: .time,
                 systemImage: "globe.americas",
                 keywords: ["timezone", "time", "zone", "world", "时区", "时间"],
-                pageFactory: .native { _ in
+                pageFactory: { _ in
                     TimezoneViewerPageController()
                 }
             ),
@@ -532,7 +532,7 @@ extension ToolRegistry {
                 categoryID: .time,
                 systemImage: "calendar.badge.clock",
                 keywords: ["date", "calculate", "difference", "add", "subtract", "日期"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     DateCalcPageController(workspace: repository.model(for: DateCalcToolWorkspaceModel.key))
                 }
             ),
@@ -542,7 +542,7 @@ extension ToolRegistry {
                 categoryID: .time,
                 systemImage: "timer",
                 keywords: ["timer", "stopwatch", "chronometer", "lap", "计时", "秒表"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     ChronometerPageController(workspace: repository.model(for: ChronometerToolWorkspaceModel.key))
                 }
             ),
@@ -554,7 +554,7 @@ extension ToolRegistry {
                 categoryID: .utility,
                 systemImage: "desktopcomputer",
                 keywords: ["device", "system", "info", "hardware", "设备", "系统"],
-                pageFactory: .native { _ in
+                pageFactory: { _ in
                     DeviceInfoPageController()
                 }
             ),
@@ -564,7 +564,7 @@ extension ToolRegistry {
                 categoryID: .utility,
                 systemImage: "doc.questionmark",
                 keywords: ["file", "type", "mime", "detect", "文件", "类型"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     FileTypeDetectorPageController(workspace: repository.model(for: FileTypeDetectorSession.workspaceKey))
                 }
             ),
@@ -574,7 +574,7 @@ extension ToolRegistry {
                 categoryID: .utility,
                 systemImage: "function",
                 keywords: ["math", "evaluate", "calculate", "expression"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     MathPageController(workspace: repository.model(for: MathToolWorkspaceModel.key))
                 }
             ),
@@ -584,7 +584,7 @@ extension ToolRegistry {
                 categoryID: .utility,
                 systemImage: "chart.bar.doc.horizontal",
                 keywords: ["text", "statistics", "word count", "analyze", "统计"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     TextStatisticsPageController(workspace: repository.model(for: TextStatisticsWorkspaceModel.key))
                 }
             ),
@@ -594,7 +594,7 @@ extension ToolRegistry {
                 categoryID: .utility,
                 systemImage: "face.smiling",
                 keywords: ["emoji", "icon", "smiley", "symbol", "symbols", "表情", "符号", "特殊符号"],
-                pageFactory: .native { repository in
+                pageFactory: { repository in
                     EmojiPageController(workspace: repository.model(for: EmojiToolWorkspaceModel.key))
                 }
             )

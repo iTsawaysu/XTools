@@ -1,45 +1,16 @@
 import SwiftUI
 
-/// SwiftUI 过渡期只在界面边界做适配。注册时选定一种实现，不同时构造两个页面。
-enum ToolPageFactory {
-    case native(@MainActor (ToolWorkspaceRepository) -> ToolPageController)
-    case hosted(@MainActor () -> AnyView)
-}
+typealias ToolPageFactory = @MainActor (ToolWorkspaceRepository) -> ToolPageController
 
 extension RegisteredTool {
-    init<Page: View>(
-        id: ToolID,
-        title: String,
-        categoryID: ToolCategoryID,
-        systemImage: String,
-        keywords: [String],
-        aliases: [ToolAlias] = [],
-        pasteRoutes: [PasteRoute] = [],
-        @ViewBuilder page: @escaping @MainActor () -> Page
-    ) {
-        self.init(
-            id: id, title: title, categoryID: categoryID, systemImage: systemImage,
-            keywords: keywords, aliases: aliases, pasteRoutes: pasteRoutes,
-            pageFactory: .hosted { AnyView(page()) }
-        )
-    }
-
     @MainActor
-    func makePage(in repository: ToolWorkspaceRepository, hint: HubSegmentEntryHint) -> NSViewController {
+    func makePage(in repository: ToolWorkspaceRepository, hint: HubSegmentEntryHint) -> ToolPageController {
         ToolPageEntryTrace.makePageStarted(self)
         defer { ToolPageEntryTrace.makePageFinished(self) }
-        let trace = ToolPageEntryTraceContext(toolID: id, title: title)
-        switch pageFactory {
-        case .native(let make):
-            let page = make(repository)
-            (page as? ToolHubEntryReceiving)?.entryHint = hint
-            page.traceContext = trace
-            return page
-        case .hosted(let make):
-            return HostedToolPage.controller(
-                AnyView(make().environmentObject(repository).environmentObject(hint)), trace: trace
-            )
-        }
+        let page = pageFactory(repository)
+        (page as? ToolHubEntryReceiving)?.entryHint = hint
+        page.traceContext = ToolPageEntryTraceContext(toolID: id, title: title)
+        return page
     }
 }
 

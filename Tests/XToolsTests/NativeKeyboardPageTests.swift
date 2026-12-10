@@ -10,10 +10,7 @@ struct NativeKeyboardPageTests {
         let repository = ToolWorkspaceRepository()
         let model = repository.model(for: KeycodeToolWorkspaceModel.key)
         let tool = try #require(ToolRegistry.default.tool(for: KeycodeToolWorkspaceModel.toolID))
-        guard case .native(let build) = tool.pageFactory else {
-            Issue.record("键盘事件应使用 AppKit 控制器")
-            return
-        }
+        let build = tool.pageFactory
         let page = build(repository)
         let board = NSPasteboard.withUniqueName()
         page.pasteboard = board

@@ -10,10 +10,7 @@ struct NativeToolPageTests {
         _ id: ToolID, repository: ToolWorkspaceRepository, width: CGFloat = 740
     ) throws -> (NSWindow, ToolPageController) {
         let tool = try #require(ToolRegistry.default.tool(for: id))
-        guard case .native(let make) = tool.pageFactory else {
-            Issue.record("页面必须由原生控制器创建")
-            throw CocoaError(.featureUnsupported)
-        }
+        let make = tool.pageFactory
         let controller = make(repository)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 588),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)

@@ -8,10 +8,7 @@ import XToolsCore
 struct NumberConversionPageTests {
     private func mount(_ id: ToolID, in repository: ToolWorkspaceRepository) throws -> (NSWindow, ToolPageController) {
         let tool = try #require(ToolRegistry.default.tool(for: id))
-        guard case .native(let make) = tool.pageFactory else {
-            Issue.record("数值转换工具必须注册原生页面")
-            throw CocoaError(.featureUnsupported)
-        }
+        let make = tool.pageFactory
         let controller = make(repository)
         controller.reduceMotion = true
         let frame = NSRect(x: 0, y: 0, width: 740, height: 588)

@@ -1,5 +1,5 @@
 @testable import XTools
-import SwiftUI
+import Foundation
 import Testing
 
 struct ToolRoutingSourceTests {
@@ -158,10 +158,8 @@ struct ToolRoutingSourceTests {
 
         for tool in registry.categoryGroups().flatMap(\.tools) {
             let page = tool.makePage(in: ToolWorkspaceRepository(), hint: HubSegmentEntryHint())
-            switch tool.pageFactory {
-            case .native: #expect(page is ToolPageController)
-            case .hosted: #expect(page is NSHostingController<HostedToolPage>)
-            }
+            #expect(page.traceContext?.toolID == tool.id)
+            #expect(page.view is ToolPageView)
         }
     }
 
@@ -177,9 +175,7 @@ struct ToolRoutingSourceTests {
             categoryID: categoryID,
             systemImage: "gear",
             keywords: keywords
-        ) {
-            EmptyView()
-        }
+        ) { _ in ToolPageController(nibName: nil, bundle: nil) }
     }
 }
 
