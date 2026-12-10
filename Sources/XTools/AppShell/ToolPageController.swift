@@ -6,11 +6,13 @@ import Combine
 class ToolPageController: NSViewController {
     var toastCenter: ToolToastCenter?
     var pasteboard: NSPasteboard?
+    var fileInputPanelClient: FileInputPanelClient = .unavailable
+    var fileOutputPanelClient: FileOutputPanelClient = .unavailable
     var reduceMotion = false
     var observations = Set<AnyCancellable>()
     private(set) var entryGeneration = 0
     var traceContext: ToolPageEntryTraceContext?
-    private var focusRequest: Task<Void, Never>?
+    private(set) var focusRequest: Task<Void, Never>?
     var initialFocus: NSView? { nil }
     func didFocusField() {}
 

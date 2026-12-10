@@ -188,10 +188,11 @@ extension ToolRegistry {
                 ],
                 pasteRoutes: [
                     .init(kind: .dataURL, message: "剪贴板里是 Data URL")
-                ]
-            ) {
-                IndexBase64FilePage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    Base64FilePageController(workspace: repository.model(for: Base64FileWorkflowSession.workspaceKey))
+                }
+            ),
             RegisteredTool(
                 id: EncodingHubWorkspaceModel.toolID,
                 title: "文本编码",
@@ -557,10 +558,11 @@ extension ToolRegistry {
                 title: "文件类型探测器",
                 categoryID: .utility,
                 systemImage: "doc.questionmark",
-                keywords: ["file", "type", "mime", "detect", "文件", "类型"]
-            ) {
-                IndexFileTypeDetectorPage()
-            },
+                keywords: ["file", "type", "mime", "detect", "文件", "类型"],
+                pageFactory: .native { repository in
+                    FileTypeDetectorPageController(workspace: repository.model(for: FileTypeDetectorSession.workspaceKey))
+                }
+            ),
             RegisteredTool(
                 id: MathToolWorkspaceModel.toolID,
                 title: "数学计算",

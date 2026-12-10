@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 import XToolsCore
@@ -9,14 +8,14 @@ import XToolsCore
 struct NativeTextBridgeRegressionTests {
     @Test func singleLineBridgePreservesCanonicalEquivalentBytesInBothDirections() async throws {
         var text = "é"
-        let binding = Binding(get: { text }, set: { text = $0 })
-        let host = NSHostingView(rootView: IndexTextInput(placeholder: "", text: binding))
+        let host = ToolInputView("") { text = $0 }
+        host.display(text)
         let window = makeWindow(host)
         defer { window.close() }
         await settle(host)
         let field = try #require(descendant(NSTextField.self, in: host))
         text = "e\u{301}"
-        host.rootView = IndexTextInput(placeholder: "", text: binding)
+        host.display(text)
         await settle(host)
         #expect(descendant(NSTextField.self, in: host) === field)
         #expect(field.stringValue.utf8.elementsEqual(text.utf8))
@@ -28,10 +27,8 @@ struct NativeTextBridgeRegressionTests {
 
     @Test func workspaceScrollRequestReachesNativeViewportWithoutChangingSelection() async throws {
         let text = (0..<250).map { "line \($0)" }.joined(separator: "\n")
-        let host = NSHostingView(rootView: IndexWorkspaceTextArea(
-            placeholder: "", text: .constant(text), minHeight: 180,
-            inputRenderingMode: .measuredContent
-        ))
+        let host = ToolTextEditor(placeholder: "", semantic: .fixedInputWorkspace) { _ in }
+        host.display(text)
         let window = makeWindow(host)
         defer { window.close() }
         await settle(host)
@@ -40,11 +37,9 @@ struct NativeTextBridgeRegressionTests {
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         scrollView.contentView.scroll(to: .zero)
         let before = scrollView.contentView.bounds.origin.y
-        host.rootView = IndexWorkspaceTextArea(
-            placeholder: "", text: .constant(text), minHeight: 180,
-            scrollRequest: IndexTextAreaScrollRequest(token: 1, utf16Range: NSRange(location: (text as NSString).length - 8, length: 8)),
-            inputRenderingMode: .measuredContent
-        )
+        host.scrollToVisibleIfRequested(IndexTextAreaScrollRequest(
+            token: 1, utf16Range: NSRange(location: (text as NSString).length - 8, length: 8)
+        ))
         await settle(host)
         #expect(scrollView.contentView.bounds.origin.y > before + 100)
         #expect(editor.selectedRange() == NSRange(location: 0, length: 0))
@@ -53,9 +48,12 @@ struct NativeTextBridgeRegressionTests {
 
     @Test func singleLineAutoFocusPlacesCaretAtUTF16End() async throws {
         let text = "👩🏽‍💻e\u{301}"
-        let host = NSHostingView(rootView: IndexTextInput(placeholder: "", text: .constant(text), autoFocus: true)
-            .environment(\.toolPageEntryGeneration, 1))
-        let window = makeWindow(host)
+        let host = ToolInputView("") { _ in }
+        host.display(text)
+        let controller = EntryFocusTestController(view: host, focus: host.field)
+        let window = makeWindow(controller.view)
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
         defer { window.close() }
         await settle(host)
         let field = try #require(descendant(NSTextField.self, in: host))

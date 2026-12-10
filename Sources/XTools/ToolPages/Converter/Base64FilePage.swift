@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 private enum Base64FileLayout {
     static let primaryContentMinHeight: CGFloat = 136
@@ -44,23 +45,127 @@ struct Base64FileWorkbenchLayoutPolicy: Equatable {
     }
 }
 
-struct IndexBase64FilePage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: Base64FileWorkflowSession.workspaceKey) { session, _ in
-            IndexBase64FileWorkspaceContent(session: session)
+final class Base64FilePageController: ToolPageController {
+    private let session: Base64FileWorkflowSession
+    private let bench = Base64FileWorkbench()
+    private lazy var direction = NumberConversionOptions(items: [("encode", "编码"), ("decode", "解码")]) {
+        [session] in session.changeDirection(to: Base64FileWorkflowDirection(rawValue: $0) ?? .encode)
+    }
+
+    private lazy var picker = Base64FilePicker { [weak self] in
+        guard let self else { return }
+        session.selectSourceFile(filePanel: fileInputPanelClient)
+    }
+    private lazy var clearFile = ToolActionButton("清空源文件", symbol: IndexActionSymbol.clear, style: .icon,
+                                                   action: { [session] in session.clearSelection() })
+    private lazy var source = Base64FilePane(picker)
+    private lazy var sourcePanel = ToolPanelView("源文件", content: source, accessory: clearFile)
+
+    private let output = ToolTextOutput(placeholder: "选择文件后生成", semantic: .copyTransformWorkspace)
+    private let note = NSTextField.toolLabel("这里只显示有界预览，复制和保存会读取完整输出。",
+                                            font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    private let empty = ToolResultStatus()
+    private let shortOutput = ToolResultLabel(wrappingLabelWithString: "")
+    private lazy var encoded = Base64FilePane(output)
+    private lazy var mode = NumberConversionOptions(items: [("base64", "Base64"), ("dataURL", "Data URL")], compact: true) {
+        [session] in session.changeOutputMode(to: Base64Conversion.FileOutputMode(rawValue: $0) ?? .dataURL)
+    }
+    private let outputCount = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
+    private lazy var preview = ToolActionButton("在解码结果中预览", symbol: "eye", style: .icon) {
+        [session] in session.sendCurrentOutputToDecodeResult()
+    }
+    private lazy var copyOutput = ToolActionButton("复制完整输出", symbol: IndexActionSymbol.copy, style: .icon) {
+        [weak self] in self?.copyFullOutput()
+    }
+    private lazy var saveOutput = ToolActionButton("保存完整输出", symbol: IndexActionSymbol.save, style: .icon) { [weak self] in
+        guard let self else { return }
+        session.saveEncodedOutput(client: .sheet(outputPanel: fileOutputPanelClient)) { [weak self] in
+            self?.toastCenter?.show(ToolFeedbackCopy.savedOutput, tone: .success)
         }
     }
-}
+    private lazy var outputHeader = Base64FileHeader([mode, outputCount, preview, copyOutput, saveOutput])
+    private lazy var encodedPanel = ToolPanelView("编码输出", content: encoded, accessory: outputHeader)
 
-private struct IndexBase64FileWorkspaceContent: View {
-    @Environment(\.toolToastCenter) private var toastCenter
-    @Environment(\.fileInputPanelClient) private var fileInputPanelClient
-    @Environment(\.fileOutputPanelClient) private var fileOutputPanelClient
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private lazy var editor = ToolTextEditor(placeholder: "粘贴 Base64 或 Data URL", semantic: .base64FileWorkspace,
+                                              onEdit: { [session] in session.updateReverseInput($0) })
+    private lazy var input = Base64FilePane(editor)
+    private let inputCount = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
+    private lazy var decode = ToolActionButton("解码", symbol: "arrow.down.doc", style: .secondary) {
+        [session] in session.decodeReverseInput()
+    }
+    private lazy var importText = ToolActionButton("导入", symbol: "doc.badge.plus", style: .secondary) { [weak self] in
+        guard let self else { return }
+        session.importEncodedTextFile(filePanel: fileInputPanelClient)
+    }
+    private lazy var clearText = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) { [weak self] in
+        self?.editor.clear()
+        self?.session.clearReverse()
+    }
+    private lazy var inputHeader = Base64FileHeader([inputCount, decode, importText, clearText])
+    private lazy var inputPanel = ToolPanelView("Base64 输入", content: input, accessory: inputHeader)
+    private lazy var file = Base64DecodedFile(session)
+    private lazy var result = Base64FilePane(file)
+    private lazy var saveFile = ToolActionButton("保存解码后的文件", symbol: IndexActionSymbol.save, style: .icon) {
+        [weak self] in
+        guard let self else { return }
+        session.saveDecodedPayload(client: .sheet(outputPanel: fileOutputPanelClient)) { [weak self] in
+            self?.toastCenter?.show(ToolFeedbackCopy.savedFile, tone: .success)
+        }
+    }
+    private lazy var resultPanel = ToolPanelView("解码结果", content: result, accessory: saveFile)
+    private var displayedDirection: Base64FileWorkflowDirection?
 
-    @ObservedObject var session: Base64FileWorkflowSession
-    @State private var isFileDropTargeted = false
-    @State private var isShowingFileReadProgress = false
+    init(workspace: Base64FileWorkflowSession) {
+        session = workspace
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let page = ToolPageView("Base64 文件", subtitle: "将文件编码为 Base64 / Data URL，或从 Base64 解码回文件。",
+                                semantic: .base64FileWorkspace)
+        view = page
+        page.addSection(direction, height: direction.intrinsicContentSize.height)
+        page.addSection(bench)
+        picker.singleFile({ [session] in session.readSelectedFile(from: $0) }, reject: { [session] in session.rejectMultipleSourceFileDrop() })
+        shortOutput.font = ToolFonts.monoCaption
+        shortOutput.lineBreakMode = .byCharWrapping
+        shortOutput.textColor = ToolPalette.textSecondary
+        encoded.addSubview(shortOutput)
+        encoded.addSubview(empty)
+        encoded.inline = shortOutput
+        encoded.addSubview(note)
+        editor.inputPolicy = .init(maxUTF8Bytes: Base64FileWorkflowSession.editableReverseInputByteLimit,
+                                   undoLevels: Base64FileWorkflowSession.reverseInputUndoLevels,
+                                   onRejectedInput: { [session] in session.rejectReverseInputLimit(maxBytes: $0.maxUTF8Bytes) })
+        // 同一次动作可能同时更改 payload、方向和预览图，等状态落定再刷新界面。
+        session.objectWillChange.debounce(for: .zero, scheduler: RunLoop.main).sink { [weak self] in
+            self?.refresh()
+        }.store(in: &observations)
+        refresh()
+    }
+
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        if isViewLoaded { refresh() }
+    }
+
+    private func copyFullOutput() {
+        var client = Base64FileWorkflowClient()
+        if let name = pasteboard?.name {
+            client.pasteboard.write = { data in
+                let board = NSPasteboard(name: name)
+                board.clearContents()
+                return board.setData(data, forType: .string)
+            }
+        }
+        session.copyFullOutput(client: client) { [weak self] in
+            self?.toastCenter?.show(ToolFeedbackCopy.copied, tone: .success)
+            self?.copyOutput.confirmCopy()
+        }
+    }
 
     private var projection: Base64FileWorkspaceProjection {
         Base64FileWorkspaceProjection.make(
@@ -80,934 +185,381 @@ private struct IndexBase64FileWorkspaceContent: View {
         )
     }
 
-    private func workbenchStatus(_ status: Base64FilePanelStatusProjection) -> Base64FileWorkbenchStatus {
-        Base64FileWorkbenchStatus(text: status.text, tone: color(for: status.tone))
+    private func refresh() {
+        let encoding = session.direction == .encode
+        let live = entryGeneration > 0
+        let state = projection
+        let changed = displayedDirection != session.direction
+        if changed {
+            direction.select(session.direction.rawValue, reduceMotion: reduceMotion || !live)
+            bench.replace(encoding ? [sourcePanel, encodedPanel] : [inputPanel, resultPanel], decoding: !encoding)
+            if displayedDirection != nil { settleContent(bench) }
+            displayedDirection = session.direction
+        }
+        output.setLive(live && encoding)
+        editor.textView.isEditable = live && !encoding
+        editor.textView.isSelectable = live && !encoding
+        picker.acceptsDrops = live && encoding
+        picker.display(session, help: state.filePickerHelp, active: live && encoding)
+        if encoding { showEncoding(state) } else { showDecoding(state) }
+        bench.needsLayout = true
     }
 
-    private func color(for tone: Base64FileStatusToneKind) -> Color? {
-        switch tone {
-        case .none:
-            return nil
-        case .accent:
-            return ToolTheme.accent
-        case .success:
-            return ToolTheme.success
-        case .failure:
-            return ToolTheme.error
+    private func showEncoding(_ state: Base64FileWorkspaceProjection) {
+        clearFile.isEnabled = !state.fileClearDisabled
+        clearFile.isHidden = state.fileClearDisabled
+        source.showError(session.fileError)
+        source.footer(state.sourceStatus, "源文件不会被修改")
+        mode.select(session.outputMode.rawValue, reduceMotion: reduceMotion || entryGeneration == 0)
+        for tray in mode.subviews {
+            for case let button as ToolActionButton in tray.subviews { button.isEnabled = !session.isReadingFile }
+        }
+        let truncated = session.outputPreview?.isTruncated == true
+        let text = session.outputPreview?.visibleText ?? ""
+        let count = state.outputCharacterCount
+        outputCount.stringValue = "\(count) 字符" + (truncated ? " · 截断" : "")
+        outputCount.setAccessibilityLabel(truncated ? "输出共 \(count) 字符，当前为截断预览，复制或保存会使用完整输出" : "输出共 \(count) 字符")
+        outputCount.toolTip = truncated ? "当前只显示前后片段，复制或保存会使用完整输出" : "输出字符数"
+        outputCount.isHidden = session.selectedFile == nil
+        for button in [preview, copyOutput, saveOutput] {
+            button.isHidden = session.selectedFile == nil
+            button.isEnabled = session.selectedFile != nil && session.outputPreview != nil
+                && session.outputAction == nil && !session.isPreparingOutput && !session.isReadingFile
+        }
+        preview.setActivity(session.outputAction == .sending, label: "在解码结果中预览", busyLabel: "正在准备解码预览")
+        copyOutput.setActivity(session.outputAction == .copying, label: "复制完整输出", busyLabel: "正在复制完整输出")
+        saveOutput.setActivity(session.outputAction == .saving, label: "保存完整输出", busyLabel: "正在保存完整输出")
+        outputHeader.needsLayout = true
+        encodedPanel.needsLayout = true
+        let scrolls = state.encodedOutputUsesBoundedScrolling
+        output.display(scrolls ? text : "")
+        output.isHidden = !scrolls
+        shortOutput.stringValue = scrolls ? "" : text
+        shortOutput.isHidden = text.isEmpty || scrolls
+        empty.isHidden = !text.isEmpty
+        empty.display(session.selectedFile == nil ? "选择文件后生成" : "输出预览将显示在这里", title: "等待输入", icon: "doc.fill")
+        note.isHidden = !truncated
+        encoded.placeholder = empty
+        encoded.notice = truncated ? note : nil
+        encoded.footer(state.encodedOutputStatus, state.encodedOutputSizeSummary)
+    }
+
+    private func showDecoding(_ state: Base64FileWorkspaceProjection) {
+        editor.display(session.reverseInput)
+        inputCount.stringValue = IndexInputCountPresentation.characters.label(for: session.reverseInput)
+        decode.isEnabled = !session.isDecoding && session.reverseInput.contains { !$0.isWhitespace }
+        decode.setActivity(session.decodeActivity == .manualInput, label: "解码输入", busyLabel: "正在解码输入")
+        importText.isEnabled = !session.isDecoding
+        importText.setActivity(session.decodeActivity == .encodedTextImport, label: "导入编码文本文件", busyLabel: "正在导入编码文本文件")
+        clearText.isEnabled = !state.reverseClearDisabled
+        clearText.setActionLabel("清空 Base64 输入和解码结果")
+        inputHeader.needsLayout = true
+        inputPanel.needsLayout = true
+        input.showError(session.reverseError)
+        input.footer(.init(text: "自动检测 Base64 与 Data URL", tone: .none), "支持导入编码文本文件")
+        saveFile.isHidden = session.decodedPayload == nil
+        saveFile.isEnabled = session.decodedPayload != nil && !session.isSavingDecoded
+        saveFile.setActivity(session.isSavingDecoded, label: "保存解码后的文件", busyLabel: "正在保存解码后的文件")
+        file.display(session, projection: state)
+        result.footer(state.decodedResultStatus, session.decodedPayload == nil ? "解码后显示文件信息" : "保存前可修改文件名")
+    }
+}
+
+private extension Base64FileStatusToneKind {
+    var color: NSColor {
+        switch self {
+        case .none: ToolPalette.textSecondary
+        case .accent: ToolPalette.accent
+        case .success: ToolPalette.success
+        case .failure: ToolPalette.error
         }
     }
+}
 
-    private func metadataRows(_ rows: [Base64FileMetadataRowProjection]) -> [(String, String, Color?)] {
-        rows.map { ($0.label, $0.value, color(for: $0.tone)) }
+private final class Base64FileHeader: ToolSurface {
+    init(_ views: [NSView]) {
+        super.init(frame: .zero)
+        views.forEach { addSubview($0) }
+    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize {
+        let width = subviews.filter { !$0.isHidden }.reduce(CGFloat.zero) { $0 + $1.intrinsicContentSize.width + 4 }
+        return NSSize(width: max(0, width - 4), height: 30)
     }
 
-    var body: some View {
-        IndexPage("Base64 文件", subtitle: "将文件编码为 Base64 / Data URL，或从 Base64 解码回文件。", workspaceSemantic: .base64FileWorkspace) {
-            IndexActionBar {
-                IndexSegmentedControl(
-                    items: [("encode", "编码"), ("decode", "解码")],
-                    selection: directionBinding
-                )
-            }
-
-            IndexModeContent(id: session.direction, fillsHeight: true) { direction in
-                if direction == .encode {
-                    forwardWorkflow
-                } else {
-                    reverseWorkflow
-                }
-            }
+    override func layout() {
+        super.layout()
+        var x: CGFloat = 0
+        for item in subviews where !item.isHidden {
+            let size = item.intrinsicContentSize
+            item.frame = CGRect(origin: CGPoint(x: x, y: bounds.midY - size.height / 2), size: size)
+            x += size.width + 4
         }
     }
+}
 
-    private var directionBinding: Binding<String> {
-        Binding(
-            get: { session.direction.rawValue },
-            set: { value in
-                session.changeDirection(to: Base64FileWorkflowDirection(rawValue: value) ?? .encode)
-            }
-        )
+private final class Base64FileWorkbench: ToolSurface {
+    private let scroll = NSScrollView()
+    private let stack = ToolSurface()
+    private var panes = [NSView]()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = stack
+        addSubview(scroll)
     }
 
-    private var outputModeBinding: Binding<String> {
-        Binding(
-            get: { session.outputMode.rawValue },
-            set: { value in
-                session.changeOutputMode(to: Base64Conversion.FileOutputMode(rawValue: value) ?? .dataURL)
-            }
-        )
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var decoding = false
+
+    func replace(_ panes: [NSView], decoding: Bool) {
+        self.decoding = decoding
+        self.panes = panes
+        stack.subviews = panes
+        scroll.contentView.scroll(to: .zero)
+        needsLayout = true
     }
 
-    private var reverseInputBinding: Binding<String> {
-        Binding(
-            get: { session.reverseInput },
-            set: { session.updateReverseInput($0) }
-        )
-    }
-
-    private var forwardWorkflow: some View {
-        Base64FileWorkbench {
-            sourceFilePanel
-        } trailing: {
-            encodedOutputPanel
-        }
-    }
-
-    private var reverseWorkflow: some View {
-        Base64FileWorkbench {
-            decodeInputPanel
-        } trailing: {
-            decodedResultPanel
-        }
-    }
-
-    private var sourceFilePanel: some View {
-        IndexPanel("源文件") {
-            VStack(alignment: .leading, spacing: 0) {
-                filePickerButton
-                    .frame(maxHeight: .infinity)
-                    .indexWorkspaceDiagnostic(session.fileError)
-
-                Base64FileWorkbenchFooter(
-                    status: workbenchStatus(projection.sourceStatus),
-                    trailingText: "源文件不会被修改"
-                )
-                .padding(.top, Base64FileLayout.footerTopSpacing)
-            }
-        } accessory: {
-            if !projection.fileClearDisabled {
-                ToolButton(
-                    "清空",
-                    systemImage: IndexActionSymbol.clear,
-                    role: .icon,
-                    size: .icon24,
-                    isEnabled: !projection.fileClearDisabled,
-                    help: "清空源文件",
-                    action: session.clearSelection
-                )
-            }
-        }
-        .verticallyFilling()
-    }
-
-    private var encodedOutputPanel: some View {
-        IndexPanel("编码输出") {
-            VStack(alignment: .leading, spacing: 0) {
-                encodedOutputPreviewSurface
-                    .frame(maxHeight: .infinity)
-
-                Base64FileWorkbenchFooter(
-                    status: workbenchStatus(projection.encodedOutputStatus),
-                    trailingText: projection.encodedOutputSizeSummary
-                )
-                .padding(.top, Base64FileLayout.footerTopSpacing)
-            }
-        } accessory: {
-            encodedOutputHeaderActions
-        }
-        .withoutDiagnosticStatusSlot()
-        .verticallyFilling()
-    }
-
-    private var encodedOutputPreviewSurface: some View {
-        Base64EncodedOutputPreviewSurface(
-            text: session.outputPreview?.visibleText ?? "",
-            placeholder: session.selectedFile == nil ? "选择文件后生成" : "输出预览将显示在这里",
-            isTruncated: session.outputPreview?.isTruncated == true,
-            scrollsInternally: projection.encodedOutputUsesBoundedScrolling
-        )
-        .scrollIndicators(.automatic)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: Base64FileLayout.primaryContentMinHeight,
-            maxHeight: .infinity,
-            alignment: .topLeading
-        )
-    }
-
-    private var decodeInputPanel: some View {
-        IndexPanel("Base64 输入") {
-            VStack(alignment: .leading, spacing: 0) {
-                IndexWorkspaceTextArea(
-                    placeholder: "粘贴 Base64 或 Data URL",
-                    text: reverseInputBinding,
-                    minHeight: Base64FileLayout.primaryContentMinHeight,
-                    fillsHeight: true,
-                    inputPolicy: .init(
-                        maxUTF8Bytes: Base64FileWorkflowSession.editableReverseInputByteLimit,
-                        undoLevels: Base64FileWorkflowSession.reverseInputUndoLevels,
-                        onRejectedInput: { rejection in
-                            session.rejectReverseInputLimit(maxBytes: rejection.maxUTF8Bytes)
-                        }
-                    ),
-                    workspaceSemantic: .base64FileWorkspace
-                )
-                .indexWorkspaceDiagnostic(session.reverseError)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-                Base64FileWorkbenchFooter(
-                    status: Base64FileWorkbenchStatus(
-                        text: "自动检测 Base64 与 Data URL",
-                        tone: nil
-                    ),
-                    trailingText: "支持导入编码文本文件"
-                )
-                .padding(.top, Base64FileLayout.footerTopSpacing)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        } accessory: {
-            decodeInputHeaderActions
-        }
-        .verticallyFilling()
-    }
-
-    private var decodedResultPanel: some View {
-        IndexPanel("解码结果") {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 11) {
-                    reversePreview
-                    if session.decodedPayload != nil {
-                        Base64DecodedMetadataList(rows: metadataRows(projection.reverseRows))
-                        decodedFileNameEditor
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-                Base64FileWorkbenchFooter(
-                    status: workbenchStatus(projection.decodedResultStatus),
-                    trailingText: session.decodedPayload == nil ? "解码后显示文件信息" : "保存前可修改文件名"
-                )
-                .padding(.top, Base64FileLayout.footerTopSpacing)
-            }
-        } accessory: {
-            if session.decodedPayload != nil {
-                saveDecodedButton
-            }
-        }
-        .verticallyFilling()
-    }
-
-    private var filePickerButton: some View {
-        Button {
-            session.selectSourceFile(filePanel: fileInputPanelClient)
-        } label: {
-            filePickerContent
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: Base64FileLayout.primaryContentMinHeight,
-                    maxHeight: .infinity
-                )
-                .padding(.horizontal, 14)
-                .background(isFileDropTargeted ? ToolTheme.selectionFill : ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                        .strokeBorder(isFileDropTargeted ? ToolTheme.accentBorder : ToolTheme.strongBorder, style: StrokeStyle(lineWidth: 0.75, dash: [4, 4]))
-                }
-                .toolAnimation(ToolMotion.Preset.controlFeedback, value: isFileDropTargeted)
-        }
-        .buttonStyle(IndexBareButtonStyle())
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityHint(filePickerHelp)
-        .disabled(session.isReadingFile)
-        .task(id: session.isReadingFile) {
-            isShowingFileReadProgress = false
-            guard session.isReadingFile else { return }
-
-            do {
-                try await Task.sleep(for: Base64FileLayout.fileReadProgressDelay)
-            } catch {
-                return
-            }
-
-            guard !Task.isCancelled, session.isReadingFile else { return }
-            isShowingFileReadProgress = true
-        }
-        .onDisappear {
-            isShowingFileReadProgress = false
-        }
-        .indexDropZone(
-            isTargeted: $isFileDropTargeted,
-            onFile: { session.readSelectedFile(from: $0) },
-            onMultipleFiles: { session.rejectMultipleSourceFileDrop() }
-        )
-    }
-
-    @ViewBuilder
-    private var filePickerContent: some View {
-        VStack(spacing: 6) {
-            filePickerStatusIcon
-
-            if let selectedFile = session.selectedFile {
-                Text(indexWrappingAttributedText(selectedFile.fileName, lineBreakMode: .byCharWrapping))
-                    .font(ToolTypography.bodyMedium)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-                Text(indexWrappingAttributedText(
-                    "\(ByteSizeFormatter.format(bytes: selectedFile.byteCount)) · \(selectedFile.mimeType)",
-                    lineBreakMode: .byCharWrapping
-                ))
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(ToolTheme.textTertiary)
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-                Text("点击更换，或拖入另一个 50 MB 以内的文件")
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(ToolTheme.textTertiary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-            } else {
-                Text("选择或拖入文件")
-                    .font(ToolTypography.bodyMedium)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                Text("普通文件 · 50 MB 以内")
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(ToolTheme.textSecondary)
-            }
-        }
-    }
-
-    private var filePickerStatusIcon: some View {
-        Group {
-            if session.isReadingFile && isShowingFileReadProgress {
-                IndexProgressSpinner()
-            } else if session.selectedFile != nil {
-                Image(systemName: "doc.fill")
-                    .font(.system(size: ToolMetrics.IconSize.display, weight: .semibold))
-                    .foregroundStyle(ToolTheme.accent)
-            } else {
-                Image(systemName: "doc.badge.plus")
-                    .font(.system(size: ToolMetrics.IconSize.display, weight: .semibold))
-                    .foregroundStyle(ToolTheme.accent)
-            }
-        }
-        .frame(width: 32, height: 32)
-        .indexSurface(.field, fill: ToolTheme.panelBackground, border: ToolTheme.border)
-    }
-
-    private var copyFullOutputButton: some View {
-        ToolButton(
-            systemImage: IndexActionSymbol.copy,
-            role: .icon,
-            size: .icon24,
-            state: session.outputAction == .copying ? .busy : .idle,
-            isEnabled: outputActionEnabled,
-            help: "复制完整输出",
-            accessibilityLabel: session.outputAction == .copying ? "正在复制完整输出" : "复制完整输出"
-        ) {
-            session.copyFullOutput {
-                toastCenter?.show(ToolFeedbackCopy.copied, tone: .success)
-            }
-        }
-    }
-
-    private var viewDecodeResultButton: some View {
-        ToolButton(
-            systemImage: "eye",
-            role: .icon,
-            size: .icon24,
-            state: session.outputAction == .sending ? .busy : .idle,
-            isEnabled: outputActionEnabled,
-            help: "在解码结果中预览",
-            accessibilityLabel: session.outputAction == .sending ? "正在准备解码预览" : "在解码结果中预览"
-        ) {
-            session.sendCurrentOutputToDecodeResult()
-        }
-    }
-
-    private var saveEncodedOutputButton: some View {
-        ToolButton(
-            systemImage: IndexActionSymbol.save,
-            role: .icon,
-            size: .icon24,
-            state: session.outputAction == .saving ? .busy : .idle,
-            isEnabled: outputActionEnabled,
-            help: "保存完整输出",
-            accessibilityLabel: session.outputAction == .saving ? "正在保存完整输出" : "保存完整输出"
-        ) {
-            session.saveEncodedOutput(client: .sheet(outputPanel: fileOutputPanelClient)) {
-                toastCenter?.show(ToolFeedbackCopy.savedOutput, tone: .success)
-            }
-        }
-    }
-
-    private var outputActionEnabled: Bool {
-        session.selectedFile != nil
-            && session.outputPreview != nil
-            && session.outputAction == nil
-            && !session.isPreparingOutput
-            && !session.isReadingFile
-    }
-
-    private var encodedOutputHeaderActions: some View {
-        HStack(spacing: 4) {
-            encodedOutputFormatControls
-            if session.selectedFile != nil {
-                encodedOutputActionButtons
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var encodedOutputFormatControls: some View {
-        HStack(spacing: 4) {
-            IndexSegmentedControl(
-                items: [("base64", "Base64"), ("dataURL", "Data URL")],
-                selection: outputModeBinding,
-                density: .compact
-            )
-                .disabled(session.isReadingFile)
-            if session.selectedFile != nil {
-                outputLengthLabel
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var encodedOutputActionButtons: some View {
-        HStack(spacing: 4) {
-            viewDecodeResultButton
-            copyFullOutputButton
-            saveEncodedOutputButton
-        }
-    }
-
-    private var decodeInputHeaderActions: some View {
-        HStack(spacing: 8) {
-            IndexInputCountLabel(count: session.reverseInput.count)
-            decodeActionButton
-            importEncodedTextFileButton
-            clearReverseInputButton
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var decodeActionButton: some View {
-        ToolButton(
-            "解码",
-            systemImage: "arrow.down.doc",
-            role: .secondary,
-            size: .compact28,
-            state: session.decodeActivity == .manualInput ? .busy : .idle,
-            isEnabled: !session.reverseInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !session.isDecoding,
-            help: "解码输入",
-            accessibilityLabel: session.decodeActivity == .manualInput ? "正在解码输入" : "解码输入",
-            action: { _ = session.decodeReverseInput() }
-        )
-    }
-
-    private var importEncodedTextFileButton: some View {
-        ToolButton(
-            "导入",
-            systemImage: "doc.badge.plus",
-            role: .secondary,
-            size: .compact28,
-            state: session.decodeActivity == .encodedTextImport ? .busy : .idle,
-            isEnabled: !session.isDecoding,
-            help: "导入编码文本文件",
-            accessibilityLabel: session.decodeActivity == .encodedTextImport ? "正在导入编码文本文件" : "导入编码文本文件",
-            action: { session.importEncodedTextFile(filePanel: fileInputPanelClient) }
-        )
-    }
-
-    private var clearReverseInputButton: some View {
-        ToolButton(
-            "清空",
-            systemImage: IndexActionSymbol.clear,
-            role: .quiet,
-            size: .compact28,
-            isEnabled: !projection.reverseClearDisabled,
-            help: "清空 Base64 输入和解码结果",
-            action: session.clearReverse
-        )
-    }
-
-    private var decodedFileNameEditor: some View {
-        HStack(spacing: 9) {
-            Text("文件名")
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textTertiary)
-                .fixedSize(horizontal: true, vertical: false)
-
-            IndexTextInput(
-                placeholder: "文件名",
-                text: $session.outputFileName,
-                height: ToolMetrics.ControlHeight.field38
-            )
-            .frame(maxWidth: .infinity)
-
-            resetOutputFileNameButton
-        }
-        .disabled(session.decodedPayload == nil)
-    }
-
-    private var outputLengthLabel: some View {
-        Base64OutputCountBadge(
-            characterCount: projection.outputCharacterCount,
-            isTruncated: session.outputPreview?.isTruncated == true
-        )
-    }
-
-    private var filePickerHelp: String {
-        projection.filePickerHelp
-    }
-
-    private var saveDecodedButton: some View {
-        ToolButton(
-            systemImage: IndexActionSymbol.save,
-            role: .icon,
-            size: .icon24,
-            state: session.isSavingDecoded ? .busy : .idle,
-            isEnabled: session.decodedPayload != nil && !session.isSavingDecoded,
-            help: "保存解码后的文件",
-            accessibilityLabel: session.isSavingDecoded ? "正在保存解码后的文件" : "保存解码后的文件"
-        ) {
-            session.saveDecodedPayload(client: .sheet(outputPanel: fileOutputPanelClient)) {
-                toastCenter?.show(ToolFeedbackCopy.savedFile, tone: .success)
-            }
-        }
-    }
-
-    private var resetOutputFileNameButton: some View {
-        Button { session.resetOutputFileName() } label: {
-            Image(systemName: IndexActionSymbol.reset)
-                .font(.system(size: ToolMetrics.IconSize.small, weight: .medium))
-        }
-        .buttonStyle(ToolIconActionButtonStyle())
-        .disabled(session.outputFileName == session.defaultOutputFileName)
-        .indexTooltip("重置文件名")
-        .accessibilityLabel("重置文件名")
-    }
-
-    @ViewBuilder
-    private var reversePreview: some View {
-        if session.isDecoding {
-            Base64ProcessingSurface(
-                text: "正在解析输入…",
-                minHeight: Base64FileLayout.decodedPreviewHeight
-            )
-        } else if let previewImage = session.previewImage {
-            Image(nsImage: previewImage)
-                .resizable()
-                .scaledToFit()
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: Base64FileLayout.decodedPreviewHeight,
-                    maxHeight: Base64FileLayout.decodedPreviewHeight
-                )
-                .padding(10)
-                .indexSurface(.field, fill: ToolTheme.editorBackground, border: ToolTheme.border)
-                .toolTransition(ToolMotion.Transition.diagnostic, reduceMotion: reduceMotion)
-                .toolAnimation(ToolMotion.Preset.panelReveal, value: ObjectIdentifier(previewImage).hashValue)
-        } else if let decodedPreviewNoticeText = projection.decodedPreviewNoticeText {
-            Base64DecodedNoticeSurface(
-                text: decodedPreviewNoticeText,
-                systemImage: "photo",
-                minHeight: Base64FileLayout.decodedPreviewHeight
-            )
-        } else if session.decodedPayload != nil {
-            Base64DecodedFilePreview(
-                fileName: session.outputFileName,
-                detail: projection.decodedPreviewDetail ?? ""
-            )
+    override func layout() {
+        super.layout()
+        guard panes.count == 2 else { return }
+        scroll.frame = bounds
+        let width = scroll.contentSize.width
+        let gap = Base64FileWorkbenchLayoutPolicy.columnSpacing
+        if let widths = Base64FileWorkbenchLayoutPolicy().columnWidths(for: width) {
+            let h = max(scroll.contentSize.height, Base64FileWorkbenchLayoutPolicy.minimumHorizontalHeight)
+            stack.frame.size = NSSize(width: width, height: h)
+            panes[0].frame = CGRect(x: 0, y: 0, width: widths.leading, height: h)
+            panes[1].frame = CGRect(x: widths.leading + gap, y: 0, width: widths.trailing, height: h)
         } else {
-            Base64DecodedFilePreview(
-                fileName: "解码后显示文件预览",
-                detail: "支持 Base64 与 Data URL"
-            )
+            let leading = max(Base64FileWorkbenchLayoutPolicy.minimumStackedPaneHeight,
+                              ToolPanelView.height(forContent: Base64FileLayout.primaryContentMinHeight + 37))
+            let trailing = max(leading, scroll.contentSize.height - leading - gap,
+                               decoding ? Base64FileWorkbenchLayoutPolicy.minimumHorizontalHeight : 0)
+            stack.frame.size = NSSize(width: width, height: leading + gap + trailing)
+            panes[0].frame = CGRect(x: 0, y: 0, width: width, height: leading)
+            panes[1].frame = CGRect(x: 0, y: leading + gap, width: width, height: trailing)
         }
     }
 }
 
-private struct Base64FileWorkbench<Leading: View, Trailing: View>: View {
-    private let leading: Leading
-    private let trailing: Trailing
-    private let policy = Base64FileWorkbenchLayoutPolicy()
+private final class Base64FilePane: ToolDiagnosticPanelContent {
+    let body: NSView
+    var placeholder: ToolResultStatus?
+    var inline: ToolResultLabel?
+    var notice: NSTextField?
+    private let status = NSTextField.toolLabel("", font: ToolFonts.caption())
+    private let detail = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    private let divider = ToolSurface()
 
-    init(
-        @ViewBuilder leading: () -> Leading,
-        @ViewBuilder trailing: () -> Trailing
-    ) {
-        self.leading = leading()
-        self.trailing = trailing()
+    init(_ body: NSView) {
+        self.body = body
+        super.init(frame: .zero)
+        divider.fill = ToolPalette.border
+        [body, status, detail, divider].forEach { addSubview($0) }
     }
 
-    var body: some View {
-        // GeometryReader owns the residual IndexPage height. Horizontal mode fills
-        // that band (min 398pt); stacked mode keeps one outer ScrollView so both
-        // complete panes remain reachable. ScrollView alone cannot propose a finite
-        // height, which previously pinned wide panes to the 398pt floor and left a
-        // large empty slab under the workbench.
-        GeometryReader { proxy in
-            let isHorizontal = policy.mode(for: proxy.size.width) == .horizontal
-            let horizontalHeight = max(
-                Base64FileWorkbenchLayoutPolicy.minimumHorizontalHeight,
-                proxy.size.height
-            )
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-            Group {
-                if isHorizontal {
-                    workbenchLayout
-                        .frame(
-                            maxWidth: .infinity,
-                            minHeight: horizontalHeight,
-                            maxHeight: .infinity,
-                            alignment: .topLeading
-                        )
-                } else {
-                    ScrollView {
-                        workbenchLayout
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                    }
-                    .scrollIndicators(.automatic)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    func footer(_ state: Base64FilePanelStatusProjection, _ hint: String) {
+        status.stringValue = state.text
+        status.textColor = state.tone.color
+        status.toolTip = state.text
+        detail.stringValue = hint
+        detail.toolTip = hint
+        needsLayout = true
     }
 
-    private var workbenchLayout: some View {
-        Base64FileWorkbenchLayout() {
-            Base64FileWorkbenchPane {
-                leading
-            }
-            Base64FileWorkbenchPane {
-                trailing
-            }
+    override func layout() {
+        super.layout()
+        let w = bounds.width
+        let y = max(0, bounds.height - 26)
+        divider.frame = CGRect(x: 0, y: y, width: w, height: 0.5)
+        let trailing = min(w * 0.5, detail.intrinsicContentSize.width)
+        status.frame = CGRect(x: 0, y: y + 8, width: max(0, w - trailing - 8), height: 18)
+        detail.frame = CGRect(x: w - trailing, y: y + 8, width: trailing, height: 18)
+        let h = max(0, y - Base64FileLayout.footerTopSpacing)
+        notice?.frame = CGRect(x: 0, y: h - 20, width: w, height: 20)
+        body.frame = CGRect(x: 0, y: diagnosticHeight, width: w, height: max(0, h - diagnosticHeight - (notice == nil ? 0 : 24)))
+        placeholder?.frame = body.frame
+        if let inline, !inline.isHidden {
+            inline.preferredMaxLayoutWidth = max(1, w - 24)
+            inline.frame = CGRect(x: 12, y: 12, width: max(0, w - 24), height: inline.intrinsicContentSize.height)
         }
     }
 }
 
-private struct Base64FileWorkbenchPane<Content: View>: View {
-    private let content: Content
+private final class Base64FilePicker: IndexDropZone {
+    private let action: () -> Void
+    private let icon = NSImageView()
+    private let progress = NSProgressIndicator()
+    private let titleLabel = NSTextField(wrappingLabelWithString: "")
+    private let detail = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
+    private let hint = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    private var delay: Task<Void, Never>?
+    private var reading = false
 
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
+    init(action: @escaping () -> Void) {
+        self.action = action
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        radius = ToolMetrics.CornerRadius.field
+        fill = ToolPalette.editorBackground
+        icon.contentTintColor = ToolPalette.accent
+        icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.large, weight: .regular)
+        progress.style = .spinning
+        progress.isDisplayedWhenStopped = false
+        titleLabel.font = ToolFonts.bodyMedium()
+        titleLabel.lineBreakMode = .byCharWrapping
+        for label in [titleLabel, detail, hint] { label.alignment = .center }
+        [icon, progress, titleLabel, detail, hint].forEach { addSubview($0) }
     }
 
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-private struct Base64FileWorkbenchLayout: Layout {
-    private let policy = Base64FileWorkbenchLayoutPolicy()
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        let availableWidth = resolvedWidth(proposal: proposal, subviews: subviews)
-
-        if policy.mode(for: availableWidth) == .horizontal, subviews.count == 2 {
-            // Prefer the container's finite height (GeometryReader / fill parent).
-            // Fall back to the approved 398pt minimum when the proposal is unbounded.
-            let proposedHeight = proposal.height.flatMap { $0.isFinite ? $0 : nil }
-            return CGSize(
-                width: availableWidth,
-                height: max(
-                    Base64FileWorkbenchLayoutPolicy.minimumHorizontalHeight,
-                    proposedHeight ?? Base64FileWorkbenchLayoutPolicy.minimumHorizontalHeight
-                )
-            )
-        }
-
-        let sizes = subviews.map {
-            $0.sizeThatFits(ProposedViewSize(width: availableWidth, height: nil))
-        }
-        let contentHeight = sizes
-            .map { max(Base64FileWorkbenchLayoutPolicy.minimumStackedPaneHeight, $0.height) }
-            .reduce(0, +)
-        let spacingHeight = Base64FileWorkbenchLayoutPolicy.columnSpacing
-            * CGFloat(max(0, sizes.count - 1))
-        return CGSize(
-            width: availableWidth,
-            height: contentHeight + spacingHeight
-        )
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        if let widths = policy.columnWidths(for: bounds.width), subviews.count == 2 {
-            subviews[0].place(
-                at: CGPoint(x: bounds.minX, y: bounds.minY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: widths.leading, height: bounds.height)
-            )
-            subviews[1].place(
-                at: CGPoint(
-                    x: bounds.minX + widths.leading + Base64FileWorkbenchLayoutPolicy.columnSpacing,
-                    y: bounds.minY
-                ),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: widths.trailing, height: bounds.height)
-            )
-            return
-        }
-
-        var y = bounds.minY
-        for subview in subviews {
-            let size = subview.sizeThatFits(
-                ProposedViewSize(width: bounds.width, height: nil)
-            )
-            let paneHeight = max(
-                Base64FileWorkbenchLayoutPolicy.minimumStackedPaneHeight,
-                size.height
-            )
-            subview.place(
-                at: CGPoint(x: bounds.minX, y: y),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: bounds.width, height: paneHeight)
-            )
-            y += paneHeight + Base64FileWorkbenchLayoutPolicy.columnSpacing
-        }
-    }
-
-    private func resolvedWidth(proposal: ProposedViewSize, subviews: Subviews) -> CGFloat {
-        if let width = proposal.width, width.isFinite {
-            return max(0, width)
-        }
-
-        return subviews
-            .map { $0.sizeThatFits(.unspecified).width }
-            .max() ?? 0
-    }
-}
-
-private struct Base64FileWorkbenchStatus {
-    let text: String
-    let tone: Color?
-}
-
-private struct Base64FileWorkbenchFooter: View {
-    let status: Base64FileWorkbenchStatus
-    let trailingText: String
-
-    var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                if let tone = status.tone {
-                    Circle()
-                        .fill(tone)
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                }
-                Text(status.text)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            Text(trailingText)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .multilineTextAlignment(.trailing)
-        }
-        .font(ToolTypography.caption)
-        .foregroundStyle(ToolTheme.textTertiary)
-        .frame(maxWidth: .infinity, minHeight: 16)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct Base64EncodedOutputPreviewSurface: View {
-    let text: String
-    let placeholder: String
-    let isTruncated: Bool
-    let scrollsInternally: Bool
-
-    var body: some View {
-        Group {
-            if scrollsInternally {
-                ScrollView {
-                    previewBody
-                }
-            } else {
-                previewBody
+    func display(_ session: Base64FileWorkflowSession, help: String, active: Bool) {
+        let file = session.selectedFile
+        toolTip = active ? help : nil
+        setAccessibilityLabel(help)
+        setAccessibilityEnabled(active && !session.isReadingFile)
+        icon.image = NSImage(systemSymbolName: file == nil ? "doc.badge.plus" : "doc.fill", accessibilityDescription: nil)
+        titleLabel.stringValue = file?.fileName ?? "选择或拖入文件"
+        detail.stringValue = file.map { "\(ByteSizeFormatter.format(bytes: $0.byteCount)) · \($0.mimeType)" } ?? ""
+        hint.stringValue = file == nil ? "普通文件 · 50 MB 以内" : "点击更换，或拖入另一个 50 MB 以内的文件"
+        needsLayout = true
+        guard reading != (session.isReadingFile && active) else { return }
+        reading = session.isReadingFile && active
+        delay?.cancel()
+        progress.stopAnimation(nil)
+        icon.isHidden = false
+        if reading {
+            delay = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Base64FileLayout.fileReadProgressDelay)
+                guard !Task.isCancelled, let self, reading else { return }
+                icon.isHidden = true
+                progress.startAnimation(nil)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .indexSurface(.field, fill: ToolTheme.editorBackground, border: ToolTheme.border)
     }
 
-    private var previewBody: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if text.isEmpty {
-                IndexEmptyState(
-                    title: "等待输入",
-                    systemImage: "doc.fill",
-                    message: placeholder,
-                    density: .output
-                )
-            } else {
-                Text(indexWrappingAttributedText(text, lineBreakMode: .byCharWrapping))
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .textSelection(.enabled)
-                    .arrowCursorOnHover()
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    override func mouseDown(with event: NSEvent) { _ = accessibilityPerformPress() }
+    override var acceptsFirstResponder: Bool { acceptsDrops && !reading }
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == " " || event.specialKey == .carriageReturn { _ = accessibilityPerformPress() }
+        else { super.keyDown(with: event) }
+    }
+    override func accessibilityPerformPress() -> Bool {
+        guard acceptsDrops, !reading, window != nil else { return false }
+        action()
+        return true
+    }
 
-                if isTruncated {
-                    Text("这里只显示有界预览，复制和保存会读取完整输出。")
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textTertiary)
-                }
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
+        path.setLineDash([4, 4], count: 2, phase: 0)
+        ToolPalette.strongBorder.setStroke()
+        path.stroke()
+    }
+
+    override func layout() {
+        super.layout()
+        let w = max(1, bounds.width - 24)
+        titleLabel.preferredMaxLayoutWidth = w
+        let nameHeight = min(max(18, titleLabel.intrinsicContentSize.height), max(18, bounds.height - 88))
+        let y = max(0, bounds.midY - (nameHeight + (detail.stringValue.isEmpty ? 56 : 78)) / 2)
+        icon.frame = CGRect(x: bounds.midX - 14, y: y, width: 28, height: 28)
+        progress.frame = icon.frame
+        titleLabel.frame = CGRect(x: 12, y: y + 34, width: w, height: nameHeight)
+        detail.frame = CGRect(x: 12, y: titleLabel.frame.maxY + 6, width: w, height: 16)
+        hint.frame = CGRect(x: 12, y: (detail.stringValue.isEmpty ? titleLabel : detail).frame.maxY + 6, width: w, height: 16)
+    }
+}
+
+private final class Base64DecodedFile: ToolSurface {
+    private let preview = NSImageView()
+    private let notice = ToolResultStatus()
+    private let field: ToolInputView
+    private let label = NSTextField.toolLabel("文件名", font: ToolFonts.bodyPlain, color: ToolPalette.textSecondary)
+    private let reset: ToolActionButton
+    private var rows = [(NSTextField, NSTextField)]()
+
+    init(_ session: Base64FileWorkflowSession) {
+        field = ToolInputView("文件名") { session.outputFileName = $0 }
+        reset = ToolActionButton("重置文件名", symbol: IndexActionSymbol.reset, style: .icon, action: { [session] in session.resetOutputFileName() })
+        super.init(frame: .zero)
+        preview.imageScaling = .scaleProportionallyUpOrDown
+        [preview, notice, label, field, reset].forEach { addSubview($0) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ session: Base64FileWorkflowSession, projection: Base64FileWorkspaceProjection) {
+        let exists = session.decodedPayload != nil
+        preview.image = session.previewImage
+        preview.isHidden = session.isDecoding || session.previewImage == nil
+        notice.isHidden = !preview.isHidden
+        if session.isDecoding {
+            notice.display("正在解析输入…", busy: true)
+        } else if let text = projection.decodedPreviewNoticeText {
+            notice.display(text, icon: "photo")
+        } else if exists {
+            notice.display(projection.decodedPreviewDetail ?? "", title: session.outputFileName, icon: "doc")
+        } else {
+            notice.display("支持 Base64 与 Data URL", title: "解码后显示文件预览", icon: "doc")
+        }
+        while rows.count > projection.reverseRows.count {
+            let row = rows.removeLast()
+            row.0.removeFromSuperview()
+            row.1.removeFromSuperview()
+        }
+        for (index, item) in projection.reverseRows.enumerated() {
+            if index == rows.count {
+                let key = NSTextField.toolLabel("", font: ToolFonts.bodyPlain, color: ToolPalette.textSecondary)
+                let value = NSTextField.toolLabel("", font: ToolFonts.monoLabel)
+                value.isSelectable = true
+                addSubview(key)
+                addSubview(value)
+                rows.append((key, value))
             }
+            rows[index].0.stringValue = item.label
+            rows[index].1.stringValue = item.value
+            rows[index].1.textColor = item.tone == .none ? ToolPalette.textPrimary : item.tone.color
         }
-        .font(ToolTypography.monoCaption)
-        .lineSpacing(3)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: Base64FileLayout.primaryContentMinHeight,
-            alignment: .topLeading
-        )
-        .padding(ToolMetrics.Spacing.md)
+        field.display(session.outputFileName)
+        field.isHidden = !exists
+        label.isHidden = !exists
+        reset.isHidden = !exists
+        reset.isEnabled = session.outputFileName != session.defaultOutputFileName
+        needsLayout = true
     }
-}
 
-private struct Base64DecodedMetadataList: View {
-    let rows: [(String, String, Color?)]
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    Text(row.0)
-                        .foregroundStyle(ToolTheme.textTertiary)
-                    Spacer(minLength: 8)
-                    Text(indexWrappingAttributedText(row.1, lineBreakMode: .byCharWrapping))
-                        .fontWeight(.medium)
-                        .foregroundStyle(row.2 ?? ToolTheme.textPrimary)
-                        .multilineTextAlignment(.trailing)
-                        .textSelection(.enabled)
-                        .arrowCursorOnHover()
-                }
-                .font(ToolTypography.caption)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 34)
-
-                if index < rows.count - 1 {
-                    Rectangle()
-                        .fill(ToolTheme.border)
-                        .frame(height: 0.5)
-                }
-            }
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        let h = min(Base64FileLayout.decodedPreviewHeight, max(0, bounds.height - (field.isHidden ? 0 : 132)))
+        preview.frame = CGRect(x: 0, y: 0, width: width, height: h)
+        notice.frame = preview.frame
+        var y = h + 11
+        for row in rows {
+            row.0.frame = CGRect(x: 0, y: y, width: 74, height: 18)
+            row.1.frame = CGRect(x: 82, y: y, width: max(0, width - 82), height: 18)
+            y += 24
         }
-        .indexSurface(.field, fill: ToolTheme.editorBackground, border: ToolTheme.border)
-    }
-}
-
-private struct Base64DecodedFilePreview: View {
-    let fileName: String
-    let detail: String
-
-    var body: some View {
-        VStack(spacing: 7) {
-            Image(systemName: "doc.fill")
-                .font(.system(size: ToolMetrics.IconSize.display, weight: .medium))
-                .foregroundStyle(ToolTheme.accent)
-                .frame(width: 32, height: 32)
-        .indexSurface(.field, fill: ToolTheme.panelBackground, border: ToolTheme.border)
-
-            Text(indexWrappingAttributedText(fileName, lineBreakMode: .byCharWrapping))
-                .font(ToolTypography.bodyMedium)
-                .foregroundStyle(ToolTheme.textPrimary)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-
-            Text(detail)
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textTertiary)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 16)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: Base64FileLayout.decodedPreviewHeight,
-            alignment: .center
-        )
-        .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                .strokeBorder(ToolTheme.strongBorder, style: StrokeStyle(lineWidth: 0.75, dash: [4, 4]))
-        }
-    }
-}
-
-private struct Base64OutputCountBadge: View {
-    let characterCount: Int
-    let isTruncated: Bool
-
-    private var text: String {
-        "\(characterCount) 字符" + (isTruncated ? " · 截断" : "")
-    }
-
-    private var accessibilityText: String {
-        if isTruncated {
-            return "输出共 \(characterCount) 字符，当前为截断预览，复制或保存会使用完整输出"
-        }
-        return "输出共 \(characterCount) 字符"
-    }
-
-    var body: some View {
-        Text(text)
-            .font(ToolTypography.monoCaption)
-            .foregroundStyle(isTruncated ? ToolTheme.warning : ToolTheme.textSecondary)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 5)
-            .frame(height: 20)
-            .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.nestedControl, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.nestedControl, style: .continuous)
-                    .strokeBorder(isTruncated ? ToolTheme.warning.opacity(0.22) : ToolTheme.border, lineWidth: 0.5)
-            }
-            .indexTooltip(isTruncated ? "当前只显示前后片段，复制或保存会使用完整输出" : "输出字符数")
-            .accessibilityLabel(accessibilityText)
-            .toolNumericTransition(value: characterCount)
-    }
-}
-
-private struct Base64ProcessingSurface: View {
-    let text: String
-    var minHeight: CGFloat = 74
-
-    var body: some View {
-        IndexProgressLabel(message: text)
-            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .center)
-            .indexSurface(.field, fill: ToolTheme.editorBackground, border: ToolTheme.border)
-            .toolAnimation(ToolMotion.Preset.textSwap, value: text)
-    }
-}
-
-private struct Base64DecodedNoticeSurface: View {
-    let text: String
-    let systemImage: String
-    var minHeight: CGFloat = 74
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.system(size: ToolMetrics.IconSize.large, weight: .semibold))
-                .foregroundStyle(ToolTheme.warning)
-                .frame(width: 18, height: 18)
-            Text(text)
-                .font(ToolTypography.bodyPlain)
-                .foregroundStyle(ToolTheme.textSecondary)
-                .toolMotionTextSwap(id: text)
-        }
-        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .center)
-        .indexSurface(.field, fill: ToolTheme.editorBackground, border: ToolTheme.border)
-        .toolAnimation(ToolMotion.Preset.textSwap, value: text)
+        label.frame = CGRect(x: 0, y: y + 16, width: 44, height: 18)
+        field.frame = CGRect(x: 53, y: y + 6, width: max(0, width - 86), height: ToolMetrics.ControlHeight.field38)
+        reset.frame = CGRect(x: width - 24, y: y + 13, width: 24, height: 24)
     }
 }

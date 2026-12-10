@@ -97,6 +97,8 @@ struct ToolPageStage: NSViewControllerRepresentable {
             if let page = controller as? ToolPageController {
                 page.toastCenter = environment.toolToastCenter
                 page.pasteboard = environment.toolPasteboard
+                page.fileInputPanelClient = environment.fileInputPanelClient
+                page.fileOutputPanelClient = environment.fileOutputPanelClient
                 page.reduceMotion = reduced
                 let changed = page.entryGeneration != generation
                 page.setEntryGeneration(generation)
