@@ -1,224 +1,6 @@
 import AppKit
-import SwiftUI
+import Combine
 import XToolsCore
-
-/// 单图工作流页面的共享上传装配。
-///
-/// 图片五页（格式转换/压缩/灰度/水印/Favicon）的上传交互逐字同形：选择/
-/// 更换/清除动作行、源准备进度与图片空态分支、页面持有的源发布 panelReveal
-/// 事务、多文件拖放整批拒绝。各页保留各自的会话调用与文案，这里只收敛
-/// 骨架；按钮词表、无障碍名、动画预设与拖放修饰符与收敛前完全一致。
-struct ImageSelectionActionRow: View {
-    /// 已有源图时显示「更换 + 清除」，否则只显示「选择」。
-    let hasSource: Bool
-    let selectAccessibilityLabel: String
-    let replaceAccessibilityLabel: String
-    let clearAccessibilityLabel: String
-    let onSelect: () -> Void
-    /// 清除动作由页面自带 panelReveal 事务包装（各页清除语义不同：批量页
-    /// 清空全部、水印页先取消防抖）。
-    let onClear: () -> Void
-    var selectTitle = "选择图片"
-    var changeTitle = "更换图片"
-    var clearTitle = "清除图片"
-    /// 面板头内的动作行用描边底：38pt 头部里安静文字按钮会失去可点暗示。
-    var framed = false
-
-    var body: some View {
-        HStack(spacing: ToolMetrics.Spacing.sm) {
-            ToolButton(
-                hasSource ? changeTitle : selectTitle,
-                systemImage: "photo",
-                role: framed ? .secondary : .quiet,
-                size: .compact28,
-                accessibilityLabel: hasSource ? replaceAccessibilityLabel : selectAccessibilityLabel,
-                action: onSelect
-            )
-
-            if hasSource {
-                ToolButton(
-                    clearTitle,
-                    systemImage: IndexActionSymbol.removeResource,
-                    role: framed ? .secondary : .quiet,
-                    size: .compact28,
-                    accessibilityLabel: clearAccessibilityLabel,
-                    action: onClear
-                )
-            }
-        }
-    }
-}
-
-/// 检查器「源文件」行：文件名与元信息占两行，更换/清除收成行尾图标动作。
-///
-/// 原先的文件名、元信息、两颗描边按钮纵向排开会占掉约 90pt，且按钮像
-/// 一条独立工具条；收成一行后源信息与动作同属一个对象，检查器顶部更紧凑。
-struct ImageInspectorSourceRow: View {
-    let title: String
-    let subtitle: String
-    let replaceAccessibilityLabel: String
-    let clearAccessibilityLabel: String
-    var replaceSystemImage = "arrow.triangle.2.circlepath"
-    let onReplace: () -> Void
-    let onClear: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                Text(title)
-                    .font(ToolTypography.bodyMedium)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Spacer(minLength: 4)
-
-                IndexIconButton(
-                    systemImage: replaceSystemImage,
-                    help: replaceAccessibilityLabel,
-                    action: onReplace
-                )
-
-                IndexIconButton(
-                    systemImage: "xmark",
-                    help: clearAccessibilityLabel,
-                    action: onClear
-                )
-            }
-
-            Text(subtitle)
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textTertiary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// 源准备占位：读取中显示进度标签，否则显示共享图片空态。
-///
-/// 空态用 `.list` 密度（图标 + 标题 + 共享文案），图片各页共用同一空态
-/// 范式；主操作由调用方另行装配（空态只用 IndexEmptyState，不内嵌按钮）。
-struct ImageUploadPendingState: View {
-    let isProcessing: Bool
-    let title: String
-    var message: String = IndexEmptyStateCopy.autoGenerate("图片")
-
-    var body: some View {
-        if isProcessing {
-            IndexProgressLabel(message: "正在读取图片…", alignment: .center)
-                .accessibilityLabel("正在读取图片")
-        } else {
-            IndexEmptyState(
-                title: title,
-                systemImage: "photo.on.rectangle.angled",
-                message: message,
-                density: .list
-            )
-        }
-    }
-}
-
-/// 单输出页（压缩/灰度）的「上传图片」空态：无面板头的拖放井，井内居中
-/// 呈现共享空态与唯一的实心主操作。空态本身不参与分栏，纵向吃满视口。
-struct ImageUploadEmptyPanel: View {
-    @Binding var isDropTargeted: Bool
-    let isProcessing: Bool
-    let diagnostic: String?
-    let emptyStateTitle: String
-    var emptyStateMessage = "拖入图片，或点击下方按钮。"
-    let onSelect: () -> Void
-    private let onDropFile: (URL) -> Void
-    private let onDropMultipleFiles: () -> Void
-
-    init(
-        isDropTargeted: Binding<Bool>,
-        isProcessing: Bool,
-        diagnostic: String?,
-        emptyStateTitle: String,
-        emptyStateMessage: String = "拖入图片，或点击下方按钮。",
-        onSelect: @escaping () -> Void,
-        onDropFile: @escaping (URL) -> Void,
-        onDropMultipleFiles: @escaping () -> Void
-    ) {
-        self._isDropTargeted = isDropTargeted
-        self.isProcessing = isProcessing
-        self.diagnostic = diagnostic
-        self.emptyStateTitle = emptyStateTitle
-        self.emptyStateMessage = emptyStateMessage
-        self.onSelect = onSelect
-        self.onDropFile = onDropFile
-        self.onDropMultipleFiles = onDropMultipleFiles
-    }
-
-    var body: some View {
-        IndexPanel("上传图片") {
-            VStack(spacing: ToolMetrics.Spacing.lg) {
-                ImageUploadPendingState(
-                    isProcessing: isProcessing,
-                    title: emptyStateTitle,
-                    message: emptyStateMessage
-                )
-
-                if !isProcessing {
-                    Text("支持 PNG/JPG/WebP/HEIC，单张图片")
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textTertiary)
-                    ToolButton(
-                        "选择图片",
-                        systemImage: "photo",
-                        role: .primary,
-                        size: .cta32,
-                        help: "选择图片",
-                        action: onSelect
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .background(
-                ToolTheme.editorBackground,
-                in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-                    .strokeBorder(
-                        ToolTheme.strongBorder,
-                        style: StrokeStyle(lineWidth: 1, dash: [6, 5])
-                    )
-            }
-            .indexWorkspaceDiagnostic(diagnostic)
-            .indexDropZone(
-                isTargeted: $isDropTargeted,
-                onFile: onDropFile,
-                onMultipleFiles: onDropMultipleFiles
-            )
-        }
-        .withoutHeader()
-        .verticallyFilling()
-    }
-}
-
-/// 单图页共享的页面持有交互事务：接受的选图与多文件拖放拒绝都在
-/// panelReveal 事务内落位（会话源赋值不逃出事务）。
-struct ImageUploadInteractions {
-    let reduceMotion: Bool
-
-    @MainActor
-    func publishSelection(_ selection: ImageInputSelection, _ publish: () -> Void) {
-        withToolAnimation(ToolMotion.Preset.panelReveal, reduceMotion: reduceMotion) {
-            publish()
-        }
-    }
-
-    @MainActor
-    func rejectMultipleDrop(_ reject: () -> Void) {
-        withToolAnimation(ToolMotion.Preset.panelReveal, reduceMotion: reduceMotion) {
-            reject()
-        }
-    }
-}
 
 /// 保存结果的共享 toast 映射：成功只在确认保存后提示；写盘失败报
 /// error；取消/阻止静默；单输出页对不可能出现的部分结果同样静默（部分
@@ -274,388 +56,427 @@ enum ImageSaveOutcomeToasts {
     }
 }
 
-// MARK: - 设置栏 + 固定动作区
+/// 只重新测量可见行。文本输入和滑动控件在工作区刷新时保留原实例与编辑焦点。
+class ImageColumn: ToolSurface {
+    var spacing: CGFloat = 8
+    private var rows: [(NSView, CGFloat?)] = []
 
-/// 检查器里的只读事实行：左侧标签，右侧等宽数值。
-struct ImageInspectorFactRow: View {
-    let label: String
-    let value: String
-    var valueTone: Color = ToolTheme.textPrimary
+    func clearRows() {
+        for (view, _) in rows { view.removeFromSuperview() }
+        rows.removeAll()
+    }
 
-    var body: some View {
-        HStack(spacing: ToolMetrics.Spacing.sm) {
-            Text(label)
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(ToolTypography.monoLabel)
-                .foregroundStyle(valueTone)
+    func append(_ view: NSView, height: CGFloat? = nil) {
+        rows.append((view, height))
+        addSubview(view)
+    }
+
+    @discardableResult
+    func label(_ text: String, color: NSColor = ToolPalette.textSecondary, wraps: Bool = false) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = wraps ? ToolFonts.caption() : ToolFonts.label
+        label.textColor = color
+        if !wraps { label.lineBreakMode = .byTruncatingTail }
+        append(label, height: wraps ? nil : 17)
+        return label
+    }
+
+    func divider() {
+        let divider = ToolSurface()
+        divider.fill = ToolPalette.border
+        append(divider, height: 0.5)
+    }
+
+    @discardableResult
+    func arrange(_ width: CGFloat) -> CGFloat {
+        var y: CGFloat = 0
+        for (view, fixed) in rows where !view.isHidden {
+            if y > 0 { y += spacing }
+            if let label = view as? NSTextField { label.preferredMaxLayoutWidth = width }
+            let height = fixed ?? (view as? ImageColumn)?.arrange(width) ?? view.intrinsicContentSize.height
+            view.frame = CGRect(x: 0, y: y, width: width, height: max(0, height))
+            y += max(0, height)
         }
-        .frame(height: 22)
-        .accessibilityElement(children: .combine)
+        return y
     }
 }
 
-/// 图片页右侧检查器的共享骨架：可选「源文件」区与「输出」摘要区，设置项居中，
-/// 主 CTA 与状态行收在底部分隔线以下。
-///
-/// 图片页是整页滚动（`imagePreviewStage` → `.scroll`）。独立使用时保持自然
-/// 高度；与预览舞台并排、需要底边对齐时传 `pinsActionToBottom`：源文件与设置
-/// 留在顶部，输出摘要与动作区贴住面板底部，由外层分栏给出的高度决定中间留白。
-struct ImageWorkflowSettingsPanel<Settings: View, Source: View, Output: View>: View {
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
-    let primaryTitle: String
-    var primaryIcon: String? = nil
-    let primaryHelp: String
-    let isPrimaryDisabled: Bool
-    let statusText: String?
-    var statusTone: Color = ToolTheme.textTertiary
-    var pinsActionToBottom = false
-    var sourceTitle = "源文件"
-    var actionSummary: String? = nil
-    let onPrimary: () -> Void
-    private let showsSourceSection: Bool
-    private let showsSettingsSection: Bool
-    private let showsOutputSection: Bool
-    private let source: Source
-    private let settings: Settings
-    private let output: Output
+final class ImageWorkflowSettingsPanel: ToolSurface {
+    let source = ImageColumn()
+    let settings = ImageColumn()
+    let output = ImageColumn()
+    let primary: ToolActionButton
+    let status = NSTextField(wrappingLabelWithString: "")
+    private let scroll = NSScrollView()
+    private let column = ImageColumn()
+    private let line = ToolSurface()
+    private let sectionLine = ToolSurface()
+    private let outputLine = ToolSurface()
 
-    private init(
-        primaryTitle: String,
-        primaryIcon: String?,
-        primaryHelp: String,
-        isPrimaryDisabled: Bool,
-        statusText: String?,
-        statusTone: Color,
-        pinsActionToBottom: Bool,
-        sourceTitle: String,
-        actionSummary: String?,
-        onPrimary: @escaping () -> Void,
-        showsSourceSection: Bool,
-        showsSettingsSection: Bool,
-        showsOutputSection: Bool,
-        source: Source,
-        settings: Settings,
-        output: Output
-    ) {
-        self.primaryTitle = primaryTitle
-        self.primaryIcon = primaryIcon
-        self.primaryHelp = primaryHelp
-        self.isPrimaryDisabled = isPrimaryDisabled
-        self.statusText = statusText
-        self.statusTone = statusTone
-        self.pinsActionToBottom = pinsActionToBottom
-        self.sourceTitle = sourceTitle
-        self.actionSummary = actionSummary
-        self.onPrimary = onPrimary
-        self.showsSourceSection = showsSourceSection
-        self.showsSettingsSection = showsSettingsSection
-        self.showsOutputSection = showsOutputSection
-        self.source = source
-        self.settings = settings
-        self.output = output
+    init(primaryTitle: String, primaryHelp: String, isPrimaryDisabled: Bool, onPrimary: @escaping () -> Void) {
+        primary = ToolActionButton(primaryTitle, symbol: IndexActionSymbol.save, style: .primary, keycap: "⌘S", action: onPrimary)
+        super.init(frame: .zero)
+        primary.setActionLabel(primaryHelp)
+        primary.isEnabled = !isPrimaryDisabled
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.documentView = column
+        column.spacing = 12
+        column.append(source)
+        column.append(sectionLine, height: 0.5)
+        column.append(settings)
+        column.append(outputLine, height: 0.5)
+        column.append(output)
+        status.font = ToolFonts.caption()
+        status.textColor = ToolPalette.warning
+        line.fill = ToolPalette.border
+        sectionLine.fill = ToolPalette.border
+        outputLine.fill = ToolPalette.border
+        [scroll, line, primary, status].forEach { addSubview($0) }
     }
 
-    /// 检查器版：源文件标识与操作、设置项、输出摘要三段。
-    /// `showsOutput` 供批量页在「队列」区已承载聚合输出时关掉重复的
-    /// 输出摘要段（空段会留下孤立的分隔线与标题）。
-    init(
-        primaryTitle: String,
-        primaryIcon: String? = nil,
-        primaryHelp: String,
-        isPrimaryDisabled: Bool,
-        statusText: String? = nil,
-        statusTone: Color = ToolTheme.textTertiary,
-        pinsActionToBottom: Bool = false,
-        sourceTitle: String = "源文件",
-        actionSummary: String? = nil,
-        showsOutput: Bool = true,
-        onPrimary: @escaping () -> Void,
-        @ViewBuilder source: () -> Source,
-        @ViewBuilder settings: () -> Settings,
-        @ViewBuilder output: () -> Output
-    ) {
-        self.init(
-            primaryTitle: primaryTitle,
-            primaryIcon: primaryIcon,
-            primaryHelp: primaryHelp,
-            isPrimaryDisabled: isPrimaryDisabled,
-            statusText: statusText,
-            statusTone: statusTone,
-            pinsActionToBottom: pinsActionToBottom,
-            sourceTitle: sourceTitle,
-            actionSummary: actionSummary,
-            onPrimary: onPrimary,
-            showsSourceSection: true,
-            showsSettingsSection: true,
-            showsOutputSection: showsOutput,
-            source: source(),
-            settings: settings(),
-            output: output()
-        )
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.charactersIgnoringModifiers?.lowercased() == "s",
+           event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+           primary.isLive, primary.isEnabled, !primary.isHiddenOrHasHiddenAncestor {
+            return primary.accessibilityPerformPress()
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
-    var body: some View {
-        Group {
-            if pinsActionToBottom {
-                // 检查器：内容放得下时按自然高度顺排、动作区紧跟输出收口；
-                // 面板按内容定高（上限由页面传入），余量留在卡片之外。内容
-                // 超出上限时才退回「设置区滚动 + 动作吸底」，主 CTA 在
-                // 960×678 也不会被推出首屏。
-                ViewThatFits(in: .vertical) {
-                    compactInspector
-                    pinnedInspector
+    func update(title: String, help: String, enabled: Bool, note: String? = nil) {
+        primary.title = title
+        primary.setActionLabel(help)
+        primary.isEnabled = enabled
+        status.stringValue = note ?? ""
+        status.isHidden = note == nil
+        needsLayout = true
+    }
+
+    private func measure(_ width: CGFloat) -> (rows: CGFloat, action: CGFloat) {
+        status.preferredMaxLayoutWidth = width
+        sectionLine.isHidden = settings.isHidden
+        outputLine.isHidden = output.isHidden
+        let action = 57 + (status.stringValue.isEmpty ? 0 : status.intrinsicContentSize.height + 8)
+        return (column.arrange(width), action)
+    }
+
+    func preferredHeight(for width: CGFloat) -> CGFloat {
+        let measured = measure(width)
+        return measured.rows + measured.action
+    }
+
+    override func layout() {
+        super.layout()
+        let measured = measure(bounds.width)
+        let h = min(measured.rows, max(0, bounds.height - measured.action))
+        scroll.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
+        let width = scroll.contentSize.width
+        column.frame = CGRect(x: 0, y: 0, width: width, height: column.arrange(width))
+        line.frame = CGRect(x: 0, y: h + 12, width: bounds.width, height: 0.5)
+        primary.frame = CGRect(x: 0, y: h + 25, width: bounds.width, height: 32)
+        status.frame = CGRect(x: 0, y: h + 65, width: bounds.width, height: max(0, measured.action - 65))
+    }
+}
+
+final class ImageUploadPanel: IndexDropZone {
+    private let status = ToolResultStatus()
+    private let button: ToolActionButton
+    private let note = NSTextField.toolLabel("支持 PNG/JPG/WebP/HEIC，单张图片",
+                                            font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    var input: ToolOptionInput? { didSet { if let input { addSubview(input) } } }
+
+    init(select: @escaping () -> Void) {
+        button = ToolActionButton("选择图片", symbol: "photo", style: .primary, action: select)
+        super.init(frame: .zero)
+        fill = ToolPalette.editorBackground
+        radius = ToolMetrics.CornerRadius.control
+        note.alignment = .center
+        [status, button, note].forEach { addSubview($0) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ title: String, busy: Bool, multiple: Bool, error: String?) {
+        showError(error)
+        status.display(busy ? "正在读取图片…" : "拖入图片，或点击下方按钮。", title: busy ? nil : title,
+                       icon: busy ? nil : "photo.on.rectangle.angled", busy: busy)
+        note.isHidden = busy || multiple || input != nil
+        button.isHidden = busy
+        button.isEnabled = !busy
+        input?.isHidden = busy
+        needsLayout = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        path.setLineDash([6, 5], count: 2, phase: 0)
+        ToolPalette.strongBorder.setStroke()
+        path.stroke()
+    }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width
+        let y = max(diagnosticHeight, bounds.midY - (button.isHidden ? 35 : note.isHidden ? 72 : 90))
+        status.frame = CGRect(x: 0, y: y, width: w, height: button.isHidden ? 70 : 100)
+        note.frame = CGRect(x: 0, y: y + 108, width: w, height: 18)
+        let size = button.intrinsicContentSize
+        let field = input == nil ? 0 : min(256, max(0, w - size.width - 16))
+        let left = (w - size.width - field) / 2
+        button.frame = CGRect(x: left + field, y: y + (note.isHidden ? 112 : 140), width: size.width, height: 32)
+        input?.frame = CGRect(x: left, y: button.frame.minY, width: max(0, field - 8), height: 32)
+    }
+}
+
+final class ImagePreviewArea: IndexDropZone {
+    var content: NSView? {
+        didSet {
+            if content === oldValue { return }
+            oldValue?.removeFromSuperview()
+            if let content { addSubview(content) }
+            needsLayout = true
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        content?.frame = CGRect(x: 0, y: diagnosticHeight, width: bounds.width, height: max(0, bounds.height - diagnosticHeight))
+    }
+}
+
+private final class ImageInspectorSourceRow: ToolSurface {
+    let title = NSTextField.toolLabel("", font: ToolFonts.bodyMedium())
+    private let buttons: ToolButtonStrip
+
+    init(buttons: ToolButtonStrip) {
+        self.buttons = buttons
+        super.init(frame: .zero)
+        title.lineBreakMode = .byTruncatingMiddle
+        addSubview(title)
+        addSubview(buttons)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let width = buttons.isHidden ? 0 : buttons.intrinsicContentSize.width
+        title.frame = CGRect(x: 0, y: 3, width: max(0, bounds.width - width - 4), height: 18)
+        buttons.frame = CGRect(x: bounds.width - width, y: 0, width: width, height: 24)
+    }
+}
+
+/// 五段共享上传、预览和带固定保存动作的检查器。模型与后台任务由窗口工作区持有。
+class ImageWorkflowContent: ToolHubContent {
+    weak var owner: ToolPageController?
+    private let emptyTitle: String
+    private let multiple: Bool
+    private let sourceActions = ToolButtonStrip()
+    private lazy var sourceRow = ImageInspectorSourceRow(buttons: sourceActions)
+    private let sourceMeta = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    private let badge = NSTextField.toolLabel("", font: ToolFonts.label, color: ToolPalette.textSecondary)
+    private lazy var section = inspector.source.label("源文件")
+    private lazy var preview = ToolPanelView("预览", content: stage)
+    private var inspectorPanel: ToolPanelView!
+    private(set) var isLive = false
+    lazy var upload = ImageUploadPanel { [weak self] in self?.select() }
+    let stage = ImagePreviewArea()
+    lazy var inspector = ImageWorkflowSettingsPanel(primaryTitle: "保存", primaryHelp: "保存", isPrimaryDisabled: true) {
+        [weak self] in self?.save()
+    }
+
+    init(owner: ToolPageController, empty: String, title: String, replace: String, clear: String, multiple: Bool = false) {
+        self.owner = owner
+        emptyTitle = empty
+        self.multiple = multiple
+        super.init(frame: .zero)
+        inspectorPanel = ToolPanelView(title, content: inspector, accessory: badge)
+        preview.contentPadding = 0
+        addSubview(upload)
+        addSubview(preview)
+        addSubview(inspectorPanel)
+        sourceActions.addSubview(ToolActionButton(replace, symbol: multiple ? "plus" : "arrow.triangle.2.circlepath",
+                                                 style: .icon) { [weak self] in self?.select() })
+        sourceActions.addSubview(ToolActionButton(clear, symbol: "xmark", style: .icon) { [weak self] in self?.clear() })
+        _ = section
+        inspector.source.append(sourceRow, height: 24)
+        inspector.source.append(sourceMeta, height: 16)
+        inspector.output.label("输出")
+        for zone in [upload as IndexDropZone, stage] {
+            if multiple {
+                zone.onFiles = { [weak self] urls in
+                    guard !urls.isEmpty, let self else { return false }
+                    receive(urls)
+                    return true
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    if showsSourceSection {
-                        sourceSectionBody
-                        sectionDivider
-                    }
-                    if showsSettingsSection {
-                        settingsSectionBody
-                    }
-                    if showsOutputSection {
-                        sectionDivider
-                        outputSectionBody
-                    }
-                    sectionDivider
-                    actionSectionBody
-                }
+                zone.singleFile({ [weak self] in self?.receive([$0]) }, reject: { [weak self] in self?.reject() })
             }
-        }
-        .frame(maxHeight: pinsActionToBottom ? .infinity : nil, alignment: .top)
-    }
-
-    /// 自然高度版本：源文件、设置、输出从顶部顺排，动作区紧跟输出收口。
-    private var compactInspector: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if showsSourceSection {
-                sourceSectionBody
-                sectionDivider
-            }
-            if showsSettingsSection {
-                settingsSectionBody
-            }
-            if showsOutputSection {
-                sectionDivider
-                outputSectionBody
-            }
-            sectionDivider
-            actionSectionBody
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// 溢出回退版本：内容独立滚动，动作区固定在底部。
-    private var pinnedInspector: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if showsSourceSection {
-                        sourceSectionBody
-                        sectionDivider
-                    }
-                    if showsSettingsSection {
-                        settingsSectionBody
-                    }
-                    if showsOutputSection {
-                        sectionDivider
-                        outputSectionBody
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: .infinity)
-
-            sectionDivider
-            actionSectionBody
         }
     }
 
-    private var sourceSectionBody: some View {
-        VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-            IndexOptionLabel(sourceTitle)
-            source
-        }
-        // 面板自身已有 14pt 内容内边距；这里不再叠一层顶部留白，
-        // 头部标题与首行信息之间只保留面板的标准呼吸位。
-        .padding(.top, 0)
-        .padding(.bottom, ToolMetrics.Spacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func observe<Model: ObservableObject>(_ model: Model) where Model.ObjectWillChangePublisher == ObservableObjectPublisher {
+        model.objectWillChange.debounce(for: .zero, scheduler: RunLoop.main)
+            .sink { [weak self] in self?.refresh() }.store(in: &observations)
     }
 
-    private var settingsSectionBody: some View {
-        VStack(alignment: .leading, spacing: ToolMetrics.Spacing.md) {
-            settings
-        }
-        // Horizontal gutter belongs to the hosting IndexPanel: adding a
-        // second inset here misaligns fields with the panel title by 14pt.
-        .padding(.top, ToolMetrics.Spacing.sm)
-        .padding(.bottom, ToolMetrics.Spacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    func select() {}
+    func receive(_ urls: [URL]) {}
+    func reject() {}
+    func clear() {}
+    func save() {}
+    func refresh() {}
+
+    func display(name: String?, summary: String, format: String?, busy: Bool, error: String?,
+                 title: String = "预览", queue: Bool = false) {
+        let loaded = name != nil
+        let changed = loaded != upload.isHidden
+        upload.isHidden = loaded
+        preview.isHidden = !loaded
+        inspectorPanel.isHidden = !loaded
+        upload.acceptsDrops = isLive && !loaded
+        stage.acceptsDrops = isLive && loaded
+        upload.display(emptyTitle, busy: !loaded && busy, multiple: multiple, error: loaded ? nil : error)
+        stage.showError(loaded ? error : nil)
+        preview.titleLabel.stringValue = title
+        preview.needsLayout = true
+        section.stringValue = queue ? "队列" : "源文件"
+        sourceActions.isHidden = queue
+        sourceRow.title.stringValue = name ?? ""
+        sourceRow.title.toolTip = name
+        sourceRow.needsLayout = true
+        sourceMeta.stringValue = summary
+        sourceMeta.toolTip = summary
+        badge.stringValue = format ?? ""
+        inspectorPanel.needsLayout = true
+        inspector.needsLayout = true
+        // 上传区与预览区都可能填满同一视口，切换后即使外框不变也要重新排列两栏。
+        needsLayout = true
+        invalidateHeight()
+        if changed { owner?.settleContent(loaded ? preview : upload) }
     }
 
-    private var outputSectionBody: some View {
-        VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-            IndexOptionLabel("输出")
-            output
-        }
-        .padding(.top, ToolMetrics.Spacing.sm)
-        .padding(.bottom, ToolMetrics.Spacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    override func setLive(_ live: Bool) {
+        isLive = live
+        refresh()
     }
 
-    private var actionSectionBody: some View {
-        VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-            if let actionSummary {
-                Text(actionSummary)
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
+    private let minimumPanelHeight: CGFloat = 420
 
-            ToolButton(
-                primaryTitle,
-                systemImage: primaryIcon,
-                role: .primary,
-                size: .cta32,
-                width: .fill,
-                isEnabled: !isPrimaryDisabled,
-                help: primaryHelp,
-                keycap: "⌘S",
-                action: onPrimary
-            )
-            .keyboardShortcut(entryGeneration > 0 ? KeyboardShortcut("s", modifiers: .command) : nil)
-
-            if let statusText {
-                Text(statusText)
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(statusTone)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(statusText)
-            }
-        }
-        .padding(.top, ToolMetrics.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    override func height(for width: CGFloat) -> CGFloat {
+        if !upload.isHidden { return 260 }
+        if width >= ToolMetrics.Breakpoint.pairCollapseImageTools { return minimumPanelHeight }
+        let contentWidth = max(1, width - 2 * IndexPanelMetrics.contentPadding)
+        return minimumPanelHeight + 14 + ToolPanelView.height(forContent: inspector.preferredHeight(for: contentWidth))
     }
 
-    private var sectionDivider: some View {
-        Rectangle()
-            .fill(ToolTheme.border)
-            .frame(height: 0.5)
+    override func layout() {
+        super.layout()
+        if !upload.isHidden {
+            upload.frame = bounds
+            return
+        }
+        let stacked = bounds.width < ToolMetrics.Breakpoint.pairCollapseImageTools
+        let panelHeight = stacked ? minimumPanelHeight : max(minimumPanelHeight, bounds.height)
+        let right: CGFloat = stacked ? bounds.width : 245
+        let left = stacked ? bounds.width : max(0, bounds.width - right - 14)
+        preview.frame = CGRect(x: 0, y: 0, width: left, height: panelHeight)
+        let natural = ToolPanelView.height(forContent: inspector.preferredHeight(for: max(0, right - 2 * IndexPanelMetrics.contentPadding)))
+        inspectorPanel.frame = CGRect(x: stacked ? 0 : left + 14, y: stacked ? panelHeight + 14 : 0,
+                                      width: right, height: stacked ? natural : min(natural, panelHeight))
     }
 }
 
-extension ImageWorkflowSettingsPanel where Output == EmptyView {
-    /// 源文件 + 设置两段（水印这类没有额外输出事实的页面）。
-    init(
-        primaryTitle: String,
-        primaryIcon: String? = nil,
-        primaryHelp: String,
-        isPrimaryDisabled: Bool,
-        statusText: String? = nil,
-        statusTone: Color = ToolTheme.textTertiary,
-        pinsActionToBottom: Bool = false,
-        sourceTitle: String = "源文件",
-        actionSummary: String? = nil,
-        onPrimary: @escaping () -> Void,
-        @ViewBuilder source: () -> Source,
-        @ViewBuilder settings: () -> Settings
-    ) {
-        self.init(
-            primaryTitle: primaryTitle,
-            primaryIcon: primaryIcon,
-            primaryHelp: primaryHelp,
-            isPrimaryDisabled: isPrimaryDisabled,
-            statusText: statusText,
-            statusTone: statusTone,
-            pinsActionToBottom: pinsActionToBottom,
-            sourceTitle: sourceTitle,
-            actionSummary: actionSummary,
-            onPrimary: onPrimary,
-            showsSourceSection: true,
-            showsSettingsSection: true,
-            showsOutputSection: false,
-            source: source(),
-            settings: settings(),
-            output: EmptyView()
-        )
+class ImageProcessedContent: ImageWorkflowContent {
+    let session: ImageProcessedOutputSession
+    private let workflow: ImageOutputWorkflow
+    private let operation: ImageProcessingOperation
+    private let basename: String
+    private let renderer: ImageBackgroundOutputRendererProvider
+    private let selected: (ImageInputSelection) -> Void
+
+    init(owner: ToolPageController, session: ImageProcessedOutputSession, workflow: ImageOutputWorkflow,
+         operation: ImageProcessingOperation, basename: String, empty: String, title: String,
+         replace: String, clear: String, renderer: @escaping ImageBackgroundOutputRendererProvider,
+         onSelection: @escaping (ImageInputSelection) -> Void = { _ in }) {
+        self.session = session
+        self.workflow = workflow
+        self.operation = operation
+        self.basename = basename
+        self.renderer = renderer
+        self.selected = onSelection
+        super.init(owner: owner, empty: empty, title: title, replace: replace, clear: clear)
+        observe(session)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func select() {
+        guard let owner else { return }
+        session.selectImage(filePanel: owner.fileInputPanelClient, allowedContentTypes: ImageWorkflowClient.standardImageContentTypes,
+                            operation: operation, onSelection: selected, renderProvider: renderer, render: renderer())
+    }
+
+    override func receive(_ urls: [URL]) {
+        guard let url = urls.first else { return }
+        session.receiveImageURL(url, allowedContentTypes: ImageWorkflowClient.standardImageContentTypes,
+                                operation: operation, onSelection: selected, renderProvider: renderer, render: renderer())
+    }
+
+    override func clear() { session.reset() }
+
+    override func reject() { session.rejectImageInput(SingleFileDropResolver.multipleFilesDiagnostic) }
+
+    override func save() {
+        guard let owner else { return }
+        let name = OutputFileNaming.timestampedBase(source: session.sourceURL?.lastPathComponent, fallback: basename)
+        Task { @MainActor [session, workflow] in
+            let outcome = await session.save(workflow: workflow, defaultBasename: name,
+                                             filePanel: owner.fileInputPanelClient, outputPanel: owner.fileOutputPanelClient)
+            ImageSaveOutcomeToasts.presentSingleOutput(outcome, toastCenter: owner.toastCenter)
+        }
+    }
+
+    override func refresh() {
+        display(name: session.sourceURL?.lastPathComponent,
+                summary: session.sourceMetadata.map(ImageOutputPresentation.sourceSummary) ?? "—",
+                format: session.sourceMetadata?.format?.displayName, busy: session.isProcessing, error: session.error)
     }
 }
 
-extension ImageWorkflowSettingsPanel where Settings == EmptyView {
-    /// 源文件 + 输出两段（Favicon 这类没有可调参数的页面）。
-    init(
-        primaryTitle: String,
-        primaryIcon: String? = nil,
-        primaryHelp: String,
-        isPrimaryDisabled: Bool,
-        statusText: String? = nil,
-        statusTone: Color = ToolTheme.textTertiary,
-        pinsActionToBottom: Bool = false,
-        sourceTitle: String = "源文件",
-        actionSummary: String? = nil,
-        onPrimary: @escaping () -> Void,
-        @ViewBuilder source: () -> Source,
-        @ViewBuilder output: () -> Output
-    ) {
-        self.init(
-            primaryTitle: primaryTitle,
-            primaryIcon: primaryIcon,
-            primaryHelp: primaryHelp,
-            isPrimaryDisabled: isPrimaryDisabled,
-            statusText: statusText,
-            statusTone: statusTone,
-            pinsActionToBottom: pinsActionToBottom,
-            sourceTitle: sourceTitle,
-            actionSummary: actionSummary,
-            onPrimary: onPrimary,
-            showsSourceSection: true,
-            showsSettingsSection: false,
-            showsOutputSection: true,
-            source: source(),
-            settings: EmptyView(),
-            output: output()
-        )
-    }
-}
+final class ImageOutputFacts: ImageColumn {
+    private let format = ImageInspectorFactRow()
+    private let dimensions = ImageInspectorFactRow()
+    private let quality = ImageInspectorFactRow()
+    private let delta = ImageInspectorFactRow()
 
-extension ImageWorkflowSettingsPanel where Source == EmptyView, Output == EmptyView {
-    /// 仅设置项的既有形态（水印/转换/灰度迁移前继续使用）。
-    init(
-        primaryTitle: String,
-        primaryIcon: String? = nil,
-        primaryHelp: String,
-        isPrimaryDisabled: Bool,
-        statusText: String? = nil,
-        statusTone: Color = ToolTheme.textTertiary,
-        pinsActionToBottom: Bool = false,
-        onPrimary: @escaping () -> Void,
-        @ViewBuilder settings: () -> Settings
-    ) {
-        self.init(
-            primaryTitle: primaryTitle,
-            primaryIcon: primaryIcon,
-            primaryHelp: primaryHelp,
-            isPrimaryDisabled: isPrimaryDisabled,
-            statusText: statusText,
-            statusTone: statusTone,
-            pinsActionToBottom: pinsActionToBottom,
-            sourceTitle: "源文件",
-            actionSummary: nil,
-            onPrimary: onPrimary,
-            showsSourceSection: false,
-            showsSettingsSection: true,
-            showsOutputSection: false,
-            source: EmptyView(),
-            settings: settings(),
-            output: EmptyView()
-        )
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        spacing = 0
+        for row in [format, dimensions, quality, delta] { append(row, height: 22) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ format: String?, dimensions: String?, quality: Double?, change: String?, tone: NSColor) {
+        self.format.display("格式", format ?? "—")
+        self.dimensions.display("尺寸", dimensions ?? "—")
+        self.quality.isHidden = quality == nil
+        if let quality { self.quality.display("实际质量", "\(Int(quality * 100))%") }
+        delta.isHidden = change == nil
+        if let change { delta.display("体积变化", change, tone: tone) }
     }
 }

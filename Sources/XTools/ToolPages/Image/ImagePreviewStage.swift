@@ -1,227 +1,67 @@
 import AppKit
-import SwiftUI
 
 enum IndexImagePreviewReplacementMotion {
     case animated
     case immediate
 }
 
-/// Footer 泛型化：以 @ViewBuilder 存储替代 AnyView 擦除，避免每次 body
-/// 重建 footer 的类型身份与 diff 开销；无 footer 的调用点由
-/// `where Footer == EmptyView` 的便捷 init 覆盖，调用侧 API 不变。
-/// 泛型类型不能携带存储型 static；默认尺寸收进非泛型命名空间，
-/// 供 stage 与其只读图像面共享（ImageWorkflowSourceContractTests 锚定字面量）。
 enum IndexImagePreviewStageMetrics {
     static let defaultMaxDisplayWidth: CGFloat = 720
     static let defaultMaxDisplayHeight: CGFloat = 480
 }
 
-struct IndexImagePreviewStage<Footer: View>: View {
-    let image: NSImage?
-    let accessibilityLabel: String
-    var accessibilityValue = ""
-    var placeholder = ""
-    var maxDisplayWidth: CGFloat = IndexImagePreviewStageMetrics.defaultMaxDisplayWidth
-    var maxDisplayHeight: CGFloat = IndexImagePreviewStageMetrics.defaultMaxDisplayHeight
-    var fillsHeight = false
-    var spacing: CGFloat = 8
-    var replacementMotion: IndexImagePreviewReplacementMotion = .animated
-    private let footer: Footer
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+final class IndexImagePreviewStage: ToolSurface {
+    private let imageView = NSImageView()
+    private let placeholder = NSTextField.toolLabel("", font: ToolFonts.bodyPlain, color: ToolPalette.textSecondary)
+    var maximumWidth = IndexImagePreviewStageMetrics.defaultMaxDisplayWidth
+    var maximumHeight = IndexImagePreviewStageMetrics.defaultMaxDisplayHeight
 
-    /// 动画 identity 持 ObjectIdentifier 本体（Equatable）而非 hashValue：
-    /// 哈希冲突会把「换图」误判为「未变」而静默吞掉替换动画。
-    private enum ImagePreviewIdentity: Equatable {
-        case placeholder(String)
-        case image(ObjectIdentifier)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.wantsLayer = true
+        imageView.layer?.cornerRadius = ToolMetrics.CornerRadius.field
+        imageView.layer?.masksToBounds = true
+        imageView.layer?.borderWidth = 0.5
+        placeholder.alignment = .center
+        addSubview(imageView)
+        addSubview(placeholder)
     }
 
-    init(
-        image: NSImage?,
-        accessibilityLabel: String,
-        accessibilityValue: String = "",
-        placeholder: String = "",
-        maxDisplayWidth: CGFloat = IndexImagePreviewStageMetrics.defaultMaxDisplayWidth,
-        maxDisplayHeight: CGFloat = IndexImagePreviewStageMetrics.defaultMaxDisplayHeight,
-        fillsHeight: Bool = false,
-        spacing: CGFloat = 8,
-        replacementMotion: IndexImagePreviewReplacementMotion = .animated,
-        @ViewBuilder footer: () -> Footer
-    ) {
-        self.image = image
-        self.accessibilityLabel = accessibilityLabel
-        self.accessibilityValue = accessibilityValue
-        self.placeholder = placeholder
-        self.maxDisplayWidth = maxDisplayWidth
-        self.maxDisplayHeight = maxDisplayHeight
-        self.fillsHeight = fillsHeight
-        self.spacing = spacing
-        self.replacementMotion = replacementMotion
-        self.footer = footer()
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        imageView.layer?.borderColor = ToolPalette.border.cgColor
     }
 
-    private var imageIdentity: ImagePreviewIdentity {
-        guard let image else {
-            return .placeholder(placeholder)
+    func display(_ image: NSImage?, label: String, value: String, placeholder: String,
+                 motion: IndexImagePreviewReplacementMotion = .animated) {
+        if image !== imageView.image {
+            imageView.image = image
+            if motion == .animated && image != nil && window != nil && !ToolMotion.systemReduceMotionEnabled {
+                let fade = CATransition()
+                fade.duration = ToolMotion.AppKitPreset.controlFeedback.duration
+                imageView.layer?.add(fade, forKey: "imageReveal")
+            }
         }
-
-        return .image(ObjectIdentifier(image))
+        imageView.layer?.borderColor = ToolPalette.border.cgColor
+        imageView.isHidden = image == nil
+        imageView.setAccessibilityLabel(label)
+        imageView.setAccessibilityValue(value)
+        self.placeholder.isHidden = image != nil
+        self.placeholder.stringValue = placeholder
+        needsLayout = true
     }
 
-    var body: some View {
-        VStack(spacing: spacing) {
-            if let image {
-                IndexImagePreviewImage(
-                    image: image,
-                    accessibilityLabel: accessibilityLabel,
-                    accessibilityValue: accessibilityValue,
-                    maxDisplayWidth: maxDisplayWidth,
-                    maxDisplayHeight: maxDisplayHeight
-                )
-                .frame(maxWidth: .infinity, alignment: .center)
-                .toolTransition(ToolMotion.Transition.imageReveal, reduceMotion: reduceMotion)
-            } else if !placeholder.isEmpty {
-                Text(placeholder)
-                    .font(ToolTypography.bodyPlain)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .center)
-                    .toolTransition(ToolMotion.Transition.textSwap, reduceMotion: reduceMotion)
-            }
-
-            footer
-        }
-        .padding(ToolMetrics.Spacing.sm)
-        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
-        .toolAnimation(
-            replacementMotion == .animated ? ToolMotion.Preset.imageReveal : nil,
-            reduceMotion: reduceMotion,
-            value: imageIdentity
-        )
-        .transaction { transaction in
-            guard replacementMotion == .immediate else { return }
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
-    }
-}
-
-extension IndexImagePreviewStage where Footer == EmptyView {
-    /// 无 footer 调用点的便捷入口（保持与旧非泛型 API 相同的调用形态）。
-    init(
-        image: NSImage?,
-        accessibilityLabel: String,
-        accessibilityValue: String = "",
-        placeholder: String = "",
-        maxDisplayWidth: CGFloat = IndexImagePreviewStageMetrics.defaultMaxDisplayWidth,
-        maxDisplayHeight: CGFloat = IndexImagePreviewStageMetrics.defaultMaxDisplayHeight,
-        fillsHeight: Bool = false,
-        spacing: CGFloat = 8,
-        replacementMotion: IndexImagePreviewReplacementMotion = .animated
-    ) {
-        self.init(
-            image: image,
-            accessibilityLabel: accessibilityLabel,
-            accessibilityValue: accessibilityValue,
-            placeholder: placeholder,
-            maxDisplayWidth: maxDisplayWidth,
-            maxDisplayHeight: maxDisplayHeight,
-            fillsHeight: fillsHeight,
-            spacing: spacing,
-            replacementMotion: replacementMotion,
-            footer: { EmptyView() }
-        )
-    }
-}
-
-struct IndexImagePreviewImage: View {
-    let image: NSImage
-    let accessibilityLabel: String
-    var accessibilityValue = ""
-    var maxDisplayWidth: CGFloat = IndexImagePreviewStageMetrics.defaultMaxDisplayWidth
-    var maxDisplayHeight: CGFloat = IndexImagePreviewStageMetrics.defaultMaxDisplayHeight
-
-    var body: some View {
-        Image(nsImage: image)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .frame(maxWidth: maxDisplayWidth, maxHeight: maxDisplayHeight)
-            .clipShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-            // 浅色照片在暖纸底上会失去边界；一根发丝描边让画面读起来是
-            // 被放在舞台上的「成品」，而不是融进面板背景。
-            .overlay {
-                RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                    .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-            }
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityValue(accessibilityValue)
-    }
-}
-
-extension View {
-    /// 批量工具（格式转换）的多文件拖放入口：1..N 个文件全部回调，
-    /// 0 个文件交还系统（返回 false）。命中区可大于视觉高亮区：
-    /// 整页命中时传 showsHighlight: false，高亮由输入区经
-    /// imageDropHighlight 用同一份 isTargeted 呈现。
-    func multiImageInputDropDestination(
-        isTargeted: Binding<Bool>,
-        onFiles: @escaping ([URL]) -> Void,
-        showsHighlight: Bool = true
-    ) -> some View {
-        modifier(
-            MultiImageInputDropDestinationModifier(
-                isTargeted: isTargeted,
-                onFiles: onFiles,
-                showsHighlight: showsHighlight
-            )
-        )
-    }
-
-    /// 拖放命中高亮（填充 + 描边）：画在使用方内容层的背景上，因此使用方
-    /// 自身表面必须透明。整页命中、输入区高亮的组合中，它挂在输入区内容上，
-    /// 命中态由整页拖放目标共享下发。
-    func imageDropHighlight(isActive: Bool) -> some View {
-        modifier(ImageDropHighlightModifier(isActive: isActive))
-    }
-}
-
-private struct ImageDropHighlightModifier: ViewModifier {
-    let isActive: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .background(
-                isActive ? ToolTheme.selectionFill : Color.clear,
-                in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-                    .strokeBorder(
-                        isActive ? ToolTheme.accentBorder : Color.clear,
-                        lineWidth: 1
-                    )
-            }
-            .toolAnimation(ToolMotion.Preset.controlFeedback, value: isActive)
-    }
-}
-
-private struct MultiImageInputDropDestinationModifier: ViewModifier {
-    @Binding var isTargeted: Bool
-    let onFiles: ([URL]) -> Void
-    var showsHighlight: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .contentShape(Rectangle())
-            .imageDropHighlight(isActive: showsHighlight && isTargeted)
-            .dropDestination(for: URL.self) { urls, _ in
-                guard !urls.isEmpty else {
-                    return false
-                }
-                onFiles(urls)
-                return true
-            } isTargeted: { targeted in
-                isTargeted = targeted
-            }
-            .toolAnimation(ToolMotion.Preset.controlFeedback, value: isTargeted)
+    override func layout() {
+        super.layout()
+        placeholder.frame = CGRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)
+        guard let size = imageView.image?.size, size.width > 0, size.height > 0 else { return }
+        let scale = min(min(bounds.width, maximumWidth) / size.width, min(bounds.height, maximumHeight) / size.height)
+        let width = size.width * scale
+        let height = size.height * scale
+        imageView.frame = CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
     }
 }

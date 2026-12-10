@@ -1,6 +1,6 @@
 import AppKit
 import XToolsCore
-import SwiftUI
+import Combine
 
 typealias ImageWatermarkPreviewRenderer = @Sendable (
     _ previewData: Data,
@@ -132,59 +132,16 @@ final class ImageWatermarkToolWorkspaceModel: ObservableObject {
 
 }
 
-struct IndexImageWatermarkSegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: ImageWatermarkToolWorkspaceModel.key) { workspace, bindings in
-            IndexImageWatermarkWorkspaceContent(
-                session: workspace.session,
-                previewSession: workspace.previewSession,
-                previewDebouncer: workspace.previewDebouncer,
-                finalDebouncer: workspace.finalDebouncer,
-                watermarkText: bindings.watermarkText,
-                opacity: bindings.opacity,
-                sizeRatio: bindings.sizeRatio,
-                position: bindings.position,
-                textColor: bindings.textColor
-            )
-        }
-    }
-}
-
 private enum WatermarkPreviewCadence {
     case immediate
     case debounced
 }
 
-private struct IndexImageWatermarkWorkspaceContent: View {
+private extension ImageWatermarkToolWorkspaceModel {
     private static let previewDebounceDelay: Duration = .milliseconds(90)
     private static let finalDebounceDelay: Duration = .milliseconds(650)
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.fileInputPanelClient) private var fileInputPanelClient
-    @Environment(\.fileOutputPanelClient) private var fileOutputPanelClient
-    @Environment(\.toolToastCenter) private var toastCenter
-    @Environment(\.pageAvailableHeight) private var pageAvailableHeight
-
-    /// 检查器按内容收口，但不越过舞台高度；内容超出时由面板内部滚动
-    /// 并保持主 CTA 吸底。
-    private var inspectorMaxHeight: CGFloat {
-        max(320, pageAvailableHeight - 118)
-    }
-
-
-    @ObservedObject var session: ImageProcessedOutputSession
-    @ObservedObject var previewSession: ImageWatermarkPreviewSession
-    let previewDebouncer: IndexDebouncer
-    let finalDebouncer: IndexDebouncer
-    @Binding var watermarkText: String
-    @Binding var opacity: Double
-    @Binding var sizeRatio: Double
-    @Binding var position: ImageWatermarkPosition
-    @Binding var textColor: ImageWatermarkTextColor
-    @State private var isImageDropTargeted = false
-    @State private var isWatermarkFocused = false
-
-    private var sizePercent: Int {
+    var sizePercent: Int {
         Int((sizeRatio * 100).rounded())
     }
 
@@ -192,7 +149,7 @@ private struct IndexImageWatermarkWorkspaceContent: View {
         recipe(for: session.source)
     }
 
-    private func recipe(for selection: ImageInputSelection?) -> ImageWatermarkRecipe {
+    func recipe(for selection: ImageInputSelection?) -> ImageWatermarkRecipe {
         let pixelWidth = selection?.metadata.pixelWidth ?? 1
         let pixelHeight = selection?.metadata.pixelHeight ?? 1
         return ImageWatermarkRecipe(
@@ -209,334 +166,9 @@ private struct IndexImageWatermarkWorkspaceContent: View {
         )
     }
 
-    private var resultAssessment: ImageOutputAssessment? {
-        session.assessment(for: .watermark)
-    }
-
-    private var resultPreviewImage: NSImage? {
-        previewSession.image ?? session.outputImage
-    }
-
-    /// 预览舞台高度：与压缩页同一收口（头部 38 + 脚注 40 + 页面留白）。
-    private var previewStageHeight: CGFloat {
-        max(300, pageAvailableHeight - 196)
-    }
-
-    private var sourceFormatBadge: String? {
-        session.sourceMetadata?.format?.displayName
-    }
-
-    var body: some View {
-        // 空态不参与分栏：设置栏此时不存在，对半分会把上传区压成半宽。
-        if session.source == nil {
-            emptyUploadWell
-        } else {
-            IndexPairLayout(
-                collapseWidth: ToolMetrics.Breakpoint.pairCollapseImageTools,
-                fillsHeight: false,
-                equalizesHeight: false,
-                trailingWidth: 245
-            ) {
-                previewWorkspacePanel
-            } trailing: {
-                IndexPanel("水印设置", accessory: {
-                    if let badge = sourceFormatBadge {
-                        IndexBadge(badge, tone: .neutral, isCapsule: true)
-                    }
-                }) {
-                    ImageWorkflowSettingsPanel(
-                        primaryTitle: "保存水印图片",
-                        primaryIcon: IndexActionSymbol.save,
-                        primaryHelp: session.isSaving ? "正在保存图片" : "保存水印图片",
-                        isPrimaryDisabled: session.output == nil || session.isProcessing || session.isSaving,
-                        pinsActionToBottom: true,
-                        onPrimary: saveImage,
-                        source: { sourceSection },
-                        settings: { watermarkSettings }
-                    )
-                }
-                .withoutDiagnosticStatusSlot()
-                .frame(maxHeight: inspectorMaxHeight)
-            }
-        }
-    }
-
-    /// 预览舞台：纯画布，水印文字与其他参数一起收进右侧检查器。
-    private var previewWorkspacePanel: some View {
-        IndexPanel("预览") {
-            IndexImageComparisonPane(
-                title: "水印成品",
-                image: resultPreviewImage,
-                accessibilityLabel: "水印成品预览",
-                accessibilityValue: previewAccessibilityValue,
-                placeholder: previewPlaceholder,
-                stageHeight: previewStageHeight
-            ) {
-                previewFacts
-            }
-            .indexWorkspaceDiagnostic(session.error ?? previewSession.error)
-            .indexDropZone(
-                isTargeted: $isImageDropTargeted,
-                onFile: receiveImageURL,
-                onMultipleFiles: rejectMultipleImageDrop
-            )
-        }
-        .contentInsets(EdgeInsets())
-    }
-
-    private var previewFacts: some View {
-        HStack(spacing: ToolMetrics.Spacing.sm) {
-            if previewSession.isRendering {
-                IndexProgressSpinner()
-                    .accessibilityLabel("正在更新水印预览")
-            }
-
-            Text(previewSummaryText)
-                .font(ToolTypography.caption)
-                .foregroundStyle(previewSummaryTone)
-
-            Spacer(minLength: 8)
-
-            Text(previewByteText)
-                .font(ToolTypography.monoLabel)
-                .foregroundStyle(previewByteTone)
-                .toolNumericTransition(value: previewByteText)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var previewSummaryText: String {
-        if previewSession.isRendering {
-            return "正在更新预览…"
-        }
-        if session.isProcessing {
-            return "正在生成可保存原图…"
-        }
-        guard let resultAssessment else {
-            return "等待生成"
-        }
-        return "\(resultAssessment.output.format.displayName) · \(ImageOutputPresentation.sizeChangeText(resultAssessment))"
-    }
-
-    private var previewSummaryTone: Color {
-        resultAssessment?.requiresExplicitLargerSave == true ? ToolTheme.warning : ToolTheme.textSecondary
-    }
-
-    private var previewByteText: String {
-        guard let resultAssessment else { return "—" }
-        return ByteSizeFormatter.format(bytes: resultAssessment.output.byteCount)
-    }
-
-    private var previewByteTone: Color {
-        resultAssessment?.requiresExplicitLargerSave == true ? ToolTheme.warning : ToolTheme.textPrimary
-    }
-
-    /// 检查器「源文件」区：文件名、尺寸与格式，以及更换/清除动作。
-    private var sourceSection: some View {
-        ImageInspectorSourceRow(
-            title: sourceFileName,
-            subtitle: sourceMetaText,
-            replaceAccessibilityLabel: "更换要添加水印的图片",
-            clearAccessibilityLabel: "清除当前水印图片",
-            onReplace: selectImage,
-            onClear: clearImage
-        )
-    }
-
-    /// 检查器「水印设置」区：文字、透明度、大小、颜色与锚点。
-    private var watermarkSettings: some View {
-        VStack(alignment: .leading, spacing: ToolMetrics.Spacing.lg) {
-            VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-                IndexOptionLabel("水印文字")
-                watermarkTextField
-            }
-
-            VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-                HStack {
-                    IndexOptionLabel("透明度")
-                    Spacer(minLength: 8)
-                    Text("\(Int(opacity * 100))%")
-                        .font(ToolTypography.monoCaption)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                }
-                IndexSlider(value: $opacity, range: MediaToolPreferenceKeys.imageWatermarkOpacityRange, step: 0)
-                    .accessibilityLabel("水印透明度")
-                    .accessibilityValue("\(Int(opacity * 100))%")
-                    .onChange(of: opacity) { _, _ in recipeDidChange(previewCadence: .debounced) }
-            }
-
-            VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-                HStack {
-                    IndexOptionLabel("大小")
-                    Spacer(minLength: 8)
-                    Text("\(sizePercent)% · 按宽度")
-                        .font(ToolTypography.monoCaption)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                }
-                IndexSlider(value: $sizeRatio, range: ImageWatermarkSizing.ratioRange, step: 0.01)
-                    .accessibilityLabel("水印大小")
-                    .accessibilityValue("\(sizePercent)%")
-                    .onChange(of: sizeRatio) { _, _ in recipeDidChange(previewCadence: .debounced) }
-            }
-
-            VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-                IndexOptionLabel("颜色")
-                IndexSegmentedControl(
-                    items: [
-                        (ImageWatermarkTextColor.white, "白色"),
-                        (.black, "黑色")
-                    ],
-                    selection: $textColor,
-                    selectionStyle: .filled,
-                    stretchesToFill: true
-                )
-                .onChange(of: textColor) { _, _ in recipeDidChange(previewCadence: .immediate) }
-            }
-
-            VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-                WatermarkAnchorOption(position: $position) {
-                    recipeDidChange(previewCadence: .immediate)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var emptyUploadWell: some View {
-        IndexPanel("上传图片") {
-            VStack(spacing: ToolMetrics.Spacing.md) {
-                ImageUploadPendingState(
-                    isProcessing: session.isProcessing,
-                    title: "选择图片开始添加水印",
-                    message: "拖入图片，或点击下方按钮。"
-                )
-
-                if !session.isProcessing {
-                    // 水印文字与主操作同一行：空态只有一个紧凑的动作组，
-                    // 输入框不再单独浮在上方、与空态之间留出断层。
-                    HStack(spacing: ToolMetrics.Spacing.sm) {
-                        watermarkTextField
-                            .frame(width: 248)
-
-                        ToolButton(
-                            "选择图片",
-                            systemImage: "photo",
-                            role: .primary,
-                            size: .cta32,
-                            help: "选择图片",
-                            action: selectImage
-                        )
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .background(
-                ToolTheme.editorBackground,
-                in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-                    .strokeBorder(
-                        ToolTheme.strongBorder,
-                        style: StrokeStyle(lineWidth: 1, dash: [6, 5])
-                    )
-            }
-            .indexWorkspaceDiagnostic(session.error)
-            .indexDropZone(
-                isTargeted: $isImageDropTargeted,
-                onFile: receiveImageURL,
-                onMultipleFiles: rejectMultipleImageDrop
-            )
-        }
-        .withoutHeader()
-        .verticallyFilling()
-    }
-
-    private var previewPlaceholder: String {
-        if previewSession.isRendering {
-            return "正在更新水印预览…"
-        }
-        if watermarkText.isEmpty {
-            return "输入水印文字后显示成品预览"
-        }
-        return "等待水印预览"
-    }
-
-    private var previewAccessibilityValue: String {
-        guard let resultAssessment else { return previewPlaceholder }
-        return "\(resultAssessment.output.format.displayName)，\(ByteSizeFormatter.format(bytes: resultAssessment.output.byteCount))，\(ImageOutputPresentation.sizeChangeText(resultAssessment))"
-    }
-
-    private var watermarkTextField: some View {
-        IndexTextInput(
-            placeholder: "水印文字",
-            text: $watermarkText,
-            embedsFlat: true,
-            onSubmit: applyFinalImmediately,
-            onFocusChange: { isWatermarkFocused = $0 }
-        )
-        .toolFieldSurface(focused: isWatermarkFocused)
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel("水印文字")
-        .onChange(of: watermarkText) { _, _ in recipeDidChange(previewCadence: .debounced) }
-    }
-
-    private var sourceFileName: String {
-        session.source?.url.lastPathComponent ?? "—"
-    }
-
-    private var sourceMetaText: String {
-        guard let metadata = session.sourceMetadata else { return "—" }
-        return ImageOutputPresentation.sourceSummary(metadata)
-    }
-
-    private func clearImage() {
+    func renderInitialPreview(_ selection: ImageInputSelection) {
         previewDebouncer.cancel()
         finalDebouncer.cancel()
-        previewSession.reset()
-        withToolAnimation(ToolMotion.Preset.panelReveal, reduceMotion: reduceMotion) {
-            session.reset()
-        }
-    }
-
-    private var uploadInteractions: ImageUploadInteractions {
-        ImageUploadInteractions(reduceMotion: reduceMotion)
-    }
-
-    private func selectImage() {
-        session.selectImage(
-            filePanel: fileInputPanelClient,
-            allowedContentTypes: ImageWorkflowClient.standardImageContentTypes,
-            operation: .watermark,
-            selectionPublisher: uploadInteractions.publishSelection,
-            onSelection: renderInitialPreview,
-            renderProvider: { watermarkRenderer() },
-            render: watermarkRenderer()
-        )
-    }
-
-    private func receiveImageURL(_ url: URL) {
-        session.receiveImageURL(
-            url,
-            allowedContentTypes: ImageWorkflowClient.standardImageContentTypes,
-            operation: .watermark,
-            selectionPublisher: uploadInteractions.publishSelection,
-            onSelection: renderInitialPreview,
-            renderProvider: { watermarkRenderer() },
-            render: watermarkRenderer()
-        )
-    }
-
-    private func rejectMultipleImageDrop() {
-        previewDebouncer.cancel()
-        finalDebouncer.cancel()
-        previewSession.reset()
-        uploadInteractions.rejectMultipleDrop {
-            session.rejectImageInput(SingleFileDropResolver.multipleFilesDiagnostic)
-        }
-    }
-
-    private func renderInitialPreview(_ selection: ImageInputSelection) {
         guard !recipe.text.isEmpty else {
             previewSession.reset()
             return
@@ -544,7 +176,7 @@ private struct IndexImageWatermarkWorkspaceContent: View {
         renderPreview(selection: selection, recipe: recipe(for: selection))
     }
 
-    private func recipeDidChange(previewCadence: WatermarkPreviewCadence) {
+    func recipeDidChange(previewCadence: WatermarkPreviewCadence) {
         previewDebouncer.cancel()
         finalDebouncer.cancel()
         previewSession.invalidate(keepingImage: true)
@@ -562,29 +194,32 @@ private struct IndexImageWatermarkWorkspaceContent: View {
             return
         }
 
+        let sourceImage = selection.image
         let pendingRecipe = recipe
         switch previewCadence {
         case .immediate:
             renderPreview(selection: selection, recipe: pendingRecipe)
         case .debounced:
-            previewDebouncer.schedule(Self.previewDebounceDelay) {
+            previewDebouncer.schedule(Self.previewDebounceDelay) { [weak self] in
+                guard let self, session.sourceImage === sourceImage else { return }
                 guard let currentSelection = session.source else { return }
                 renderPreview(selection: currentSelection, recipe: pendingRecipe)
             }
         }
-        finalDebouncer.schedule(Self.finalDebounceDelay) {
+        finalDebouncer.schedule(Self.finalDebounceDelay) { [weak self] in
+            guard let self, session.sourceImage === sourceImage else { return }
             session.renderInBackground(operation: .watermark, watermarkRenderer(recipe: pendingRecipe))
         }
     }
 
-    private func applyFinalImmediately() {
+    func applyFinalImmediately() {
         finalDebouncer.cancel()
         guard session.source != nil, !recipe.text.isEmpty else { return }
         session.clearOutput()
         session.renderInBackground(operation: .watermark, watermarkRenderer())
     }
 
-    private func renderPreview(selection: ImageInputSelection, recipe: ImageWatermarkRecipe) {
+    func renderPreview(selection: ImageInputSelection, recipe: ImageWatermarkRecipe) {
         previewSession.render(
             previewData: selection.previewData,
             sourcePixelWidth: selection.metadata.pixelWidth,
@@ -593,7 +228,7 @@ private struct IndexImageWatermarkWorkspaceContent: View {
         )
     }
 
-    private func watermarkRenderer(recipe: ImageWatermarkRecipe? = nil) -> ImageBackgroundOutputRenderer {
+    func watermarkRenderer(recipe: ImageWatermarkRecipe? = nil) -> ImageBackgroundOutputRenderer {
         let currentRecipe = recipe ?? self.recipe
         return { selection in
             try ImageProcessor.watermark(
@@ -605,122 +240,164 @@ private struct IndexImageWatermarkWorkspaceContent: View {
         }
     }
 
-    private func saveImage() {
-        Task { @MainActor in
-            let outcome = await session.save(workflow: .watermark, defaultBasename: OutputFileNaming.timestampedBase(source: session.source?.url.lastPathComponent, fallback: "watermarked"), filePanel: fileInputPanelClient, outputPanel: fileOutputPanelClient)
-            ImageSaveOutcomeToasts.presentSingleOutput(outcome, toastCenter: toastCenter)
-        }
+    func resetPreview() {
+        previewDebouncer.cancel()
+        finalDebouncer.cancel()
+        previewSession.reset()
     }
 }
 
-/// Compact spatial-position trigger. Rendered inside the shared watermark
-/// option group row, so the trigger keeps the group's inner-control surface
-/// instead of framing its own container.
-private struct WatermarkAnchorOption: View {
-    @Binding var position: ImageWatermarkPosition
-    let onChange: () -> Void
-    @State private var isPickerPresented = false
+final class ImageSubmitField: ToolOptionInput {
+    var onSubmit: (() -> Void)?
 
-    private let columns = Array(repeating: GridItem(.fixed(28), spacing: 4), count: 3)
-
-    var body: some View {
-        IndexOptionLabel("位置")
-
-        Button {
-            isPickerPresented.toggle()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "square.grid.3x3")
-                    .accessibilityHidden(true)
-
-                Text(position.displayName)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "chevron.down")
-                    .font(.system(size: ToolMetrics.IconSize.micro, weight: .semibold))
-                    .accessibilityHidden(true)
-            }
-            .font(ToolTypography.controlLabel(weight: .semibold))
-            .foregroundStyle(ToolTheme.textPrimary)
-            .padding(.horizontal, 9)
-            .frame(maxWidth: .infinity)
-            .frame(height: ToolMetrics.ControlHeight.compact28)
-            .indexSurface(.control, fill: ToolTheme.editorBackground, border: ToolTheme.border)
-        }
-        .buttonStyle(IndexBareButtonStyle())
-        .accessibilityLabel("水印位置")
-        .accessibilityValue(position.displayName)
-        .popover(isPresented: $isPickerPresented, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("水印位置")
-                    .font(ToolTypography.panelTitle)
-                    .foregroundStyle(ToolTheme.textSecondary)
-
-                LazyVGrid(columns: columns, spacing: 4) {
-                    ForEach(ImageWatermarkPosition.allCases, id: \.self) { item in
-                        anchorButton(item)
-                    }
-                }
-                .fixedSize()
-                .accessibilityElement(children: .contain)
-            }
-            .padding(ToolMetrics.Spacing.md)
-        }
-    }
-
-    private func anchorButton(_ item: ImageWatermarkPosition) -> some View {
-        WatermarkAnchorCell(
-            item: item,
-            isSelected: position == item
-        ) {
-            guard position != item else { return }
-            position = item
-            onChange()
-        }
+    override func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else { return false }
+        onSubmit?()
+        control.window?.makeFirstResponder(nil)
+        return true
     }
 }
 
-/// One 3×3 anchor cell following the shared row grammar (hover/selected/focus).
-private struct WatermarkAnchorCell: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let item: ImageWatermarkPosition
-    let isSelected: Bool
-    let action: () -> Void
-    @State private var isHovering = false
-    @FocusState private var isFocused: Bool
+final class ImageWatermarkContent: ImageProcessedContent {
+    private let workspace: ImageWatermarkToolWorkspaceModel
+    private let pane = IndexImageComparisonPane()
+    private let draft = ImageSubmitField(placeholder: "水印文字", fieldWidth: 248, embedsFlat: false)
+    private let text = ImageSubmitField(placeholder: "水印文字", fieldWidth: 200, embedsFlat: false)
+    private let alphaLabel = ImageInspectorFactRow()
+    private let sizeLabel = ImageInspectorFactRow()
+    private let alpha: IndexSlider
+    private let size: IndexSlider
+    private let colors: NumberConversionOptions
+    private lazy var position = ToolActionButton("位置", symbol: "square.grid.3x3", style: .secondary) {
+        [weak self] in self?.openPositions()
+    }
+    private var popup: NSPopover?
 
-    var body: some View {
-        Button(action: action) {
-            RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.nestedControl, style: .continuous)
-                .fill(
-                    isSelected ? ToolTheme.selectionFill :
-                    isHovering ? ToolTheme.hoverFill :
-                    ToolTheme.editorBackground
-                )
-                .frame(width: 28, height: 28)
-                .overlay {
-                    Circle()
-                        .fill(isSelected ? ToolTheme.accentHover : ToolTheme.textSecondary)
-                        .frame(width: 5, height: 5)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: item.alignment)
-                        .padding(5)
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.nestedControl, style: .continuous)
-                        .strokeBorder(isSelected ? ToolTheme.selectionStroke : ToolTheme.border, lineWidth: 1)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.nestedControl, style: .continuous))
+    init(owner: ToolPageController, workspace: ImageWatermarkToolWorkspaceModel) {
+        self.workspace = workspace
+        alpha = IndexSlider("水印透明度", range: MediaToolPreferenceKeys.imageWatermarkOpacityRange, step: 0) {
+            workspace.opacity = $0
+            workspace.recipeDidChange(previewCadence: .debounced)
         }
-        .buttonStyle(IndexBareButtonStyle())
-        .onHover { hovering in
-            withToolAnimation(ToolMotion.Preset.controlFeedback, reduceMotion: reduceMotion) { isHovering = hovering }
+        size = IndexSlider("水印大小", range: ImageWatermarkSizing.ratioRange, step: 0.01) {
+            workspace.sizeRatio = $0
+            workspace.recipeDidChange(previewCadence: .debounced)
         }
-        .focused($isFocused)
-        .indexFocusRing(active: isFocused, cornerRadius: ToolMetrics.CornerRadius.nestedControl)
-        .accessibilityLabel(item.displayName)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        colors = NumberConversionOptions(items: [("white", "白色"), ("black", "黑色")], accessibilityLabel: "颜色") { key in
+            guard let value = ImageWatermarkTextColor(rawValue: key), value != workspace.textColor else { return }
+            workspace.textColor = value
+            workspace.recipeDidChange(previewCadence: .immediate)
+        }
+        super.init(owner: owner, session: workspace.session, workflow: .watermark, operation: .watermark,
+                   basename: "watermarked", empty: "选择图片开始添加水印", title: "水印设置",
+                   replace: "更换要添加水印的图片", clear: "清除当前水印图片",
+                   renderer: { workspace.watermarkRenderer() }, onSelection: { workspace.renderInitialPreview($0) })
+        for field in [draft, text] {
+            field.onEdit = {
+                guard $0 != workspace.watermarkText else { return }
+                workspace.watermarkText = $0
+                workspace.recipeDidChange(previewCadence: .debounced)
+            }
+            field.onSubmit = { workspace.applyFinalImmediately() }
+        }
+        upload.input = draft
+        stage.content = pane
+        inspector.output.isHidden = true
+        let column = inspector.settings
+        column.label("水印文字")
+        column.append(text)
+        column.append(alphaLabel, height: 18)
+        column.append(alpha, height: 24)
+        column.append(sizeLabel, height: 18)
+        column.append(size, height: 24)
+        column.label("颜色")
+        column.append(colors)
+        column.label("位置")
+        position.setActionLabel("水印位置")
+        column.append(position, height: 28)
+        observe(workspace)
+        observe(workspace.previewSession)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func clear() {
+        workspace.resetPreview()
+        super.clear()
+    }
+
+    override func reject() {
+        workspace.resetPreview()
+        super.reject()
+    }
+
+    override func refresh() {
+        super.refresh()
+        let loaded = session.source != nil
+        draft.display(workspace.watermarkText)
+        text.display(workspace.watermarkText)
+        draft.setLive(isLive && !loaded && !session.isProcessing)
+        text.setLive(isLive && loaded)
+        alpha.isLive = isLive && loaded
+        size.isLive = isLive && loaded
+        let percent = "\(Int(workspace.opacity * 100))%"
+        alphaLabel.display("透明度", percent)
+        alpha.display(workspace.opacity, text: percent)
+        sizeLabel.display("大小", "\(workspace.sizePercent)% · 按宽度")
+        size.display(workspace.sizeRatio, text: "\(workspace.sizePercent)%")
+        colors.select(workspace.textColor.rawValue, reduceMotion: !isLive || owner?.reduceMotion == true)
+        position.title = workspace.position.displayName
+        position.setAccessibilityValue(position.title)
+        if !isLive || !loaded { popup?.close() }
+        let preview = workspace.previewSession
+        let assessment = session.assessment(for: .watermark)
+        let larger = assessment?.requiresExplicitLargerSave == true
+        let bytes = assessment.map { ByteSizeFormatter.format(bytes: $0.output.byteCount) } ?? "—"
+        let placeholder = preview.isRendering ? "正在更新水印预览…"
+            : workspace.watermarkText.isEmpty ? "输入水印文字后显示成品预览" : "等待水印预览"
+        let summary = preview.isRendering ? "正在更新预览…" : session.isProcessing ? "正在生成可保存原图…"
+            : assessment.map { "\($0.output.format.displayName) · \(ImageOutputPresentation.sizeChangeText($0))" } ?? "等待生成"
+        let value = assessment.map { "\($0.output.format.displayName)，\(bytes)，\(ImageOutputPresentation.sizeChangeText($0))" }
+        pane.display(title: "水印成品", image: preview.image ?? session.outputImage, label: "水印成品预览",
+                     value: value ?? placeholder, placeholder: placeholder, footer: summary, detail: bytes,
+                     tone: larger ? ToolPalette.warning : ToolPalette.textPrimary,
+                     summaryTone: larger ? ToolPalette.warning : ToolPalette.textSecondary,
+                     updating: preview.isRendering, motion: .immediate)
+        if loaded { stage.showError(session.error ?? preview.error) }
+        inspector.update(title: "保存水印图片", help: session.isSaving ? "正在保存图片" : "保存水印图片",
+                         enabled: session.output != nil && !session.isSaving && !session.isProcessing)
+    }
+
+    private func openPositions() {
+        guard isLive else { return }
+        if let popup, popup.isShown { popup.close(); return }
+        let popup = NSPopover()
+        let controller = NSViewController()
+        let grid = ToolSurface(frame: CGRect(x: 0, y: 0, width: 116, height: 144))
+        let header = NSTextField.toolLabel("水印位置", font: ToolFonts.groupHeader)
+        header.frame = CGRect(x: 12, y: 10, width: 92, height: 18)
+        grid.addSubview(header)
+        for (index, item) in ImageWatermarkPosition.allCases.enumerated() {
+            let selected = item == workspace.position
+            let cell = ToolActionButton(item.displayName, symbol: selected ? "circle.inset.filled" : "circle.fill",
+                                        style: .icon) { [weak self, weak popup] in
+                guard let self, isLive else { return }
+                if workspace.position != item {
+                    workspace.position = item
+                    workspace.recipeDidChange(previewCadence: .immediate)
+                }
+                popup?.close()
+            }
+            cell.setAccessibilitySelected(selected)
+            cell.frame = CGRect(x: 12 + index % 3 * 32, y: 40 + index / 3 * 32, width: 28, height: 28)
+            grid.addSubview(cell)
+        }
+        controller.view = grid
+        popup.contentViewController = controller
+        popup.behavior = .transient
+        popup.show(relativeTo: position.bounds, of: position, preferredEdge: .minY)
+        self.popup = popup
     }
 }
 
@@ -736,20 +413,6 @@ private extension ImageWatermarkPosition {
         case .bottomLeft: return "左下"
         case .bottomCenter: return "下中"
         case .bottomRight: return "右下"
-        }
-    }
-
-    var alignment: Alignment {
-        switch self {
-        case .topLeft: return .topLeading
-        case .topCenter: return .top
-        case .topRight: return .topTrailing
-        case .centerLeft: return .leading
-        case .center: return .center
-        case .centerRight: return .trailing
-        case .bottomLeft: return .bottomLeading
-        case .bottomCenter: return .bottom
-        case .bottomRight: return .bottomTrailing
         }
     }
 }

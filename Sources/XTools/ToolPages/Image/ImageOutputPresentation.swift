@@ -1,5 +1,5 @@
 import XToolsCore
-import SwiftUI
+import AppKit
 
 enum ImageOutputPresentation {
     static func sourceSummary(_ metadata: ImageMetadata) -> String {
@@ -65,32 +65,43 @@ enum ImageOutputPresentation {
         requiresExplicitLargerSave ? "仍然保存更大的文件" : fallback
     }
 
-    static func color(for assessment: ImageOutputAssessment) -> Color {
+    static func color(for assessment: ImageOutputAssessment) -> NSColor {
         switch assessment.severity {
         case .success:
-            return ToolTheme.success
+            return ToolPalette.success
         case .warning, .blocked:
-            return ToolTheme.warning
+            return ToolPalette.warning
         }
     }
 }
 
-struct ImagePreviewSize: View {
-    let label: LocalizedStringKey
-    let text: String
-    let tone: Color
+final class ImageInspectorFactRow: ToolSurface {
+    let label = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    let value = NSTextField.toolLabel("", font: ToolFonts.monoLabel)
 
-    var body: some View {
-        HStack(spacing: ToolMetrics.Spacing.sm) {
-            Text(label)
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-            Spacer(minLength: 8)
-            Text(text)
-                .font(ToolTypography.monoLabel)
-                .foregroundStyle(tone)
-                .toolNumericTransition(value: text)
-        }
-        .accessibilityElement(children: .combine)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        value.alignment = .right
+        addSubview(label)
+        addSubview(value)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ name: String, _ text: String, tone: NSColor = ToolPalette.textPrimary) {
+        label.stringValue = name
+        value.stringValue = text
+        value.textColor = tone
+        value.toolTip = text
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let right = min(bounds.width * 0.68, value.intrinsicContentSize.width)
+        let y = bounds.midY - 9
+        label.frame = CGRect(x: 0, y: y, width: max(0, bounds.width - right - 8), height: 18)
+        value.frame = CGRect(x: bounds.width - right, y: y, width: right, height: 18)
     }
 }

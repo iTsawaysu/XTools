@@ -1,7 +1,6 @@
 import AppKit
 import Darwin
 import Foundation
-import SwiftUI
 import os
 import Testing
 import UniformTypeIdentifiers
@@ -356,12 +355,18 @@ struct ImageExportConcurrencyTests {
     @Test func compressorRecipeEditKeepsAcceptedPendingSelection() async throws {
         let repository = ToolWorkspaceRepository(defaults: UserDefaults(suiteName: "CompressorPending.\(UUID())")!)
         let workspace = repository.model(for: ImageCompressorToolWorkspaceModel.key)
-        let host = NSHostingView(rootView: IndexImageCompressorSegment().environmentObject(repository))
+        repository.model(for: ImageHubWorkspaceModel.key).segment = .compress
+        let page = ImageHubPageController(repository: repository)
+        let host = page.view
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = host
+        window.contentViewController = page
+        page.setEntryGeneration(1)
         window.orderFront(nil)
-        defer { window.close() }
+        defer {
+            page.setEntryGeneration(0)
+            window.close()
+        }
         for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
         let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         let data = try #require(bitmap.representation(using: .png, properties: [:]))

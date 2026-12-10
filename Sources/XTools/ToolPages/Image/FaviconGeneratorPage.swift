@@ -1,366 +1,241 @@
+import AppKit
 import XToolsCore
-import SwiftUI
 
-struct IndexImageFaviconSegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: FaviconOutputSetSession.workspaceKey) { session, _ in
-            IndexFaviconGeneratorWorkspaceContent(session: session)
+final class FaviconContent: ImageWorkflowContent {
+    private let session: FaviconOutputSetSession
+    private let count = ImageInspectorFactRow()
+    private let bytes = ImageInspectorFactRow()
+    private let busy = ToolResultStatus()
+    private let package = FaviconPackageView()
+
+    init(owner: ToolPageController, session: FaviconOutputSetSession) {
+        self.session = session
+        super.init(owner: owner, empty: "选择图片开始生成 Favicon", title: "Favicon 设置",
+                   replace: "更换 Favicon 源图片", clear: "清除当前 Favicon 图片")
+        inspector.settings.isHidden = true
+        inspector.output.append(count, height: 22)
+        inspector.output.append(bytes, height: 22)
+        busy.setAccessibilityLabel("正在生成 Favicon 部署包")
+        package.owner = owner
+        package.onSave = { [weak self] in self?.saveArtifact($0) }
+        observe(session)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func select() {
+        guard let owner else { return }
+        session.selectImage(filePanel: owner.fileInputPanelClient)
+    }
+
+    override func receive(_ urls: [URL]) {
+        if let url = urls.first { session.receiveImageURL(url) }
+    }
+
+    override func reject() { session.rejectImageInput(SingleFileDropResolver.multipleFilesDiagnostic) }
+    override func clear() { session.reset() }
+
+    override func save() {
+        guard let owner, let total = session.package?.saveableArtifacts.count else { return }
+        Task { @MainActor [session] in
+            let outcome = await session.savePackage(filePanel: owner.fileInputPanelClient, outputPanel: owner.fileOutputPanelClient)
+            ImageSaveOutcomeToasts.presentCountedOutput(outcome, savedCount: total, successNoun: "部署文件",
+                                                        partialNoun: "个部署文件", toastCenter: owner.toastCenter)
         }
+    }
+
+    private func saveArtifact(_ id: FaviconArtifactID) {
+        guard let owner, isLive else { return }
+        Task { @MainActor [session] in
+            let outcome = await session.saveArtifact(id, filePanel: owner.fileInputPanelClient, outputPanel: owner.fileOutputPanelClient)
+            ImageSaveOutcomeToasts.presentSingleOutput(outcome, fileName: id.rawValue, toastCenter: owner.toastCenter)
+        }
+    }
+
+    override func refresh() {
+        let metadata = session.source?.metadata
+        display(name: session.sourceURL?.lastPathComponent, summary: metadata.map(ImageOutputPresentation.sourceSummary) ?? "—",
+                format: metadata?.format?.displayName, busy: session.isProcessing, error: session.error, title: "Favicon 部署包")
+        let files = session.package?.saveableArtifacts
+        count.display("部署文件", files.map { "\($0.count) 个" } ?? "—")
+        bytes.display("总大小", files.map { ByteSizeFormatter.format(bytes: $0.reduce(0) { $0 + $1.data.count }) } ?? "—")
+        inspector.update(title: session.isSaving ? "正在保存…" : "全部保存",
+                         help: session.isSaving ? "正在保存全部 Favicon 部署文件" : "保存全部五个 Favicon 部署文件",
+                         enabled: session.package != nil && !session.isSaving && !session.isProcessing)
+        package.display(session.package, warning: session.sourceWarning, saving: session.isSaving)
+        busy.display(session.isProcessing ? "正在生成部署包…" : "", busy: session.isProcessing)
+        if session.package != nil { stage.content = package }
+        else { stage.content = session.isProcessing ? busy : nil }
     }
 }
 
-private struct IndexFaviconGeneratorWorkspaceContent: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.fileInputPanelClient) private var fileInputPanelClient
-    @Environment(\.fileOutputPanelClient) private var fileOutputPanelClient
-    @Environment(\.toolToastCenter) private var toastCenter
-    @Environment(\.pageAvailableHeight) private var pageAvailableHeight
+private final class FaviconPackageView: ToolSurface {
+    weak var owner: ToolPageController?
+    var onSave: ((FaviconArtifactID) -> Void)?
+    private let scroll = NSScrollView()
+    private let column = ImageColumn()
+    private var current: FaviconPackage?
+    private var rows = [FaviconArtifactRow]()
+    private var expanded = false
+    private weak var disclosure: ToolActionButton?
 
-    @ObservedObject var session: FaviconOutputSetSession
-    @State private var isImageDropTargeted = false
-    @State private var showsManifest = false
-
-    private var sourceFormatBadge: String? {
-        session.source?.metadata.format?.displayName
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        fill = ToolPalette.editorBackground
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.documentView = column
+        addSubview(scroll)
     }
 
-    var body: some View {
-        if session.sourceImage == nil {
-            ImageUploadEmptyPanel(
-                isDropTargeted: $isImageDropTargeted,
-                isProcessing: session.isProcessing,
-                diagnostic: session.error,
-                emptyStateTitle: "选择图片开始生成 Favicon",
-                onSelect: selectImage,
-                onDropFile: receiveImageURL,
-                onDropMultipleFiles: rejectMultipleImageDrop
-            )
-        } else {
-            IndexPairLayout(
-                collapseWidth: ToolMetrics.Breakpoint.pairCollapseImageTools,
-                fillsHeight: false,
-                equalizesHeight: false,
-                trailingWidth: 245
-            ) {
-                faviconOutputPanel
-            } trailing: {
-                IndexPanel("Favicon 设置", accessory: {
-                    if let badge = sourceFormatBadge {
-                        IndexBadge(badge, tone: .neutral, isCapsule: true)
-                    }
-                }) {
-                    ImageWorkflowSettingsPanel(
-                        primaryTitle: session.isSaving ? "正在保存…" : "全部保存",
-                        primaryIcon: IndexActionSymbol.save,
-                        primaryHelp: session.isSaving ? "正在保存全部 Favicon 部署文件" : "保存全部五个 Favicon 部署文件",
-                        isPrimaryDisabled: session.package == nil || session.isSaving || session.isProcessing,
-                        pinsActionToBottom: true,
-                        onPrimary: savePackage,
-                        source: { sourceSection },
-                        output: { outputSection }
-                    )
-                }
-                .withoutDiagnosticStatusSlot()
-                .frame(maxHeight: stagePanelHeight)
-            }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ package: FaviconPackage?, warning: String?, saving: Bool) {
+        if current != package {
+            current = package
+            column.clearRows()
+            rows.removeAll()
+            if let package { build(package, warning: warning) }
+            needsLayout = true
         }
+        for row in rows { row.setSaving(saving) }
     }
 
-    /// 检查器「源文件」区：文件名与元信息一行，更换/清除收在行尾。
-    private var sourceSection: some View {
-        ImageInspectorSourceRow(
-            title: session.sourceURL?.lastPathComponent ?? "—",
-            subtitle: faviconSourceSummary.isEmpty ? "—" : faviconSourceSummary,
-            replaceAccessibilityLabel: "更换 Favicon 源图片",
-            clearAccessibilityLabel: "清除当前 Favicon 图片",
-            onReplace: selectImage,
-            onClear: {
-                withToolAnimation(ToolMotion.Preset.panelReveal, reduceMotion: reduceMotion) {
-                    session.reset()
-                }
-            }
-        )
-    }
-
-    /// 检查器「输出」区：部署文件数量与总大小。
-    private var outputSection: some View {
-        VStack(spacing: 0) {
-            ImageInspectorFactRow(label: "部署文件", value: packageFileCountText)
-            ImageInspectorFactRow(label: "总大小", value: packageTotalSizeText)
+    private func build(_ package: FaviconPackage, warning: String?) {
+        if let warning {
+            let label = column.label(warning, color: ToolPalette.warning, wraps: true)
+            label.setAccessibilityLabel("Favicon 外观检查提示")
+            label.setAccessibilityValue(warning)
         }
-    }
-
-    private var packageFileCountText: String {
-        guard let package = session.package else { return "—" }
-        return "\(package.saveableArtifacts.count) 个"
-    }
-
-    private var packageTotalSizeText: String {
-        guard let package = session.package else { return "—" }
-        let total = package.saveableArtifacts.reduce(0) { $0 + $1.data.count }
-        return ByteSizeFormatter.format(bytes: total)
-    }
-
-    private func savePackage() {
-        Task { @MainActor in
-            guard let package = session.package else { return }
-            let outcome = await session.savePackage(filePanel: fileInputPanelClient, outputPanel: fileOutputPanelClient)
-            ImageSaveOutcomeToasts.presentCountedOutput(
-                outcome,
-                savedCount: package.saveableArtifacts.count,
-                successNoun: "部署文件",
-                partialNoun: "个部署文件",
-                toastCenter: toastCenter
-            )
+        let largest = package.iconPreviews.map(\.size).max() ?? 180
+        if let icon = package.icon(size: largest), let image = NSImage(data: icon.data) {
+            let hero = IndexImagePreviewStage()
+            hero.maximumWidth = 96
+            hero.maximumHeight = 96
+            hero.display(image, label: "Favicon 图标预览", value: "", placeholder: "", motion: .immediate)
+            column.append(hero, height: 110)
         }
-    }
-
-    private var faviconOutputState: Int {
-        if session.isProcessing { return 0 }
-        return session.package == nil ? 2 : 1
-    }
-
-    private var faviconSourceSummary: String {
-        guard let metadata = session.source?.metadata else { return "" }
-        return ImageOutputPresentation.sourceSummary(metadata)
-    }
-
-    /// 舞台固定占满首屏，部署包在舞台内滚动；检查器按内容收口、以舞台
-    /// 高度为上限，超出时内部滚动并吸底。
-    private var stagePanelHeight: CGFloat {
-        max(420, pageAvailableHeight - 118)
-    }
-
-    private var faviconOutputPanel: some View {
-        IndexPanel("Favicon 部署包") {
-            ScrollView {
-                VStack(alignment: .leading, spacing: ToolMetrics.Spacing.base) {
-                    IndexModeContent(id: faviconOutputState) { state in
-                        if state == 0 {
-                            IndexProgressLabel(message: "正在生成部署包…", layout: .centered)
-                                .accessibilityLabel("正在生成 Favicon 部署包")
-                        } else if state == 1, let package = session.package {
-                            if let warning = session.sourceWarning {
-                                faviconReviewWarning(warning)
-                            }
-
-                            faviconHero(package)
-
-                            VStack(spacing: 2) {
-                                ForEach(package.artifacts) { artifact in
-                                    faviconArtifactRow(artifact, package: package)
-                                }
-                            }
-
-                            FaviconConfigurationCodeSurface(
-                                title: "HTML 引用片段（假设文件位于站点根目录）",
-                                text: package.htmlSnippet,
-                                copyTitle: "复制 Favicon HTML 引用片段"
-                            )
-
-                            manifestDisclosure(package)
-                        }
-                    }
-                }
-                .padding(ToolMetrics.Spacing.panelInset)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .imageCanvasSurface()
-            .indexWorkspaceDiagnostic(session.error)
-            .indexDropZone(
-                isTargeted: $isImageDropTargeted,
-                onFile: receiveImageURL,
-                onMultipleFiles: rejectMultipleImageDrop
-            )
-            .toolAnimation(ToolMotion.Preset.diagnostic, value: session.isProcessing)
-            .toolAnimation(ToolMotion.Preset.panelReveal, value: session.package != nil)
+        for artifact in package.artifacts {
+            let image = artifact.previewSizes.max().flatMap { package.icon(size: $0) }.flatMap { NSImage(data: $0.data) }
+            let id = artifact.id
+            let row = FaviconArtifactRow(artifact: artifact, preview: image) { [weak self] in self?.onSave?(id) }
+            rows.append(row)
+            column.append(row, height: 50)
         }
-        .contentInsets(EdgeInsets())
-        .verticallyFilling()
-        .frame(height: stagePanelHeight)
-    }
-
-    /// 结果预览：用包内最大的图标作为成品主视觉。
-    private func faviconHero(_ package: FaviconPackage) -> some View {
-        let largestSize = package.iconPreviews.map(\.size).max() ?? 180
-        return Group {
-            if let icon = package.icon(size: largestSize), let image = NSImage(data: icon.data) {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 96, height: 96)
-                    .background(
-                        ToolTheme.panelBackground,
-                        in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.card, style: .continuous)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.card, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.card, style: .continuous)
-                            .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, ToolMetrics.Spacing.xs)
-                    .accessibilityLabel("Favicon 图标预览")
-            }
+        appendCode("HTML 引用片段（假设文件位于站点根目录）", text: package.htmlSnippet,
+                   copyTitle: "复制 Favicon HTML 引用片段", to: column)
+        let manifest = ImageColumn()
+        let button = ToolActionButton("site.webmanifest 内容", symbol: "chevron.right", style: .quiet) {
+            [weak self, weak manifest] in
+            guard let self, let manifest else { return }
+            expanded.toggle()
+            disclosure?.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+            disclosure?.setAccessibilityExpanded(expanded)
+            manifest.isHidden = !expanded
+            needsLayout = true
         }
+        disclosure = button
+        button.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        button.setAccessibilityExpanded(expanded)
+        column.append(button, height: 28)
+        column.append(manifest)
+        manifest.isHidden = !expanded
+        let text = package.artifact(.siteWebManifest).map { String(decoding: $0.data, as: UTF8.self) } ?? ""
+        appendCode("site.webmanifest", text: text, copyTitle: "复制 site.webmanifest 内容", to: manifest)
+        manifest.label("该 manifest 只声明图标资源，不包含应用名称、启动地址等完整 PWA 安装配置。", wraps: true)
     }
 
-    private func manifestDisclosure(_ package: FaviconPackage) -> some View {
-        let manifestText = package.artifact(.siteWebManifest)
-            .map { String(decoding: $0.data, as: UTF8.self) } ?? ""
-        return IndexSurfaceRow(
-            horizontalPadding: 0,
-            verticalPadding: 0,
-            fill: ToolTheme.panelBackground
-        ) {
-            IndexDisclosure(title: "site.webmanifest 内容", isExpanded: $showsManifest) {
-                VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-                    HStack {
-                        Text("site.webmanifest")
-                            .font(ToolTypography.caption)
-                            .foregroundStyle(ToolTheme.textSecondary)
-                        Spacer(minLength: 8)
-                        ToolCopyButton(text: manifestText, title: "复制 site.webmanifest 内容", iconOnly: true)
-                    }
-                    Text(manifestText)
-                        .font(ToolTypography.monoCaption)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                        .textSelection(.enabled)
-                        .arrowCursorOnHover()
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("site.webmanifest 内容")
-                        .accessibilityValue(manifestText)
-                    Text("该 manifest 只声明图标资源，不包含应用名称、启动地址等完整 PWA 安装配置。")
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .inline()
-        }
+    private func appendCode(_ title: String, text: String, copyTitle: String, to column: ImageColumn) {
+        column.append(FaviconCodeHeader(title, copyTitle: copyTitle, text: text, owner: owner), height: 24)
+        let label = ToolResultLabel(wrappingLabelWithString: text)
+        label.isSelectable = true
+        label.font = ToolFonts.monoCaption
+        label.textColor = ToolPalette.textPrimary
+        label.lineBreakMode = .byCharWrapping
+        label.setAccessibilityLabel(title == "site.webmanifest" ? "site.webmanifest 内容" : title)
+        label.setAccessibilityValue(text)
+        column.append(label)
     }
 
-    private func faviconReviewWarning(_ warning: String) -> some View {
-        IndexSurfaceRow(horizontalPadding: 10, verticalPadding: 8, fill: ToolTheme.panelBackground) {
-            HStack(alignment: .top, spacing: ToolMetrics.Spacing.sm) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(ToolTheme.warning)
-                Text(warning)
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Favicon 外观检查提示")
-            .accessibilityValue(warning)
-        }
-    }
-
-    private func faviconArtifactRow(_ artifact: FaviconArtifact, package: FaviconPackage) -> some View {
-        FaviconArtifactRow(
-            artifact: artifact,
-            package: package,
-            isSaving: session.isSaving
-        ) {
-            Task { @MainActor in handleSave(await session.saveArtifact(artifact.id, filePanel: fileInputPanelClient, outputPanel: fileOutputPanelClient), filename: artifact.filename) }
-        }
-    }
-
-    private func handleSave(_ outcome: ImageSaveOutcome, filename: String) {
-        ImageSaveOutcomeToasts.presentSingleOutput(outcome, fileName: filename, toastCenter: toastCenter)
-    }
-
-    private var uploadInteractions: ImageUploadInteractions {
-        ImageUploadInteractions(reduceMotion: reduceMotion)
-    }
-
-    private func selectImage() {
-        session.selectImage(
-            filePanel: fileInputPanelClient,
-            selectionPublisher: uploadInteractions.publishSelection
-        )
-    }
-
-    private func receiveImageURL(_ url: URL) {
-        session.receiveImageURL(url, selectionPublisher: uploadInteractions.publishSelection)
-    }
-
-    private func rejectMultipleImageDrop() {
-        uploadInteractions.rejectMultipleDrop {
-            session.rejectImageInput(SingleFileDropResolver.multipleFilesDiagnostic)
-        }
+    override func layout() {
+        super.layout()
+        let viewport = bounds.insetBy(dx: 12, dy: 12)
+        scroll.frame = viewport.isNull ? .zero : viewport
+        let width = max(0, scroll.contentSize.width)
+        column.frame = CGRect(x: 0, y: 0, width: width, height: column.arrange(width))
     }
 }
 
-private struct FaviconArtifactRow: View {
-    let artifact: FaviconArtifact
-    let package: FaviconPackage
-    let isSaving: Bool
-    let onSave: () -> Void
+private final class FaviconCodeHeader: ToolSurface {
+    private let label: NSTextField
+    private let text: String
+    private let copyTitle: String
+    private weak var owner: ToolPageController?
+    private lazy var button: ToolActionButton = ToolActionButton(copyTitle, symbol: IndexActionSymbol.copy, style: .icon) {
+        [weak self] in
+        guard let self else { return }
+        owner?.copyText(text, from: button)
+    }
 
-    var body: some View {
-        IndexSurfaceRow(horizontalPadding: 10, verticalPadding: 7, fill: ToolTheme.panelBackground) {
-            HStack(spacing: ToolMetrics.Spacing.md) {
-                if let largest = artifact.previewSizes.max(),
-                   let icon = package.icon(size: largest),
-                   let image = NSImage(data: icon.data) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 24, height: 24)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-                        }
-                        .accessibilityHidden(true)
-                }
+    init(_ title: String, copyTitle: String, text: String, owner: ToolPageController?) {
+        label = .toolLabel(title, font: ToolFonts.label)
+        self.text = text
+        self.copyTitle = copyTitle
+        self.owner = owner
+        super.init(frame: .zero)
+        addSubview(label)
+        addSubview(button)
+    }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(artifact.filename)
-                        .font(ToolTypography.monoLabel)
-                        .lineLimit(1)
-                    Text("\(artifact.purpose) · \(artifact.details)")
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-                Spacer(minLength: 8)
-
-                IndexIconButton(
-                    systemImage: IndexActionSymbol.save,
-                    help: "保存 \(artifact.filename)",
-                    action: onSave
-                )
-                .disabled(isSaving)
-                .accessibilityLabel(isSaving ? "正在保存 \(artifact.filename)" : "保存 \(artifact.filename)")
-            }
-        }
+    override func layout() {
+        super.layout()
+        label.frame = CGRect(x: 0, y: 4, width: max(0, bounds.width - 32), height: 18)
+        button.frame = CGRect(x: bounds.width - 24, y: 0, width: 24, height: 24)
     }
 }
 
-private struct FaviconConfigurationCodeSurface: View {
-    let title: String
-    let text: String
-    let copyTitle: String
+private final class FaviconArtifactRow: ToolSurface {
+    private let preview = NSImageView()
+    private let fileName: String
+    private let title: NSTextField
+    private let detail: NSTextField
+    private let button: ToolActionButton
 
-    var body: some View {
-        IndexSurfaceRow(horizontalPadding: 10, verticalPadding: 8, fill: ToolTheme.panelBackground) {
-            VStack(alignment: .leading, spacing: ToolMetrics.Spacing.sm) {
-                IndexFieldHeader(title) {
-                    ToolCopyButton(text: text, title: copyTitle, iconOnly: true)
-                }
-                Text(text)
-                    .font(ToolTypography.monoCaption)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .textSelection(.enabled)
-                    .arrowCursorOnHover()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(title)
-                    .accessibilityValue(text)
-            }
-        }
+    init(artifact: FaviconArtifact, preview: NSImage?, save: @escaping () -> Void) {
+        fileName = artifact.filename
+        title = .toolLabel(artifact.filename, font: ToolFonts.bodyMedium())
+        detail = .toolLabel("\(artifact.purpose) · \(artifact.details)", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+        button = ToolActionButton("保存 \(artifact.filename)", symbol: IndexActionSymbol.save, style: .icon, action: save)
+        super.init(frame: .zero)
+        fill = ToolPalette.panelBackground
+        radius = ToolMetrics.CornerRadius.field
+        self.preview.image = preview
+        self.preview.imageScaling = .scaleProportionallyUpOrDown
+        self.preview.setAccessibilityElement(false)
+        detail.toolTip = detail.stringValue
+        [self.preview, title, detail, button].forEach { addSubview($0) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func setSaving(_ saving: Bool) {
+        button.isEnabled = !saving
+        button.setActionLabel(saving ? "正在保存 \(fileName)" : "保存 \(fileName)")
+    }
+
+    override func layout() {
+        super.layout()
+        let x: CGFloat = preview.image == nil ? 10 : 44
+        preview.frame = CGRect(x: 10, y: 13, width: 24, height: 24)
+        title.frame = CGRect(x: x, y: 7, width: max(0, bounds.width - x - 42), height: 18)
+        detail.frame = CGRect(x: x, y: 27, width: max(0, bounds.width - x - 42), height: 16)
+        button.frame = CGRect(x: bounds.width - 34, y: 13, width: 24, height: 24)
     }
 }

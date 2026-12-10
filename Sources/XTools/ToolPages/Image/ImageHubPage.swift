@@ -1,4 +1,5 @@
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class ImageHubWorkspaceModel: ObservableObject {
@@ -12,7 +13,7 @@ final class ImageHubWorkspaceModel: ObservableObject {
         default: .convert
     )
 
-    /// Hub 分段：rawValue 即 IndexSegmentedControl 的 item id，
+    /// Hub 分段：rawValue 对应分段标识，
     /// 顺序 格式转换 | 压缩 | 灰度 | 水印 | Favicon（前三段为重编码工作流，
     /// 水印为图层合成工作流，Favicon 为部署产物生成器）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
@@ -60,35 +61,26 @@ final class ImageHubWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexImageHubPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: ImageHubWorkspaceModel.key) { workspace, _ in
-            IndexImageHubContent(workspace: workspace)
-        }
+final class ImageHubPageController: ToolHubPageController<ImageHubWorkspaceModel.Segment> {
+    private let repository: ToolWorkspaceRepository
+
+    init(repository: ToolWorkspaceRepository) {
+        self.repository = repository
+        let model = repository.model(for: ImageHubWorkspaceModel.key)
+        super.init(title: "图片处理", toolID: ImageHubWorkspaceModel.toolID, semantic: .imagePreviewStage,
+                   selection: model.$segment, select: { model.segment = $0 })
     }
-}
 
-/// 「图片处理」Hub：单一 IndexPage 外壳 + 顶部
-/// 格式转换|压缩|灰度|水印|Favicon 五段切换。五段的源图与结果由
-/// ToolWorkspaceRepository 按 (toolID, slot) 保活（key 已重挂
-/// toolID "image-tools" + 各自 slot），切换分段或离开再回来不丢输入与结果。
-private struct IndexImageHubContent: View {
-    @ObservedObject var workspace: ImageHubWorkspaceModel
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    var body: some View {
-        HubSegmentPage(
-            title: "图片处理",
-            toolID: ImageHubWorkspaceModel.toolID,
-            workspaceSemantic: .imagePreviewStage,
-            segment: $workspace.segment
-        ) { segment in
-            switch segment {
-            case .convert: IndexImageConverterSegment()
-            case .compress: IndexImageCompressorSegment()
-            case .grayscale: IndexImageGrayscaleSegment()
-            case .watermark: IndexImageWatermarkSegment()
-            case .favicon: IndexImageFaviconSegment()
-            }
+    override func makeContent(for segment: ImageHubWorkspaceModel.Segment) -> ToolHubContent {
+        switch segment {
+        case .convert: ImageConverterContent(owner: self, workspace: repository.model(for: ImageConverterToolWorkspaceModel.key))
+        case .compress: ImageCompressorContent(owner: self, workspace: repository.model(for: ImageCompressorToolWorkspaceModel.key))
+        case .grayscale: ImageGrayscaleContent(owner: self, session: repository.model(for: ImageProcessedOutputSession.grayscaleWorkspaceKey))
+        case .watermark: ImageWatermarkContent(owner: self, workspace: repository.model(for: ImageWatermarkToolWorkspaceModel.key))
+        case .favicon: FaviconContent(owner: self, session: repository.model(for: FaviconOutputSetSession.workspaceKey))
         }
     }
 }

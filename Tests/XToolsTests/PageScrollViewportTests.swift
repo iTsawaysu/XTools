@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 import XToolsCore
@@ -22,9 +21,7 @@ struct PageScrollViewportTests {
                 let defaults = UserDefaults(suiteName: "PageScrollViewportTests.\(UUID())")!
                 let repository = ToolWorkspaceRepository(defaults: defaults)
                 repository.model(for: ImageHubWorkspaceModel.key).segment = segment
-                let page = IndexImageHubPage()
-                    .environmentObject(repository)
-                    .environmentObject(HubSegmentEntryHint())
+                let page = ImageHubPageController(repository: repository)
                 // 图片空态原本铺满视口，上传动作在剩余工作区居中。
                 try await assertFillsViewport(page, size: size, context: segment.rawValue)
             }
@@ -56,8 +53,10 @@ struct PageScrollViewportTests {
         }
     }
 
-    private func assertFillsViewport<Page: View>(_ page: Page, size: NSSize, context: String) async throws {
-        let hostingView = NSHostingView(rootView: page)
+    private func assertFillsViewport(_ page: ToolPageController, size: NSSize, context: String) async throws {
+        let hostingView = page.view
+        page.setEntryGeneration(1)
+        defer { page.setEntryGeneration(0) }
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .resizable], backing: .buffered, defer: false

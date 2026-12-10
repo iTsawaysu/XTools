@@ -287,7 +287,8 @@ private final class StageTestPage: ToolPageController {
         }
         let action = { [key, recorder] in recorder.actionCount[key, default: 0] += 1 }
         if images {
-            view = NSHostingView(rootView: AnyView(EmptyView()))
+            view = ImageWorkflowSettingsPanel(primaryTitle: key, primaryHelp: "Save",
+                                              isPrimaryDisabled: false, onPrimary: action)
         } else {
             let workbench = IndexFormatWorkbench(owner: self, onEdit: { _ in }, onFormat: action, onClear: {})
             workbench.display(input: "input", output: "")
@@ -297,14 +298,6 @@ private final class StageTestPage: ToolPageController {
 
     override func setEntryGeneration(_ generation: Int) {
         super.setEntryGeneration(generation)
-        if let host = view as? NSHostingView<AnyView> {
-            let panel = ImageWorkflowSettingsPanel(
-                primaryTitle: key, primaryHelp: "Save", isPrimaryDisabled: false,
-                onPrimary: { [recorder, key] in recorder.actionCount[key, default: 0] += 1 },
-                settings: { EmptyView() }
-            )
-            host.rootView = AnyView(panel.environment(\.toolPageEntryGeneration, generation))
-        }
         (view as? IndexFormatWorkbench)?.setLive(generation > 0)
         recorder.events.append("\(key): generation \(generation)")
         guard generation > 0 else { return }

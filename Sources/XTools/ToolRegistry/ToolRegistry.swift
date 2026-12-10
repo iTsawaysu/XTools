@@ -480,10 +480,11 @@ extension ToolRegistry {
                     ToolAlias(ImageHubWorkspaceModel.Segment.grayscale.label, matching: ["grayscale", "filter", "灰度"], segment: ImageHubWorkspaceModel.Segment.grayscale.rawValue),
                     ToolAlias(ImageHubWorkspaceModel.Segment.watermark.label, matching: ["watermark", "水印"], segment: ImageHubWorkspaceModel.Segment.watermark.rawValue),
                     ToolAlias(ImageHubWorkspaceModel.Segment.favicon.label, matching: ["favicon", "icon", "图标"], segment: ImageHubWorkspaceModel.Segment.favicon.rawValue)
-                ]
-            ) {
-                IndexImageHubPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    ImageHubPageController(repository: repository)
+                }
+            ),
             RegisteredTool(
                 id: ColorToolWorkspaceModel.toolID,
                 title: "颜色转换",
@@ -497,10 +498,11 @@ extension ToolRegistry {
                 ],
                 pasteRoutes: [
                     .init(kind: .cssColor, message: "剪贴板里是 CSS 颜色")
-                ]
-            ) {
-                IndexColorPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    ColorPageController(workspace: repository.model(for: ColorToolWorkspaceModel.key))
+                }
+            ),
 
             // MARK: - 时间与日期
             RegisteredTool(

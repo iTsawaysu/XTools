@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 
@@ -122,23 +121,17 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         let initialSegment = try #require(segments.last)
         entryHint.request = .init(toolID: ToolID(rawValue: rawID), segment: initialSegment)
         let tool = try #require(ToolRegistry.default.tool(for: ToolID(rawValue: rawID)))
-        let controller = tool.makePage(in: repository, hint: entryHint)
+        let controller = try #require(tool.makePage(in: repository, hint: entryHint) as? ToolPageController)
         let hosting = controller.view
         hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 900)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
-        if let native = controller as? ToolPageController {
-            native.reduceMotion = true
-            native.setEntryGeneration(1)
-        } else {
-            let host = try #require(controller as? NSHostingController<HostedToolPage>)
-            host.rootView.generation = 1
-            host.rootView.services._accessibilityReduceMotion = true
-        }
+        controller.reduceMotion = true
+        controller.setEntryGeneration(1)
         window.orderFront(nil)
         defer {
-            (controller as? ToolPageController)?.setEntryGeneration(0)
+            controller.setEntryGeneration(0)
             window.orderOut(nil)
             window.contentViewController = nil
         }

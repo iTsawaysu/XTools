@@ -451,7 +451,8 @@ struct WorkbenchAccessibilityTests {
         let imageData = try mediaRangePNGData()
         let client = ImageWorkflowClient(reader: .constant(data: imageData))
 
-        try await numericRangeHost(IndexImageConverterSegment().environmentObject(repository)) { hosting, window in
+        repository.model(for: ImageHubWorkspaceModel.key).segment = .convert
+        try await numericRangeHost(ImageHubPageController(repository: repository)) { hosting, window in
             model.session.receiveImageURLs(
                 [URL(fileURLWithPath: "/tmp/media-range-converter.png")],
                 allowedContentTypes: [.png], client: client
@@ -481,6 +482,7 @@ struct WorkbenchAccessibilityTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let key = "tools.imageWatermark.opacity.v1"
         var expectedDomain: [String: Any] = [
+            "tools.image.segment.v1": "watermark",
             key: 0.5,
             "tools.imageConverter.quality.v1": 0.63,
             "tools.imageCompressor.maxPixelLength.v1": 777,
@@ -493,7 +495,8 @@ struct WorkbenchAccessibilityTests {
         let imageData = try mediaRangePNGData()
         let client = ImageWorkflowClient(reader: .constant(data: imageData))
 
-        try await numericRangeHost(IndexImageWatermarkSegment().environmentObject(repository)) { hosting, window in
+        #expect(repository.model(for: ImageHubWorkspaceModel.key).segment == .watermark)
+        try await numericRangeHost(ImageHubPageController(repository: repository)) { hosting, window in
             model.session.receiveImageURL(
                 URL(fileURLWithPath: "/tmp/media-range-watermark.png"),
                 allowedContentTypes: [.png], client: client, operation: .watermark, render: mediaRangeRenderer
@@ -523,6 +526,7 @@ struct WorkbenchAccessibilityTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let key = "tools.imageCompressor.maxPixelLength.v1"
         var expectedDomain: [String: Any] = [
+            "tools.image.segment.v1": "compress",
             key: 1920,
             "tools.imageCompressor.limitsDimensions.v1": true,
             "tools.imageConverter.quality.v1": 0.63,
@@ -536,7 +540,8 @@ struct WorkbenchAccessibilityTests {
         let imageData = try mediaRangePNGData()
         let client = ImageWorkflowClient(reader: .constant(data: imageData))
 
-        try await numericRangeHost(IndexImageCompressorSegment().environmentObject(repository)) { hosting, window in
+        #expect(repository.model(for: ImageHubWorkspaceModel.key).segment == .compress)
+        try await numericRangeHost(ImageHubPageController(repository: repository)) { hosting, window in
             model.session.receiveImageURL(
                 URL(fileURLWithPath: "/tmp/media-range-compressor.png"),
                 allowedContentTypes: [.png], client: client, operation: .compression, render: mediaRangeRenderer
@@ -1710,26 +1715,6 @@ struct WorkbenchAccessibilityTests {
             window.contentViewController = nil
         }
         try await exercise(controller.view, window)
-    }
-
-    private func numericRangeHost<Content: View>(
-        _ content: Content,
-        exercise: @MainActor (NSView, NSWindow) async throws -> Void
-    ) async throws {
-        let hosting = NSHostingView(rootView: content
-            .environment(\.toolPageEntryGeneration, 1)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true)
-            .environment(\.pageAvailableHeight, 1000))
-        hosting.sizingOptions = []
-        hosting.frame = NSRect(x: 0, y: 0, width: 1400, height: 1000)
-        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = hosting
-        window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil }
-        try await activateAccessibilityClient()
-        try await exercise(hosting, window)
     }
 
     private func numericRangeFields(in view: NSView, window: NSWindow) -> [IndexCaretTextField] {
