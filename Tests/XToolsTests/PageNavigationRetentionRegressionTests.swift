@@ -153,25 +153,28 @@ struct PageNavigationRetentionRegressionTests {
     @Test func retainedCronReentryRefreshesReferenceTime() async throws {
         let repository = ToolWorkspaceRepository(defaults: UserDefaults(suiteName: "CronReentry.\(UUID())")!)
         let workspace = repository.model(for: CrontabToolWorkspaceModel.key)
-        let host = NSHostingView(rootView: IndexCrontabPage().environmentObject(repository).environment(\.toolPageEntryGeneration, 1))
+        let controller = CrontabPageController(workspace: workspace)
+        let host = controller.view
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = host
+        host.frame = window.contentLayoutRect
+        window.contentViewController = controller
+        controller.setEntryGeneration(1)
         window.orderFront(nil)
         defer { window.close() }
         try await settle(host)
         let initial = try #require(workspace.generatedAt)
-        host.rootView = IndexCrontabPage().environmentObject(repository).environment(\.toolPageEntryGeneration, 0)
+        controller.setEntryGeneration(0)
         try await settle(host)
         #expect(workspace.generatedAt == initial)
-        host.rootView = IndexCrontabPage().environmentObject(repository).environment(\.toolPageEntryGeneration, 2)
+        controller.setEntryGeneration(2)
         try await settle(host)
         let refreshed = try #require(workspace.generatedAt)
         #expect(refreshed > initial)
         #expect(workspace.nextRuns.allSatisfy { $0 > initial })
     }
 
-    private func settle<V: View>(_ host: NSHostingView<V>) async throws {
+    private func settle(_ host: NSView) async throws {
         for _ in 0..<8 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(30))

@@ -374,28 +374,31 @@ extension ToolRegistry {
                 title: "Crontab 生成",
                 categoryID: .development,
                 systemImage: "clock.arrow.circlepath",
-                keywords: ["cron", "crontab", "schedule", "定时"]
-            ) {
-                IndexCrontabPage()
-            },
+                keywords: ["cron", "crontab", "schedule", "定时"],
+                pageFactory: .native { repository in
+                    CrontabPageController(workspace: repository.model(for: CrontabToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: RandomPortToolWorkspaceModel.toolID,
                 title: "随机端口",
                 categoryID: .development,
                 systemImage: "server.rack",
-                keywords: ["port", "random", "network", "socket", "随机端口", "可用端口"]
-            ) {
-                IndexPortPage()
-            },
+                keywords: ["port", "random", "network", "socket", "随机端口", "可用端口"],
+                pageFactory: .native { repository in
+                    RandomPortPageController(workspace: repository.model(for: RandomPortToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: ChmodToolWorkspaceModel.toolID,
                 title: "Chmod 计算器",
                 categoryID: .development,
                 systemImage: "terminal",
-                keywords: ["chmod", "permission", "unix", "linux", "权限"]
-            ) {
-                IndexChmodPage()
-            },
+                keywords: ["chmod", "permission", "unix", "linux", "权限"],
+                pageFactory: .native { repository in
+                    ChmodPageController(workspace: repository.model(for: ChmodToolWorkspaceModel.key))
+                }
+            ),
 
             // MARK: - Web
             RegisteredTool(
