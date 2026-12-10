@@ -24,6 +24,18 @@ class ToolPageController: NSViewController {
         button.confirmCopy()
     }
 
+    /// 分段替换仅淡入新内容，避免过渡快照带出旧页中的明文。
+    func settleContent(_ content: NSView) {
+        guard entryGeneration > 0, !reduceMotion, !ToolMotion.systemReduceMotionEnabled else { return }
+        content.wantsLayer = true
+        let motion = ToolMotion.AppKitPreset.controlFeedback
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.94
+        fade.toValue = 1
+        fade.duration = motion.duration
+        fade.timingFunction = motion.timingFunction
+        content.layer?.add(fade, forKey: "contentSettle")
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -70,7 +82,7 @@ class ToolPageController: NSViewController {
         if entryGeneration > 0, focusRequest == nil { requestFocus() }
     }
 
-    private func requestFocus() {
+    func requestFocus() {
         focusRequest?.cancel()
         focusRequest = Task { @MainActor [weak self] in
             await Task.yield()

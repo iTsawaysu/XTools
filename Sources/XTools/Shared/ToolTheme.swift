@@ -33,6 +33,12 @@ enum ToolTheme {
         static let keycapWall = dynamicNSColor(light: 0xC7C0B4, dark: 0x101014)
         static let keycapSurface = dynamicNSColor(light: 0xFFFFFF, dark: 0x54545C)
         static let commandTriggerChip = dynamicNSColor(light: 0xEAE6DE, dark: 0x0F0F11)
+        static let cardShadow = dynamicNSColor(light: 0x1A140E, dark: 0x000000, alpha: 0.075, darkAlpha: 0.38)
+        static let onAccentSurface = dynamicNSColor(light: 0xFFF8F2, dark: 0x2A1D15, alpha: 0.95, darkAlpha: 0.95)
+        static let onAccentForeground = dynamicNSColor(light: 0x1A0F0A, dark: 0xFFF8F2)
+        static let onAccentWall = dynamicNSColor(light: 0x1A0F0A, dark: 0x0A0605, alpha: 0.35, darkAlpha: 0.45)
+        static let paneHoverShadowResting = dynamicNSColor(light: 0x1A140E, dark: 0x000000, alpha: 0.05, darkAlpha: 0.18)
+        static let paneHoverShadowLifted = dynamicNSColor(light: 0x1A140E, dark: 0x000000, alpha: 0.12, darkAlpha: 0.34)
         static let panelShadow = dynamicNSColor(light: 0x1A140E, dark: 0x000000, alpha: 0.05, darkAlpha: 0.32)
         static let accent = dynamicNSColor(light: 0xB4532F, dark: 0xD97757)
         static let accentHover = dynamicNSColor(light: 0x9E4628, dark: 0xE38A6D)
@@ -107,11 +113,11 @@ enum ToolTheme {
     static let panelShadow = Color(nsColor: Palette.panelShadow)
     /// Persistent cards sit one step above the workspace. Keep the lift
     /// visible but restrained so cards never read as floating dialogs.
-    static let cardShadow = dynamicColor(light: 0x1A140E, dark: 0x000000, alpha: 0.075, darkAlpha: 0.38)
+    static let cardShadow = Color(nsColor: Palette.cardShadow)
     /// Wave 2 card-lift pane hover: resting depth (prototype --pane-shadow).
-    static let paneHoverShadowResting = dynamicColor(light: 0x1A140E, dark: 0x000000, alpha: 0.05, darkAlpha: 0.18)
+    static let paneHoverShadowResting = Color(nsColor: Palette.paneHoverShadowResting)
     /// Wave 2 card-lift pane hover: lifted depth (prototype --pane-shadow-hov).
-    static let paneHoverShadowLifted = dynamicColor(light: 0x1A140E, dark: 0x000000, alpha: 0.12, darkAlpha: 0.34)
+    static let paneHoverShadowLifted = Color(nsColor: Palette.paneHoverShadowLifted)
 
     // MARK: - Keycap（统一键帽配方 · 实心色片）
     //
@@ -130,11 +136,11 @@ enum ToolTheme {
         /// 键帽侧壁（厚度）：浅色＝暖灰一档半，深色＝近黑。
         static let wall = Color(nsColor: Palette.keycapWall)
         /// onAccent 变体（实心 accent 主按钮内）：onAccent 同色系顶面。
-        static let onAccentSurface = dynamicColor(light: 0xFFF8F2, dark: 0x2A1D15, alpha: 0.95, darkAlpha: 0.95)
+        static let onAccentSurface = Color(nsColor: Palette.onAccentSurface)
         /// The keycap has its own surface; its glyph must contrast with that surface.
-        static let onAccentForeground = dynamicColor(light: 0x1A0F0A, dark: 0xFFF8F2)
+        static let onAccentForeground = Color(nsColor: Palette.onAccentForeground)
         /// onAccent 变体侧壁：accent 上再深一档。
-        static let onAccentWall = dynamicColor(light: 0x1A0F0A, dark: 0x0A0605, alpha: 0.35, darkAlpha: 0.45)
+        static let onAccentWall = Color(nsColor: Palette.onAccentWall)
     }
 
     // MARK: - Shadow recipes（层级语言：面板几乎无影靠色差，浮层与模态分层）

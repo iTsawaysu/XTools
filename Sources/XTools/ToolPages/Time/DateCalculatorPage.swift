@@ -56,7 +56,7 @@ final class DateCalcPageController: ToolPageController {
     private typealias Mode = DateCalcToolWorkspaceModel.Mode
     private let workspace: DateCalcToolWorkspaceModel
     private let panelHost = ToolSurface()
-    private var content: (DatePanelContent & DateCalculationContent)?
+    private var content: (ToolDiagnosticPanelContent & DateCalculationContent)?
     private lazy var copyDays: ToolActionButton = ToolActionButton("复制总天数", symbol: IndexActionSymbol.copy, style: .secondary) { [weak self] in
         guard let self else { return }
         self.copyText(self.workspace.session.totalDaysText, from: self.copyDays)
@@ -113,7 +113,7 @@ final class DateCalcPageController: ToolPageController {
             panelHost.layer?.add(transition, forKey: "mode")
         }
         panelHost.subviews.forEach { $0.removeFromSuperview() }
-        let body: DatePanelContent & DateCalculationContent
+        let body: ToolDiagnosticPanelContent & DateCalculationContent
         switch mode {
         case .interval: body = DateIntervalPanel(workspace: workspace, owner: self)
         case .offset: body = DateOffsetPanel(workspace: workspace, owner: self)
@@ -141,7 +141,7 @@ private protocol DateCalculationContent {
     func height(for width: CGFloat) -> CGFloat
 }
 
-private final class DateIntervalPanel: DatePanelContent, DateCalculationContent {
+private final class DateIntervalPanel: ToolDiagnosticPanelContent, DateCalculationContent {
     private let heading = NSTextField.toolLabel("常用范围", font: ToolFonts.buttonSmall, color: ToolPalette.textSecondary)
     private let presets = ToolButtonStrip()
     private let start: ToolDateField
@@ -270,7 +270,7 @@ private final class DateEndCheckbox: NSButton {
     }
 }
 
-private final class DateOffsetPanel: DatePanelContent, DateCalculationContent {
+private final class DateOffsetPanel: ToolDiagnosticPanelContent, DateCalculationContent {
     private let base: ToolDateField
     private let operation: NumberConversionOptions
     private let amount: DateOffsetAmount

@@ -3,24 +3,34 @@ import XToolsCore
 
 /// 编辑器沿用工作区滚动语义、TextKit 布局、查找和撤销策略。
 final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
-    let textView = IndexCaretTextView(frame: .zero)
-    private let scrollView: IndexTextAreaScrollView
+    let textView: IndexCaretTextView
+    private let scrollView: IndexTextViewportScrollView
+    private let growsWithContent: Bool
     private let placeholder: NSTextField
     var onNaturalHeightChange: (() -> Void)?
     private let undo = IndexPrivateUndoStack()
     private let onEdit: (String) -> Void
 
-    init(placeholder: String, semantic: IndexWorkspaceSemantic, onEdit: @escaping (String) -> Void) {
+    init(placeholder: String, semantic: IndexWorkspaceSemantic, renderingMode: IndexTextAreaRenderingMode? = nil,
+         onEdit: @escaping (String) -> Void) {
         self.placeholder = .toolLabel(placeholder, font: ToolFonts.body, color: ToolPalette.textTertiary)
         self.onEdit = onEdit
-        scrollView = IndexTextAreaScrollView.make(
-            for: textView, growsWithContent: semantic.resolvedWorkspace.textArea.expandsWithContent
-        )
+        let area = semantic.resolvedWorkspace.textArea
+        growsWithContent = area.expandsWithContent
+        let lineBreakMode = semantic.behavior.semanticLineBreakMode
+        if (renderingMode ?? area.renderingMode) == .textKit2Viewport {
+            textView = IndexCaretTextView(usingTextLayoutManager: true)
+            scrollView = IndexTextKit2ViewportScrollView.make(for: textView)
+            IndexTextKit2ViewportScrollView.configure(textView, lineBreakMode: lineBreakMode)
+        } else {
+            textView = IndexCaretTextView(frame: .zero)
+            scrollView = IndexTextAreaScrollView.make(for: textView, growsWithContent: growsWithContent)
+            IndexTextAreaScrollView.configure(textView, lineBreakMode: lineBreakMode)
+        }
         super.init(frame: .zero)
         fill = ToolPalette.editorBackground
         stroke = ToolPalette.border
         radius = ToolMetrics.CornerRadius.field
-        IndexTextAreaScrollView.configure(textView, lineBreakMode: semantic.behavior.semanticLineBreakMode)
         textView.delegate = self
         textView.setAccessibilityPlaceholderValue(placeholder)
         textView.onCompositionChange = { [weak self] composing in
@@ -49,6 +59,19 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
         return max(minimum, textView.frame.height)
     }
 
+    func setPlaceholder(_ value: String) {
+        placeholder.stringValue = value
+        textView.setAccessibilityPlaceholderValue(value)
+        needsLayout = true
+    }
+
+    /// 明确清空时终止当前组字。普通模型同步仍保留正在编辑的标记文本。
+    func clear() {
+        if textView.hasMarkedText() { textView.unmarkText() }
+        display("")
+        undo.manager.removeAllActions()
+    }
+
     func display(_ value: String) {
         guard !textView.hasMarkedText() else { return }
         placeholder.isHidden = !value.isEmpty
@@ -70,10 +93,10 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
     }
 
     private func updateGeometry() {
-        if scrollView.growsWithContent {
+        if growsWithContent {
             onNaturalHeightChange?()
         } else {
-            scrollView.synchronizeTextGeometry()
+            scrollView.synchronizeGeometryIfNeeded()
             IndexTextAreaScrollPositioning.revealInsertionPoint(in: textView, growsWithContent: false)
         }
     }

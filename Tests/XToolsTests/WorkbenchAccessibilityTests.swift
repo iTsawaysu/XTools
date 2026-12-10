@@ -577,7 +577,7 @@ struct WorkbenchAccessibilityTests {
         defaults.setPersistentDomain([firstKey: 2, lastKey: 7, sentinelKey: "keep-obfuscator"], forName: suite)
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: StringObfuscatorToolWorkspaceModel.key)
-        try await numericRangeHost(IndexStringObfuscatorPage().environmentObject(repository)) { hosting, window in
+        try await numericRangeHost(StringObfuscatorPageController(workspace: model)) { hosting, window in
             try await waitUntil(hosting, stage: "Obfuscator numeric fields", diagnostics: {
                 "first=\(model.keepFirst) last=\(model.keepLast) AX=\(accessibleText(in: window))"
             }) {
@@ -1647,6 +1647,26 @@ struct WorkbenchAccessibilityTests {
         #expect(try slider().valueDescription == "100%")
         try #require(try slider().increment() != nil)
         try await waitForDisplay("upper endpoint remains clamped") { value() == 1.0 }
+    }
+
+    private func numericRangeHost(
+        _ controller: ToolPageController,
+        exercise: @MainActor (NSView, NSWindow) async throws -> Void
+    ) async throws {
+        controller.reduceMotion = true
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 1000),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        controller.view.frame = NSRect(x: 0, y: 0, width: 1400, height: 1000)
+        window.contentViewController = controller
+        controller.setEntryGeneration(1)
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            controller.setEntryGeneration(0)
+            window.orderOut(nil)
+            window.contentViewController = nil
+        }
+        try await exercise(controller.view, window)
     }
 
     private func numericRangeHost<Content: View>(

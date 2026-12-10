@@ -418,6 +418,10 @@ enum ToolMotion {
             ))
         }
 
+        static func paneHover(_ hovered: Bool) -> AppKitMotion {
+            motion(hovered ? Duration.hoverIn : Duration.hoverOut, Curve.standardControlPoints)
+        }
+
         static var controlFeedback: AppKitMotion { motion(Duration.micro, Curve.standardControlPoints) }
         static var paletteOpen: AppKitMotion { motion(Duration.quick, Curve.standardControlPoints) }
         static var paletteClose: AppKitMotion { motion(Duration.exit, Curve.standardControlPoints) }

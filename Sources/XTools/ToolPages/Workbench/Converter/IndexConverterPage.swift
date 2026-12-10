@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 enum IndexConverterFailure: Error, Sendable {
     case invalidInput
@@ -233,16 +234,13 @@ final class IndexConverterToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexConverterPage: View {
-    let title: String
-    let subtitle: String
+@MainActor
+struct IndexConverterPage {
     let modes: [IndexConverterMode]
     let placeholder: String
-    let outputPresentation: IndexTextConversionOutputPresentation
     let backfillModeTransition: (String, String) -> Bool
-    let embedsPageShell: Bool
 
-    private let workspaceKey: ToolWorkspaceKey<IndexConverterToolWorkspaceModel>
+    let workspaceKey: ToolWorkspaceKey<IndexConverterToolWorkspaceModel>
 
     static func resolvedInitialMode(
         requested initialMode: String?,
@@ -257,116 +255,114 @@ struct IndexConverterPage: View {
     }
 
     init(
-        toolID: ToolID,
-        slot: String = "main",
-        embedsPageShell: Bool = true,
-        title: String,
-        subtitle: String,
+        segment: EncodingHubWorkspaceModel.Segment,
         modes: [IndexConverterMode],
         initialMode: String? = nil,
         placeholder: String,
-        outputPresentation: IndexTextConversionOutputPresentation = .standard,
         backfillsOutputOnModeChange: Bool = false,
         backfillModeTransition: ((String, String) -> Bool)? = nil,
-        isEmptyInput: @escaping @Sendable (String) -> Bool = { $0.isEmpty },
-        isEmptyInputForMode: IndexConverterEmptyInput? = nil,
+        isEmptyInputForMode: @escaping IndexConverterEmptyInput = { input, _ in input.isEmpty },
         errorMessage: @escaping IndexConverterErrorMessage = { _ in "转换失败。" },
         convert: @escaping IndexConverterOperation
     ) {
-        self.title = title
-        self.subtitle = subtitle
         self.modes = modes
         self.placeholder = placeholder
-        self.outputPresentation = outputPresentation
         self.backfillModeTransition = backfillModeTransition ?? { _, _ in backfillsOutputOnModeChange }
-        self.embedsPageShell = embedsPageShell
 
-        let resolvedEmptyInput: IndexConverterEmptyInput = isEmptyInputForMode ?? { input, _ in isEmptyInput(input) }
         let resolvedInitialMode = Self.resolvedInitialMode(requested: initialMode, modes: modes)
-        workspaceKey = ToolWorkspaceKey(toolID: toolID, slot: slot) { _ in
+        workspaceKey = ToolWorkspaceKey(toolID: EncodingHubWorkspaceModel.toolID, slot: segment.rawValue) { _ in
             IndexConverterToolWorkspaceModel(
                 initialMode: resolvedInitialMode,
-                isEmptyInput: resolvedEmptyInput,
+                isEmptyInput: isEmptyInputForMode,
                 errorMessage: errorMessage,
                 convert: convert
             )
         }
     }
-
-    var body: some View {
-        ToolWorkspaceHost(key: workspaceKey) { workspace, _ in
-            IndexConverterWorkspaceContent(
-                title: title,
-                subtitle: subtitle,
-                modes: modes,
-                placeholder: placeholder,
-                outputPresentation: outputPresentation,
-                backfillModeTransition: backfillModeTransition,
-                embedsPageShell: embedsPageShell,
-                workspace: workspace
-            )
-        }
-    }
 }
 
-private struct IndexConverterWorkspaceContent: View {
-    let title: String
-    let subtitle: String
-    let modes: [IndexConverterMode]
-    let placeholder: String
-    let outputPresentation: IndexTextConversionOutputPresentation
-    let backfillModeTransition: (String, String) -> Bool
-    /// 是否内嵌 IndexPage 页面壳：true（默认）时本视图独立成页；false 时
-    /// 页面壳由所属 Hub 提供，本视图只贡献工作台主体（四个转换分段复用）。
-    let embedsPageShell: Bool
+/// 工作区按分段保留，撤销、选区和文件拖入的有效期只属于当前挂载的编辑器。
+final class EncodingSegmentContent: ToolHubContent {
+    private let workbench: ToolTextConversionView
+    private let droppedFile = IndexDroppedTextFile()
+    private let workspace: IndexConverterToolWorkspaceModel
+    private var caret = IndexTextAreaCaretPlacementState()
+    override var initialFocus: NSView? { workbench.editor.textView }
 
-    @ObservedObject var workspace: IndexConverterToolWorkspaceModel
-    private var modeSelection: Binding<String> {
-        Binding(
-            get: { workspace.mode },
-            set: { workspace.changeMode(to: $0, backfillModeTransition: backfillModeTransition) }
+    init(owner: ToolPageController, configuration: IndexConverterPage, workspace: IndexConverterToolWorkspaceModel) {
+        self.workspace = workspace
+        let modes = NumberConversionOptions(items: configuration.modes.map { ($0.id, $0.label) },
+                                            compact: true, accessibilityLabel: "转换模式") { [weak owner] mode in
+            guard let owner, owner.entryGeneration > 0 else { return }
+            workspace.changeMode(to: mode, backfillModeTransition: configuration.backfillModeTransition)
+        }
+        workbench = ToolTextConversionView(
+            owner: owner, inputTitle: "输入", outputTitle: "输出", placeholder: configuration.placeholder,
+            leadingControl: modes,
+            onEdit: { [weak owner] input in
+                guard let owner, owner.entryGeneration > 0,
+                      !ExactUTF8Identity.isExactlyEqual(input, workspace.input) else { return }
+                workspace.input = input
+            }, onClear: workspace.clear
         )
+        super.init(frame: .zero)
+        addSubview(workbench)
+        let editor = workbench.editor
+        editor.textView.sharedDroppedFile = droppedFile
+        workspace.$mode.sink { [weak modes, weak owner] mode in
+            modes?.select(mode, reduceMotion: owner?.reduceMotion ?? true)
+        }.store(in: &observations)
+        workspace.$input.dropFirst().sink { [weak droppedFile] _ in
+            droppedFile?.invalidate()
+            if droppedFile?.rejection != nil { droppedFile?.dismissRejection() }
+        }.store(in: &observations)
+        workspace.$input.combineLatest(workspace.$output, workspace.$error, workspace.$isProcessing)
+            .sink { [weak workbench] input, output, error, processing in
+                workbench?.display(input: input, output: output, error: error,
+                                   processing: processing ? "正在转换…" : nil,
+                                   clearDisabled: input.isEmpty && output.isEmpty && error == nil)
+            }.store(in: &observations)
+        workspace.$inputReplacementToken.sink { [weak self] token in
+            self?.placeCaret(token)
+        }.store(in: &observations)
+        droppedFile.$rejection.sink { [weak workbench, weak droppedFile] rejection in
+            workbench?.displayImportRejection(rejection) { [weak droppedFile] in droppedFile?.dismissRejection() }
+        }.store(in: &observations)
+        droppedFile.$isDropTargeted.removeDuplicates().sink { [weak editor] active in
+            editor?.fill = active ? ToolPalette.selectionFill : ToolPalette.editorBackground
+            editor?.stroke = active ? ToolPalette.accentBorder : ToolPalette.border
+            editor?.strokeWidth = active ? 1 : 0.5
+        }.store(in: &observations)
     }
 
-    var body: some View {
-        if embedsPageShell {
-            IndexPage(title, subtitle: subtitle, workspaceSemantic: .copyTransformWorkspace) {
-                workbenchBody
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func placeCaret(_ token: Int) {
+        let textView = workbench.editor.textView
+        guard let range = caret.selectionRange(requestToken: token == 0 ? nil : token,
+                                               text: textView.string, hasMarkedText: textView.hasMarkedText()) else { return }
+        textView.setSelectedRange(range)
+        IndexTextAreaScrollPositioning.revealInsertionPoint(in: textView, growsWithContent: false)
+    }
+
+    override func setLive(_ live: Bool) {
+        workbench.setLive(live)
+        let textView = workbench.editor.textView
+        if live {
+            textView.onFileDrop = { [weak self] text in
+                guard let self, self.workbench.editor.textView.isEditable else { return }
+                self.workspace.input = text
             }
         } else {
-            workbenchBody
+            textView.onFileDrop = nil
+            droppedFile.invalidate()
+            droppedFile.setDropTargeted(false)
         }
     }
 
-    /// 壳内作为 IndexPage 的内容闭包，嵌入态直接挂到 Hub 的内容闭包——
-    /// 两者同为 VStack 上下文。工作台与「格式化」/「对比」同构：单一面板
-    /// + 统一工具栏，模式切换落在 STDIN 槽位（同 JSON 缩进控制），转换
-    /// 错误走工具栏下的诊断状态行。
-    private var workbenchBody: some View {
-        IndexFormatWorkbench(
-            inputTitle: "输入",
-            outputTitle: "输出",
-            input: $workspace.input,
-            output: workspace.output,
-            inputPlaceholder: placeholder,
-            diagnostic: workspace.error,
-            diagnosticTone: .error,
-            outputLineNumbers: false,
-            inputLineNumbers: false,
-            inputCaretPlacementRequestToken: workspace.inputReplacementToken == 0 ? nil : workspace.inputReplacementToken,
-            inputCountPresentation: .characters,
-            autoFocus: true,
-            clearDisabled: workspace.input.isEmpty && workspace.output.isEmpty && workspace.error == nil,
-            onClear: workspace.clear,
-            outputPresentation: outputPresentation,
-            outputProcessingText: workspace.isProcessing ? "正在转换…" : nil,
-            leadingControl: {
-                // Mode chrome motion is owned by IndexSegmentedControl.
-                // Do not animate the fixed text-conversion pair layout on mode change
-                // (quality hot-path ban). Pane content updates stay immediate.
-                IndexSegmentedControl(items: modes.map { ($0.id, $0.label) }, selection: modeSelection, density: .compact)
-            },
-            workspaceSemantic: .copyTransformWorkspace
-        )
+    override func layout() {
+        super.layout()
+        workbench.frame = bounds
     }
 }

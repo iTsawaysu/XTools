@@ -839,26 +839,8 @@ struct IndexTextKit2ViewportTextView: NSViewRepresentable {
         textView.onFileDrop = onFileDrop
         textView.sharedDroppedFile = droppedFile
 
-        let scrollView = IndexTextKit2ViewportScrollView(frame: .zero)
-        scrollView.contentView = IndexLeadingLockedClipView(frame: .zero)
-        scrollView.documentView = textView
-        textView.autoresizingMask = [.width]
-        textView.minSize = NSSize(width: 0, height: 0)
-        textView.maxSize = NSSize(
-            width: CGFloat.greatestFiniteMagnitude,
-            height: CGFloat.greatestFiniteMagnitude
-        )
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = false
-        scrollView.verticalScrollElasticity = .automatic
-
-        configure(textView)
+        let scrollView = IndexTextKit2ViewportScrollView.make(for: textView)
+        IndexTextKit2ViewportScrollView.configure(textView, lineBreakMode: lineBreakMode)
         textView.delegate = context.coordinator
         textView.setStringWithoutUndoRegistration(text)
         if context.coordinator.placeCaretAtEndIfRequested(caretPlacementRequestToken, in: textView) {
@@ -873,7 +855,7 @@ struct IndexTextKit2ViewportTextView: NSViewRepresentable {
 
         context.coordinator.text = $text
         context.coordinator.inputPolicy = inputPolicy
-        configure(textView)
+        IndexTextKit2ViewportScrollView.configure(textView, lineBreakMode: lineBreakMode)
         (textView as? IndexCaretTextView)?.onCompositionChange = onCompositionChange
         (textView as? IndexCaretTextView)?.onFileDrop = onFileDrop
         (textView as? IndexCaretTextView)?.sharedDroppedFile = droppedFile
@@ -894,31 +876,6 @@ struct IndexTextKit2ViewportTextView: NSViewRepresentable {
             IndexTextAreaScrollPositioning.revealInsertionPoint(in: textView, growsWithContent: false)
         }
         context.coordinator.focus(textView, entryGeneration: entryGeneration, autoFocus: autoFocus)
-    }
-
-    private func configure(_ textView: NSTextView) {
-        textView.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-        textView.textColor = .labelColor
-        textView.insertionPointColor = .labelColor
-        textView.drawsBackground = false
-        textView.isEditable = true
-        textView.isSelectable = true
-        AppKitTextEditingConfiguration.configurePlainTextEditor(textView)
-        textView.isRichText = false
-        textView.importsGraphics = false
-        textView.usesFindBar = true
-        textView.isIncrementalSearchingEnabled = true
-        textView.textContainerInset = NSSize(width: 13, height: 12)
-
-        if let textContainer = textView.textContainer {
-            textContainer.widthTracksTextView = true
-            textContainer.lineFragmentPadding = 0
-            textContainer.lineBreakMode = lineBreakMode
-            textContainer.containerSize = NSSize(
-                width: max(1, textView.bounds.width),
-                height: .greatestFiniteMagnitude
-            )
-        }
     }
 
     @MainActor
@@ -999,24 +956,6 @@ struct IndexTextKit2ViewportTextView: NSViewRepresentable {
 
         private func configureUndoManager() {
             privateUndo.configureLevels(inputPolicy?.undoLevels)
-        }
-    }
-}
-
-private final class IndexTextKit2ViewportScrollView: IndexTextViewportScrollView {
-    override func synchronizeDocumentGeometry() {
-        guard let textView = documentView as? NSTextView else { return }
-
-        let viewportSize = contentSize
-        textView.minSize = NSSize(width: 0, height: viewportSize.height)
-        if textView.frame.width <= 0
-            || abs(textView.frame.width - viewportSize.width) > 0.5
-            || textView.frame.height < viewportSize.height
-        {
-            textView.setFrameSize(NSSize(
-                width: viewportSize.width,
-                height: max(viewportSize.height, textView.frame.height)
-            ))
         }
     }
 }

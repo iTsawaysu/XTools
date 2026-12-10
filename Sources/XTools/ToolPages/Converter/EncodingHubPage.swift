@@ -1,4 +1,5 @@
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class EncodingHubWorkspaceModel: ObservableObject {
@@ -13,7 +14,7 @@ final class EncodingHubWorkspaceModel: ObservableObject {
         default: .base64
     )
 
-    /// Hub 分段：rawValue 即 IndexSegmentedControl 的 item id，
+    /// Hub 分段：rawValue 同时用作模式栏及工作区槽位标识，
     /// 顺序 Base64 | URL | ASCII/二进制 | Unicode（合并前注册表顺序）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
         case base64
@@ -57,34 +58,27 @@ final class EncodingHubWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexEncodingHubPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: EncodingHubWorkspaceModel.key) { workspace, _ in
-            IndexEncodingHubContent(workspace: workspace)
-        }
+final class EncodingHubPageController: ToolHubPageController<EncodingHubWorkspaceModel.Segment> {
+    private let repository: ToolWorkspaceRepository
+
+    init(repository: ToolWorkspaceRepository) {
+        self.repository = repository
+        let workspace = repository.model(for: EncodingHubWorkspaceModel.key)
+        super.init(title: "文本编码", toolID: EncodingHubWorkspaceModel.toolID, semantic: .copyTransformWorkspace,
+                   selection: workspace.$segment, select: { workspace.segment = $0 })
     }
-}
 
-/// 「文本编码」Hub：单一 IndexPage 外壳 + 顶部 Base64|URL|ASCII/二进制|Unicode
-/// 四段切换。各分段的输入、模式与输出由 ToolWorkspaceRepository 按 (toolID, slot)
-/// 保活（key 沿用合并前 base64-string/url-encoder-decoder/text-to-ascii-binary/
-/// text-to-unicode），切换分段或离开再回来不丢内容。
-private struct IndexEncodingHubContent: View {
-    @ObservedObject var workspace: EncodingHubWorkspaceModel
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    var body: some View {
-        HubSegmentPage(
-            title: "文本编码",
-            toolID: EncodingHubWorkspaceModel.toolID,
-            workspaceSemantic: .copyTransformWorkspace,
-            segment: $workspace.segment
-        ) { segment in
-            switch segment {
-            case .base64: IndexBase64StringSegment()
-            case .url: IndexURLCoderSegment()
-            case .ascii: IndexASCIIBinarySegment()
-            case .unicode: IndexUnicodeSegment()
-            }
+    override func makeContent(for segment: EncodingHubWorkspaceModel.Segment) -> ToolHubContent {
+        let configuration = switch segment {
+        case .base64: IndexBase64StringSegment.configuration
+        case .url: IndexURLCoderSegment.configuration
+        case .ascii: IndexASCIIBinarySegment.configuration
+        case .unicode: IndexUnicodeSegment.configuration
         }
+        return EncodingSegmentContent(owner: self, configuration: configuration,
+                                      workspace: repository.model(for: configuration.workspaceKey))
     }
 }

@@ -89,3 +89,38 @@ final class ToolInputDiagnostic: ToolSurface {
         owner?.copyText(payload, from: copyButton)
     }
 }
+
+/// 在面板内统一显示输入错误，保留各编辑器自身的焦点环。
+class ToolDiagnosticPanelContent: ToolSurface {
+    private var diagnostic: ToolInputDiagnostic?
+    private var error: String?
+    var diagnosticHeight: CGFloat { diagnostic == nil ? 0 : ToolInputDiagnostic.height }
+
+    func showError(_ message: String?) {
+        guard error != message else { return }
+        error = message
+        diagnostic?.closeDetails()
+        if let message, !message.isEmpty {
+            let banner = diagnostic ?? ToolInputDiagnostic()
+            if banner.superview == nil { addSubview(banner) }
+            banner.display(message)
+            if diagnostic == nil, let owner = banner.owner, owner.entryGeneration > 0 {
+                owner.toastCenter?.announce(message)
+            }
+            diagnostic = banner
+        } else {
+            diagnostic?.removeFromSuperview()
+            diagnostic = nil
+        }
+        if let panel = superview as? ToolPanelView {
+            panel.stroke = diagnostic == nil ? .clear : ToolPalette.error.withAlphaComponent(0.55)
+            panel.strokeWidth = diagnostic == nil ? 0.5 : 1
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        diagnostic?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: diagnosticHeight)
+    }
+}

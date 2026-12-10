@@ -175,7 +175,7 @@ private final class TimestampInput: ToolInputView {
     }
 }
 
-private final class HumanTimePanel: DatePanelContent {
+private final class HumanTimePanel: ToolDiagnosticPanelContent {
     private let heading = NSTextField.toolLabel("日期与时间", font: ToolFonts.buttonSmall, color: ToolPalette.textSecondary)
     let input: IndexControlledSegmentInput<ControlledHumanTimeInput>
 

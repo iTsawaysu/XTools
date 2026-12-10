@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 struct StringObfuscationRequest: Equatable, Sendable {
     let input: String
@@ -195,74 +196,129 @@ final class StringObfuscatorToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexStringObfuscatorPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: StringObfuscatorToolWorkspaceModel.key) { workspace, _ in
-            IndexStringObfuscatorWorkspaceContent(workspace: workspace)
-        }
+final class StringObfuscatorPageController: ToolPageController {
+    private let workspace: StringObfuscatorToolWorkspaceModel
+    private lazy var controls = ObfuscationControls(workspace: workspace)
+    private lazy var workbench = ToolTextConversionView(
+        owner: self, inputTitle: "输入", outputTitle: "遮蔽后", placeholder: "输入要遮蔽的字符串…",
+        semantic: .securityTransformWorkspace,
+        inputCount: .charactersOrUTF8Size(largeTextByteLimit: StringObfuscatorToolWorkspaceModel.synchronousInputByteLimit),
+        inputRenderingMode: .textKit2Viewport,
+        onEdit: { [weak self] text in
+            guard let self, self.entryGeneration > 0,
+                  !ExactUTF8Identity.isExactlyEqual(text, self.workspace.input) else { return }
+            self.workspace.input = text
+        }, onClear: { [workspace] in workspace.clear() }
+    )
+    override var initialFocus: NSView? { workbench.editor.textView }
+
+    init(workspace: StringObfuscatorToolWorkspaceModel) {
+        self.workspace = workspace
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let page = ToolPageView("字符串遮蔽", subtitle: "保留首尾指定位数并遮蔽中部；遮蔽不是加密，仍可能泄露长度和结构。",
+                                semantic: .securityTransformWorkspace)
+        page.addSection(controls, height: ToolMetrics.ControlHeight.field38)
+        page.addSection(workbench)
+        view = page
+        workspace.$input.combineLatest(workspace.$output, workspace.$isProcessing)
+            .sink { [weak workbench] input, output, processing in
+                workbench?.display(input: input, output: output, processing: processing ? "正在更新遮蔽结果…" : nil,
+                                   clearDisabled: input.isEmpty && output.isEmpty)
+            }.store(in: &observations)
+        workspace.$keepFirst.combineLatest(workspace.$keepLast, workspace.$keepSpaces, workspace.$replacementChar)
+            .sink { [weak controls] first, last, spaces, replacement in
+                controls?.display(first: first, last: last, spaces: spaces, replacement: replacement)
+            }.store(in: &observations)
+        controls.setLive(entryGeneration > 0)
+        workbench.setLive(entryGeneration > 0)
+    }
+
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        guard isViewLoaded else { return }
+        controls.setLive(generation > 0)
+        workbench.setLive(generation > 0)
     }
 }
 
-private struct IndexStringObfuscatorWorkspaceContent: View {
-    @ObservedObject var workspace: StringObfuscatorToolWorkspaceModel
+private final class ObfuscationControls: ToolSurface {
+    private let first: ToolNumberInput
+    private let last: ToolNumberInput
+    private let spaces: ToolOptionSwitch
+    private let replacement: ToolOptionInput
+    private let group = ToolSurface()
 
-    var body: some View {
-        IndexPage("字符串遮蔽", subtitle: "保留首尾指定位数并遮蔽中部；遮蔽不是加密，仍可能泄露长度和结构。", workspaceSemantic: .securityTransformWorkspace) {
-            IndexWorkbenchControlBar {
-                obfuscationControls
-                    .fixedSize(horizontal: true, vertical: false)
-            } compactControls: {
-                IndexFlowLayout(spacing: 8, lineSpacing: 8) {
-                    obfuscationControls
-                }
-            }
-
-            IndexTextConversionWorkbench(
-                inputTitle: "输入",
-                outputTitle: "遮蔽后",
-                placeholder: "输入要遮蔽的字符串…",
-                input: $workspace.input,
-                output: workspace.output,
-                outputProcessingText: workspace.isProcessing ? "正在更新遮蔽结果…" : nil,
-                outputPresentation: workspace.usesNativeOutput ? .nativeReadOnlyText : .standard,
-                inputCountPresentation: .charactersOrUTF8Size(
-                    largeTextByteLimit: StringObfuscatorToolWorkspaceModel.synchronousInputByteLimit
-                ),
-                onClear: clear,
-                clearDisabled: workspace.input.isEmpty && workspace.output.isEmpty,
-                inputRenderingMode: .textKit2Viewport,
-                workspaceSemantic: .securityTransformWorkspace
-            )
+    init(workspace: StringObfuscatorToolWorkspaceModel) {
+        first = ToolNumberInput(value: workspace.keepFirst, range: SensitiveToolPreferenceKeys.obfuscatorKeepFirstRange,
+                                fieldWidth: 36, embedsFlat: true) { workspace.keepFirst = $0 }
+        last = ToolNumberInput(value: workspace.keepLast, range: SensitiveToolPreferenceKeys.obfuscatorKeepLastRange,
+                               fieldWidth: 36, embedsFlat: true) { workspace.keepLast = $0 }
+        spaces = ToolOptionSwitch(title: "保留空格", isOn: workspace.keepSpaces, inline: true) { workspace.keepSpaces = $0 }
+        replacement = ToolOptionInput(placeholder: "*", fieldWidth: 44, embedsFlat: true)
+        super.init(frame: .zero)
+        replacement.onEdit = { [weak replacement] text in
+            workspace.setReplacementCharacter(text)
+            replacement?.display(workspace.replacementChar)
         }
-    }
-
-    private var obfuscationControls: some View {
-        IndexOptionGroup {
-            IndexOptionLabel("保留首")
-            IndexNumberInput(value: $workspace.keepFirst, range: SensitiveToolPreferenceKeys.obfuscatorKeepFirstRange, fieldWidth: 36, embedsFlat: true)
-            IndexOptionDivider()
-            IndexOptionLabel("保留尾")
-            IndexNumberInput(value: $workspace.keepLast, range: SensitiveToolPreferenceKeys.obfuscatorKeepLastRange, fieldWidth: 36, embedsFlat: true)
-            IndexOptionDivider()
-            IndexOptionSwitch(title: "保留空格", style: .inlineSwitch, isOn: $workspace.keepSpaces)
-            IndexOptionDivider()
-            IndexOptionLabel("替换字符")
-            IndexTextInput(
-                placeholder: "*",
-                text: Binding(
-                    get: { workspace.replacementChar },
-                    set: { workspace.setReplacementCharacter($0) }
-                ),
-                height: ToolMetrics.ControlHeight.compact28,
-                embedsFlat: true,
-                focusRingWhenFlat: true
-            )
-            .frame(width: 44)
+        first.field.setAccessibilityLabel("保留首")
+        last.field.setAccessibilityLabel("保留尾")
+        replacement.field.setAccessibilityLabel("替换字符")
+        group.fill = ToolPalette.utilityBackground
+        group.radius = ToolMetrics.CornerRadius.field
+        group.stroke = ToolPalette.strongBorder
+        group.strokeWidth = 1
+        addSubview(group)
+        let height = ToolMetrics.ControlHeight.field38
+        var x: CGFloat = 8
+        func add(_ item: NSView, size: NSSize? = nil) {
+            let size = size ?? item.intrinsicContentSize
+            item.frame = NSRect(origin: NSPoint(x: x, y: (height - size.height) / 2), size: size)
+            group.addSubview(item)
+            x += size.width + 10
         }
+        func label(_ title: String) {
+            add(NSTextField.toolLabel(title, font: ToolFonts.bodyPlain, color: ToolPalette.textSecondary))
+        }
+        func divider() {
+            let separator = ToolSurface()
+            separator.fill = ToolPalette.strongBorder
+            separator.strokeWidth = 0
+            separator.setAccessibilityElement(false)
+            add(separator, size: NSSize(width: 0.5, height: 20))
+        }
+        label("保留首")
+        add(first)
+        divider()
+        label("保留尾")
+        add(last)
+        divider()
+        add(spaces)
+        divider()
+        label("替换字符")
+        add(replacement)
+        group.frame = NSRect(x: 0, y: 0, width: x - 2, height: height)
     }
 
-    private func clear() {
-        workspace.clear()
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(first: Int, last: Int, spaces: Bool, replacement: String) {
+        self.first.display(first)
+        self.last.display(last)
+        self.spaces.display(spaces)
+        self.replacement.display(replacement)
     }
 
+    func setLive(_ live: Bool) {
+        first.setLive(live)
+        last.setLive(live)
+        spaces.setLive(live)
+        replacement.setLive(live)
+    }
 }

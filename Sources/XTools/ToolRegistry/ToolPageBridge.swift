@@ -32,6 +32,7 @@ extension RegisteredTool {
         switch pageFactory {
         case .native(let make):
             let page = make(repository)
+            (page as? ToolHubEntryReceiving)?.entryHint = hint
             page.traceContext = trace
             return page
         case .hosted(let make):

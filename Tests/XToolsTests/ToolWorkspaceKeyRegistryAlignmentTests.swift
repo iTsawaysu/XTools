@@ -97,27 +97,23 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let repository = ToolWorkspaceRepository(defaults: defaults)
-        let page: AnyView
         let currentSegment: () -> String
         let preferenceKey: String
         let segments: [String]
         switch rawID {
         case "text-encoding":
             let workspace = repository.model(for: EncodingHubWorkspaceModel.key)
-            page = AnyView(IndexEncodingHubPage())
             currentSegment = { workspace.segment.rawValue }
             preferenceKey = "tools.encoding.segment.v1"
             segments = ["base64", "url", "ascii", "unicode"]
         case "generator":
             let workspace = repository.model(for: GeneratorHubWorkspaceModel.key)
-            page = AnyView(IndexGeneratorHubPage())
             currentSegment = { workspace.segment.rawValue }
             preferenceKey = "tools.generator.segment.v1"
             segments = ["token", "uuid", "password"]
         default:
             #expect(rawID == "image-tools")
             let workspace = repository.model(for: ImageHubWorkspaceModel.key)
-            page = AnyView(IndexImageHubPage())
             currentSegment = { workspace.segment.rawValue }
             preferenceKey = "tools.image.segment.v1"
             segments = ["convert", "compress", "grayscale", "watermark", "favicon"]
@@ -125,16 +121,27 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         let entryHint = HubSegmentEntryHint()
         let initialSegment = try #require(segments.last)
         entryHint.request = .init(toolID: ToolID(rawValue: rawID), segment: initialSegment)
-        let hosting = NSHostingView(rootView: page
-            .environmentObject(repository)
-            .environmentObject(entryHint)
-            .environment(\._accessibilityReduceMotion, true))
+        let tool = try #require(ToolRegistry.default.tool(for: ToolID(rawValue: rawID)))
+        let controller = tool.makePage(in: repository, hint: entryHint)
+        let hosting = controller.view
         hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 900)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = hosting
+        window.contentViewController = controller
+        if let native = controller as? ToolPageController {
+            native.reduceMotion = true
+            native.setEntryGeneration(1)
+        } else {
+            let host = try #require(controller as? NSHostingController<HostedToolPage>)
+            host.rootView.generation = 1
+            host.rootView.services._accessibilityReduceMotion = true
+        }
         window.orderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil }
+        defer {
+            (controller as? ToolPageController)?.setEntryGeneration(0)
+            window.orderOut(nil)
+            window.contentViewController = nil
+        }
         try await waitUntil {
             hosting.layoutSubtreeIfNeeded()
             return currentSegment() == initialSegment && entryHint.request == nil

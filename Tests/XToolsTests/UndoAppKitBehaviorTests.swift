@@ -208,6 +208,24 @@ struct UndoAppKitBehaviorTests {
         #expect(first.stringValue == "first")
     }
 
+    @Test func caretFieldExternalClearAlsoClearsTheDetachedEditorHistory() throws {
+        let field = IndexCaretTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 30))
+        let other = IndexPaddedTextField(frame: NSRect(x: 0, y: 40, width: 240, height: 30))
+        let window = makeWindow(containing: field, other)
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        AppKitTextEditingConfiguration.configureCurrentFieldEditor(for: field)
+        let manager = try #require(editor.undoManager)
+        insertUserText("draft", in: editor)
+        #expect(manager.canUndo)
+        #expect(window.makeFirstResponder(other))
+        field.setStringFromExternalBinding("")
+        #expect(!manager.canUndo)
+        #expect(!manager.canRedo)
+        #expect(window.makeFirstResponder(field))
+        #expect(field.currentEditor()?.string.isEmpty == true)
+    }
+
     @Test func plainSearchFieldExternalReplacementReentersWithCleanHistory() throws {
         let searchField = IndexPaddedTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 30))
         let otherField = IndexPaddedTextField(frame: NSRect(x: 0, y: 40, width: 240, height: 30))

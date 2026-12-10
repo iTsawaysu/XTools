@@ -3,21 +3,8 @@ import AppKit
 final class IndexTextAreaScrollView: IndexTextViewportScrollView {
     static func make(for textView: IndexCaretTextView, growsWithContent: Bool) -> IndexTextAreaScrollView {
         let scrollView = IndexTextAreaScrollView(frame: .zero)
-        scrollView.contentView = IndexLeadingLockedClipView(frame: .zero)
         scrollView.growsWithContent = growsWithContent
-        scrollView.documentView = textView
-        textView.autoresizingMask = [.width]
-        textView.minSize = NSSize(width: 0, height: 0)
-        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = !growsWithContent
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = !growsWithContent
-        scrollView.verticalScrollElasticity = growsWithContent ? .none : .automatic
+        scrollView.install(textView, growsWithContent: growsWithContent)
         return scrollView
     }
 
@@ -84,5 +71,55 @@ final class IndexTextAreaScrollView: IndexTextViewportScrollView {
             minimumHeight: contentSize.height,
             usesViewportLayout: !growsWithContent
         )
+    }
+}
+
+fileprivate extension IndexTextViewportScrollView {
+    func install(_ textView: IndexCaretTextView, growsWithContent: Bool) {
+        contentView = IndexLeadingLockedClipView(frame: .zero)
+        documentView = textView
+        textView.autoresizingMask = [.width]
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+
+        drawsBackground = false
+        borderType = .noBorder
+        hasVerticalScroller = !growsWithContent
+        hasHorizontalScroller = false
+        autohidesScrollers = !growsWithContent
+        verticalScrollElasticity = growsWithContent ? .none : .automatic
+    }
+}
+
+final class IndexTextKit2ViewportScrollView: IndexTextViewportScrollView {
+    static func make(for textView: IndexCaretTextView) -> IndexTextKit2ViewportScrollView {
+        let scrollView = IndexTextKit2ViewportScrollView(frame: .zero)
+        scrollView.install(textView, growsWithContent: false)
+        scrollView.autohidesScrollers = false
+        return scrollView
+    }
+
+    static func configure(_ textView: NSTextView, lineBreakMode: NSLineBreakMode) {
+        IndexTextAreaScrollView.configure(textView, lineBreakMode: lineBreakMode)
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(width: max(1, textView.bounds.width), height: .greatestFiniteMagnitude)
+    }
+
+    override func synchronizeDocumentGeometry() {
+        guard let textView = documentView as? NSTextView else { return }
+
+        let viewportSize = contentSize
+        textView.minSize = NSSize(width: 0, height: viewportSize.height)
+        if textView.frame.width <= 0
+            || abs(textView.frame.width - viewportSize.width) > 0.5
+            || textView.frame.height < viewportSize.height
+        {
+            textView.setFrameSize(NSSize(
+                width: viewportSize.width,
+                height: max(viewportSize.height, textView.frame.height)
+            ))
+        }
     }
 }

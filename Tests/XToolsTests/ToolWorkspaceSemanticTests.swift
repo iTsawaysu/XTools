@@ -266,16 +266,21 @@ struct ToolWorkspaceSemanticTests {
     }
 
     @Test @MainActor func textConversionWorkbenchDefaultsToCopyTransformSemantic() {
-        let workbench = IndexTextConversionWorkbench(
-            inputTitle: "输入",
-            outputTitle: "输出",
-            placeholder: "输入",
-            input: .constant(""),
-            output: ""
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        let workbench = ToolTextConversionView(
+            owner: controller, inputTitle: "输入", outputTitle: "输出", placeholder: "输入",
+            onEdit: { _ in }, onClear: {}
         )
-
         #expect(workbench.workspaceSemantic == .copyTransformWorkspace)
-        #expect(workbench.outputFileName == "output.txt")
+        #expect(workbench.editor.textView.enclosingScrollView?.hasVerticalScroller == true)
+        #expect(workbench.outputView.enclosingScrollView?.hasVerticalScroller == true)
+
+        // 默认导出名由仍提供保存操作的格式化工作台使用。
+        let saving = IndexFormatWorkbench(
+            inputTitle: "输入", outputTitle: "输出", input: .constant(""), output: "",
+            onClear: {}, showsOutputSave: true
+        )
+        #expect(saving.outputFileName == "output.txt")
     }
 
     @Test @MainActor func jwtMixedSurfacesComposeDistinctWorkspaceSemantics() {
@@ -310,15 +315,15 @@ struct ToolWorkspaceSemanticTests {
     }
 
     @Test @MainActor func sharedTextConversionWorkbenchUsesStructuredEditorTransformSemantic() {
-        let workbench = IndexTextConversionWorkbench(
-            inputTitle: "输入 SQL",
-            outputTitle: "格式化结果",
-            placeholder: "select * from users",
-            input: .constant("select * from users"),
-            output: "SELECT\n  *\nFROM users",
-            workspaceSemantic: .structuredEditorTransform
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        let workbench = ToolTextConversionView(
+            owner: controller, inputTitle: "输入 SQL", outputTitle: "格式化结果",
+            placeholder: "select * from users", semantic: .structuredEditorTransform,
+            onEdit: { _ in }, onClear: {}
         )
-
+        workbench.display(input: "select * from users", output: "SELECT\n  *\nFROM users", clearDisabled: false)
+        #expect(workbench.editor.textView.string == "select * from users")
+        #expect(workbench.outputView.string == "SELECT\n  *\nFROM users")
         #expect(workbench.workspaceSemantic == .structuredEditorTransform)
         #expect(workbench.workspaceSemantic.behavior == IndexWorkspaceSemantic.structuredEditorTransform.behavior)
         #expect(!workbench.workspaceSemantic.behavior.inputExpandsWithContent)

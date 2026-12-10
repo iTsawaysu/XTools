@@ -133,6 +133,11 @@ class IndexCaretWideningTextView: NSTextView {
 }
 
 final class IndexCaretTextView: IndexCaretWideningTextView, IndexAsymmetricTextContainerSurface {
+    override func resetCursorRects() {
+        if isEditable { super.resetCursorRects() }
+        else { addCursorRect(bounds, cursor: .arrow) }
+    }
+
     private var droppedFile: IndexDroppedTextFile?
     var sharedDroppedFile: IndexDroppedTextFile? {
         didSet {
@@ -348,6 +353,7 @@ final class IndexDroppedTextFile: ObservableObject {
 
 private final class IndexCaretTextFieldCell: IndexPaddedTextFieldCell {
     private var caretEditor: IndexCaretTextView?
+    override var isolatedUndoManager: UndoManager? { caretEditor?.undoManager }
 
     override func fieldEditor(for controlView: NSView) -> NSTextView? {
         if let caretEditor { return caretEditor }

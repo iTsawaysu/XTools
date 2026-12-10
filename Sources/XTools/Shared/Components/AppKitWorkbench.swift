@@ -140,6 +140,11 @@ final class ToolPageView: ToolSurface {
         needsLayout = true
     }
 
+    func setSubtitle(_ value: String) {
+        subtitleLabel.stringValue = value
+        needsLayout = true
+    }
+
     func setSectionHeight(_ section: NSView, height: CGFloat) {
         guard let index = sections.firstIndex(where: { $0.view === section }),
               sections[index].height != height else { return }
@@ -299,9 +304,17 @@ final class ToolActionButton: NSButton {
     var onPark: (() -> Void)?
     private var copyReset: Task<Void, Never>?
     private var originalLabel: String?
+    private var originalHelp: String?
 
+    private let keycap: String?
+    private var keycapWidth: CGFloat {
+        guard let keycap else { return 0 }
+        let label = AppKitKeycap.spacedLabel(keycap) as NSString
+        return ceil(label.size(withAttributes: [.font: ToolFonts.keycap]).width) + 14
+    }
 
-    init(_ title: String, symbol: String? = nil, style: Style, action: @escaping () -> Void) {
+    init(_ title: String, symbol: String? = nil, style: Style, keycap: String? = nil, action: @escaping () -> Void) {
+        self.keycap = keycap
         self.style = style
         performAction = action
         super.init(frame: .zero)
@@ -350,7 +363,9 @@ final class ToolActionButton: NSButton {
             resetCopyFeedback()
             onPark?()
         }
-        toolTip = isLive && (style == .icon || style == .quiet) ? accessibilityLabel() : nil
+        let help = accessibilityHelp()
+        let hasHint = style == .icon || style == .quiet || keycap != nil || help != title
+        toolTip = isLive && hasHint ? help : nil
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -360,7 +375,10 @@ final class ToolActionButton: NSButton {
 
     func confirmCopy() {
         copyReset?.cancel()
-        if originalLabel == nil { originalLabel = accessibilityLabel() ?? title }
+        if originalLabel == nil {
+            originalLabel = accessibilityLabel() ?? title
+            originalHelp = accessibilityHelp()
+        }
         updateCopyFeedback(true, label: "已复制")
         copyReset = Task { [weak self] in
             try? await Task.sleep(for: .seconds(ToolMotion.CopyTick.hold))
@@ -375,6 +393,7 @@ final class ToolActionButton: NSButton {
         copyReset?.cancel()
         copyReset = nil
         updateCopyFeedback(false, label: originalLabel)
+        originalHelp = nil
     }
 
     private func updateCopyFeedback(_ copied: Bool, label: String) {
@@ -388,8 +407,9 @@ final class ToolActionButton: NSButton {
         }
         contentTintColor = copied ? ToolPalette.success : ToolPalette.textSecondary
         setAccessibilityLabel(label)
-        setAccessibilityHelp(label)
-        toolTip = isLive && style == .icon ? label : nil
+        let help = copied ? label : originalHelp ?? label
+        setAccessibilityHelp(help)
+        toolTip = isLive ? help : nil
         needsDisplay = true
     }
 
@@ -402,7 +422,8 @@ final class ToolActionButton: NSButton {
         switch style {
         case .primary, .segment:
             let text = (title as NSString).size(withAttributes: [.font: font ?? ToolFonts.label])
-            return NSSize(width: ceil(text.width) + (style == .primary ? 24 : 26) + (image == nil ? 0 : 18),
+            return NSSize(width: ceil(text.width) + (style == .primary ? 24 : 26) + (image == nil ? 0 : 18)
+                          + (keycap == nil ? 0 : keycapWidth + 8),
                           height: style == .primary ? ToolMetrics.ControlHeight.cta32 : ToolMetrics.ControlHeight.compact28)
         case .snippet:
             return NSSize(width: ceil((title as NSString).size(withAttributes: [.font: ToolFonts.monoCaption]).width) + 14,
@@ -449,10 +470,12 @@ final class ToolActionButton: NSButton {
         let color = selected ? ToolPalette.selectionFill : isHighlighted && isEnabled ? ToolPalette.activeFill : highlighted ? ToolPalette.hoverFill : resting
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: style == .badge ? 2 : 0.5),
                                  xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control)
-        color.setFill()
+        let confirmed = originalLabel != nil && style == .secondary
+        (confirmed ? ToolPalette.successSoft : color).setFill()
         shape.fill()
         if style != .icon && style != .quiet {
-            (selected ? ToolPalette.selectionStroke : ToolPalette.border).setStroke()
+            let outline = selected ? ToolPalette.selectionStroke : ToolPalette.border
+            (confirmed ? ToolPalette.success.withAlphaComponent(0.35) : outline).setStroke()
             shape.lineWidth = style == .badge ? 1 : 0.5
             shape.stroke()
         }
@@ -474,7 +497,12 @@ final class ToolActionButton: NSButton {
             .font: font ?? ToolFonts.buttonSmall, .foregroundColor: ink
         ]
         let textSize = (title as NSString).size(withAttributes: attributes)
-        var x = (bounds.width - textSize.width - (image == nil ? 0 : 18)) / 2
+        let trailing = keycap == nil ? 0 : keycapWidth + 8
+        var x = (bounds.width - textSize.width - trailing - (image == nil ? 0 : 18)) / 2
+        if let keycap {
+            let frame = NSRect(x: bounds.width - x - keycapWidth, y: bounds.midY - 9, width: keycapWidth, height: 18)
+            AppKitKeycap.draw(keycap, in: frame, onAccent: style == .primary)
+        }
         if let image {
             let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
                 .applying(.init(paletteColors: [ink]))

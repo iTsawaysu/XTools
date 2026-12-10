@@ -3151,6 +3151,24 @@
     "↑↓ 浏览，↩ %@，esc 关闭": {
       "extractionState": "manual"
     },
+    "分段页需提供内容": {
+      "extractionState": "manual"
+    },
+    "复制 Header": {
+      "extractionState": "manual"
+    },
+    "复制 JWT": {
+      "extractionState": "manual"
+    },
+    "复制 Payload": {
+      "extractionState": "manual"
+    },
+    "复制此": {
+      "extractionState": "manual"
+    },
+    "转换模式": {
+      "extractionState": "manual"
+    },
     "主题，当前%@": {
       "extractionState": "manual"
     },

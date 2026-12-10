@@ -84,7 +84,7 @@ class IndexPaddedTextFieldCell: NSTextFieldCell, IndexTextFieldContentInsetConfi
 
     private var isolatedFieldEditor: IndexUndoIsolatedFieldEditor?
 
-    fileprivate var isolatedUndoManager: UndoManager? { isolatedFieldEditor?.undoManager }
+    var isolatedUndoManager: UndoManager? { isolatedFieldEditor?.undoManager }
 
     override func fieldEditor(for controlView: NSView) -> NSTextView? {
         if let isolatedFieldEditor { return isolatedFieldEditor }

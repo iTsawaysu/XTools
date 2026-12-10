@@ -128,6 +128,7 @@ enum ToolTypography {
         static var sectionHeader: NSFont { .systemFont(ofSize: 15, weight: .semibold) }
         static var label: NSFont { .systemFont(ofSize: 12, weight: .medium) }
         static var sectionTitle: NSFont { .systemFont(ofSize: 14, weight: .semibold) }
+        static var codeBody: NSFont { .monospacedSystemFont(ofSize: 12.5, weight: .regular) }
         static var keycap: NSFont { .monospacedSystemFont(ofSize: 10.5, weight: .medium) }
         static var pageTitle: NSFont { NSFont.systemFont(ofSize: 18, weight: .semibold) }
         static var body: NSFont { NSFont.systemFont(ofSize: 12.5) }

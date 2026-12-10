@@ -207,10 +207,11 @@ extension ToolRegistry {
                 pasteRoutes: [
                     .init(kind: .urlEncoded, message: "剪贴板里是 URL 编码文本", hubSegment: EncodingHubWorkspaceModel.Segment.url.rawValue),
                     .init(kind: .base64, message: "剪贴板里是 Base64", hubSegment: EncodingHubWorkspaceModel.Segment.base64.rawValue)
-                ]
-            ) {
-                IndexEncodingHubPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    EncodingHubPageController(repository: repository)
+                }
+            ),
             RegisteredTool(
                 id: IntegerBaseToolWorkspaceModel.toolID,
                 title: "进制转换",
@@ -289,10 +290,11 @@ extension ToolRegistry {
                 title: "字符串遮蔽",
                 categoryID: .crypto,
                 systemImage: "eye.slash",
-                keywords: ["string", "obfuscate", "mask", "redact", "混淆", "脱敏", "遮蔽"]
-            ) {
-                IndexStringObfuscatorPage()
-            },
+                keywords: ["string", "obfuscate", "mask", "redact", "混淆", "脱敏", "遮蔽"],
+                pageFactory: .native { repository in
+                    StringObfuscatorPageController(workspace: repository.model(for: StringObfuscatorToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: GeneratorHubWorkspaceModel.toolID,
                 title: "生成器",
