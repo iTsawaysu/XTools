@@ -111,7 +111,7 @@ class CoreImportLintTests(unittest.TestCase):
             target = project / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO_ROOT / relative, target)
-        for directory, module in (("XTools", "SwiftUI"), ("XToolsCore", "SwiftUI")):
+        for directory, module in (("XTools", "AppKit"), ("XToolsCore", "SwiftUI")):
             source = project / f"Sources/{directory}/Fixture.swift"
             source.parent.mkdir(parents=True)
             source.write_text(f"import {module}\n", encoding="utf-8")

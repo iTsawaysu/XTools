@@ -37,8 +37,7 @@ class Violation:
 
 
 # App-shell AppKit animation is allowed only in these two files because they
-# wrap their timing values in ToolMotion.AppKitPreset. Everything else must use
-# the shared SwiftUI motion API.
+# wrap their timing values in ToolMotion.AppKitPreset.
 APPKIT_MOTION_ALLOWLIST = {
     "Sources/XTools/AppShell/SidebarNavigationListCoordinator.swift",
     "Sources/XTools/AppShell/SidebarScrollIndicatorView.swift",
@@ -74,7 +73,18 @@ def add(violations: list[Violation], rule: str, path: Path, root: Path, line: in
 def scan(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     files = scan_files(root)
-    facts = scan_syntax(files)
+    tests = sorted((root / "Tests" / "XToolsTests").rglob("*.swift"))
+    facts = []
+    for fact in scan_syntax(files + tests):
+        path = Path(fact.path)
+        if fact.kind == "import" and fact.name in {"SwiftUI", "SwiftUICore"}:
+            add(violations, "ui-forbidden-import", path, root, fact.line,
+                f"use native AppKit views instead of importing {fact.name}")
+        if fact.kind == "ui-bridge":
+            add(violations, "ui-bridge", path, root, fact.line,
+                f"replace {fact.name} with a native view or controller")
+        if APP_SOURCES in path.relative_to(root).parents:
+            facts.append(fact)
     # This index is derived from declarations on every run; it is not an ID list.
     owners: dict[str, list[SyntaxFact]] = {}
     for fact in facts:
@@ -105,10 +115,10 @@ def scan(root: Path) -> list[Violation]:
                     f"use {references} instead of repeating ToolID {fact.value!r}")
         if fact.kind == "call" and fact.name == "raw-with-animation" and relative_path != MOTION_OWNER:
             add(violations, fact.name, path, root, fact.line,
-                "use withToolAnimation(_:reduceMotion:_:)")
+                "use ToolMotion.AppKitPreset")
         if fact.kind == "call" and fact.name == "page-plain-button-style" and is_page_file(relative_path):
             add(violations, fact.name, path, root, fact.line,
-                "use IndexBareButtonStyle or a shared component")
+                "use a shared AppKit button")
 
     forbidden_suite = root / "Tests" / "XToolsTests" / "MotionSourceContractTests.swift"
     if forbidden_suite.exists():
@@ -136,7 +146,7 @@ def scan(root: Path) -> list[Violation]:
                     "page files must compose shared button styles")
             if page and re.search(r"\bProgressView\s*\(", line):
                 add(violations, "page-bare-progress-view", path, root, number,
-                    "use IndexProgressLabel / IndexProgressSpinner")
+                    "use NSProgressIndicator")
             if page and re.search(r"\.font\(\s*\.system\(size:\s*[0-9]", line):
                 add(violations, "page-raw-font-size", path, root, number,
                     "use ToolTypography instead of numeric system font sizes")
@@ -147,10 +157,10 @@ def scan(root: Path) -> list[Violation]:
             if relative_path != MOTION_OWNER:
                 if re.search(r"\bAnimation\.(spring|ease|linear|timingCurve|interpolatingSpring)\b", line):
                     add(violations, "raw-animation-curve", path, root, number,
-                        "use ToolMotion.Preset / ToolMotion.Curve")
+                        "use ToolMotion.AppKitPreset / ToolMotion.Curve")
                 if re.search(r"(?<!ToolMotion)\.animation\((?!minimumInterval:)", line):
                     add(violations, "raw-animation-modifier", path, root, number,
-                        "use .toolAnimation(_:value:)")
+                        "use ToolMotion.AppKitPreset")
 
             if rel not in APPKIT_MOTION_ALLOWLIST and "NSAnimationContext.runAnimationGroup" in line:
                 add(violations, "raw-appkit-animation", path, root, number,

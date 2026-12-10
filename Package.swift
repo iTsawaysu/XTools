@@ -13,7 +13,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/scinfu/SwiftSoup.git", from: "2.13.6"),
         .package(url: "https://github.com/jpsim/Yams.git", from: "5.1.3"),
-        // Markdown 预览的解析内核：SwiftUI 渲染层是 XTools 自有的
+        // Markdown 预览的解析内核：AppKit 渲染层是 XTools 自有的
         // MarkdownDocument/IndexMarkdownPreviewContent（ToolPages/Workbench/Text）。
         .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0")
     ],

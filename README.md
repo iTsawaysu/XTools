@@ -39,7 +39,7 @@ By default, the app is built for the Mac's current architecture and written to `
 
 ## Features
 
-- **Swift 6 Native**: Built with SwiftUI and AppKit, with core algorithms separated into the `XToolsCore` package.
+- **Swift 6 Native**: Built with AppKit, with core algorithms separated into the `XToolsCore` package.
 - **Local-First**: Cryptography, hashing, formatting, diffing, regex evaluation, and image processing execute on-device. XTools includes no telemetry or cloud tracking. HTML URL fetching and remote preview images require an explicit user action; the host policy blocks local or private address literals and known metadata hosts.
 - **Keyboard-First**: Press `Cmd + K` in the app for fuzzy search across all tools. Use `Cmd + 1` through `Cmd + 7` to switch categories, and `Cmd + Return` to run primary actions.
 - **Clay Design System**: Shared workbench components provide consistent panels, controls, diagnostics, keyboard focus, and accessibility behavior.

@@ -12,6 +12,29 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class UIMotionOwnerTests(unittest.TestCase):
+    def test_native_ui_boundary_includes_test_hosts_and_ignores_literals(self):
+        root = Path(tempfile.mkdtemp(prefix="xtools-appkit-boundary-"))
+        for directory in ("Sources/XTools", "Tests/XToolsTests"):
+            path = root / directory / "Fixture.swift"
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                'import AppKit\n// import SwiftUI\nlet message = "NSHostingView"\n'
+                '@_exported import struct SwiftUI.View\n'
+                'import `SwiftUICore`\nlet view = NSHostingView(rootView: example)\n'
+                'let controller: NSHostingController<Page>\n'
+                'struct Fixture: NSViewRepresentable {}\n', encoding="utf-8"
+            )
+        result = subprocess.run(
+            [sys.executable, "-B", REPO_ROOT / "tools/ui-lint.py", "--root", root, "--json"],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(
+            [(x["path"], x["line"], x["rule"]) for x in json.loads(result.stdout)],
+            [(f"{directory}/Fixture.swift", line, "ui-forbidden-import" if line <= 5 else "ui-bridge")
+             for directory in ("Sources/XTools", "Tests/XToolsTests") for line in range(4, 9)],
+        )
+
     def test_only_shared_motion_owner_is_exempt_from_animation_rules(self):
         root = Path(tempfile.mkdtemp(prefix="xtools-motion-owner-"))
         owner = "Sources/XTools/Shared/ToolMotion.swift"
@@ -89,7 +112,7 @@ class UIMotionOwnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(
             [(x["line"], x["rule"]) for x in json.loads(result.stdout)],
-            [(8, "raw-with-animation"), (9, "raw-with-animation"),
+            [(1, "ui-forbidden-import"), (8, "raw-with-animation"), (9, "raw-with-animation"),
              (11, "raw-with-animation"), (15, "page-plain-button-style"),
              (19, "raw-with-animation"), (20, "page-plain-button-style"),
              (21, "raw-with-animation"), (22, "raw-with-animation"),
@@ -112,6 +135,9 @@ class UIMotionOwnerTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         records = json.loads(result.stdout)
+        self.assertEqual(len(records), 901)
+        self.assertEqual(records[0]["rule"], "ui-forbidden-import")
+        records = records[1:]
         self.assertEqual(len(records), 900)
         self.assertEqual([x["line"] for x in records], list(range(4, 904)))
         self.assertEqual({x["rule"] for x in records}, {"page-plain-button-style"})

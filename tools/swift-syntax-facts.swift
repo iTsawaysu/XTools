@@ -134,6 +134,20 @@ final class FactVisitor: SyntaxVisitor {
         return .skipChildren
     }
 
+    override func visit(_ token: TokenSyntax) -> SyntaxVisitorContinueKind {
+        guard case .identifier = token.tokenKind else { return .skipChildren }
+        let name = identifierName(token)
+        switch name {
+        case "NSHostingView", "NSHostingController", "NSHostingSceneRepresentation", "NSViewRepresentable",
+             "NSViewControllerRepresentable", "UIHostingController", "UIHostingConfiguration":
+            facts.append(SyntaxFact(kind: "ui-bridge", path: path,
+                line: converter.location(for: token.positionAfterSkippingLeadingTrivia).line, name: name))
+        default:
+            break
+        }
+        return .skipChildren
+    }
+
     override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
         if identifierName(node.bindingSpecifier) == "let",
            node.modifiers.contains(where: { identifierName($0.name) == "static" }),

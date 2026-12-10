@@ -35,7 +35,7 @@ public enum ResultPresenceCompletion: Equatable, Sendable {
 }
 
 /// Animation timing stays outside this module (product motion tokens).
-/// Value is not constrained to Sendable so SwiftUI hosts can store non-Sendable
+/// Value is not constrained to Sendable so UI controllers can store non-Sendable
 /// snapshots while still testing the machine from Core.
 public struct ResultPresenceState<Value> {
     public private(set) var phase: ResultPresencePhase

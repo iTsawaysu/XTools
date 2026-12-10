@@ -2,7 +2,7 @@ import Foundation
 
 /// Pure workspace session for the JWT 双向结构化工具 page.
 /// Owns generate/parse drafts, diagnostics, verification, transfer, and clear.
-/// SwiftUI views bind to these fields and call mutating methods only.
+/// Tool controllers observe these fields and call mutating methods only.
 public struct JWTWorkspaceSession: Equatable, Sendable {
     public enum Mode: String, Equatable, Sendable {
         case generate
