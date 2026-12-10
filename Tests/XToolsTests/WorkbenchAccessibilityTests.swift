@@ -725,17 +725,16 @@ struct WorkbenchAccessibilityTests {
         #expect(workspace.base == "16")
         workspace.input = "10"
 
-        let hosting = NSHostingView(rootView: IndexBaseConverterPage()
-            .environmentObject(repository)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true)
-            .environment(\.pageAvailableHeight, 1000))
+        let controller = IntegerBasePageController(workspace: workspace)
+        controller.reduceMotion = true
+        let hosting = controller.view
         hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 1000)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = hosting
+        window.contentViewController = controller
+        controller.setEntryGeneration(1)
         window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil }
+        defer { window.orderOut(nil); window.contentViewController = nil }
         try await activateSwiftUIAccessibilityClient()
 
         let examples: [(label: String, raw: String, output: IntegerBaseConverter.Conversions)] = [

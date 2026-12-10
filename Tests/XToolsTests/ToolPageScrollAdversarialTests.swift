@@ -103,9 +103,9 @@ struct ToolPageScrollAdversarialTests {
 
     @Test func shortResultPagesUseNaturalHeightAndRemainScrollable() async throws {
         let repository = makeRepository()
-        let pages: [(String, AnyView)] = [
-            ("进制转换", AnyView(IndexBaseConverterPage().environmentObject(repository))),
-            ("罗马数字", AnyView(IndexRomanPage().environmentObject(repository)))
+        let pages: [(String, () -> ToolPageController)] = [
+            ("进制转换", { IntegerBasePageController(workspace: repository.model(for: IntegerBaseToolWorkspaceModel.key)) }),
+            ("罗马数字", { RomanNumeralPageController(workspace: repository.model(for: RomanNumeralToolWorkspaceModel.key)) })
         ]
 
         for height in [250.0, 1000.0] {
@@ -115,8 +115,12 @@ struct ToolPageScrollAdversarialTests {
                     styleMask: [.titled, .resizable], backing: .buffered, defer: false
                 )
                 window.isReleasedWhenClosed = false
-                let hostingView = NSHostingView(rootView: page.environment(\.toolPageEntryGeneration, 1))
-                window.contentView = hostingView
+                let controller = page()
+                let hostingView = controller.view
+                hostingView.frame = window.contentLayoutRect
+                window.contentViewController = controller
+                window.setContentSize(NSSize(width: 800, height: height))
+                controller.setEntryGeneration(1)
                 window.orderFront(nil)
                 defer { window.close() }
 

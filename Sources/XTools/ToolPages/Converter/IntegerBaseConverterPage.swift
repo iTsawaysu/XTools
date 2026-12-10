@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 typealias IntegerBasePreparedRenderer = @Sendable (
     _ prepared: IntegerBaseConverter.PreparedInput
@@ -113,19 +114,27 @@ final class IntegerBaseToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexBaseConverterPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: IntegerBaseToolWorkspaceModel.key) { workspace, _ in
-            IndexBaseConverterWorkspaceContent(workspace: workspace)
+final class IntegerBasePageController: ToolPageController {
+    private let workspace: IntegerBaseToolWorkspaceModel
+    private let input: ToolInputView
+    override var initialFocus: NSView? { input.field }
+    override func didFocusField() { input.setFocused(true) }
+
+    init(workspace: IntegerBaseToolWorkspaceModel) {
+        self.workspace = workspace
+        input = ToolInputView("输入数值…") {
+            if !ExactUTF8Identity.isExactlyEqual(workspace.input, $0) { workspace.input = $0 }
         }
+        super.init(nibName: nil, bundle: nil)
     }
-}
 
-private struct IndexBaseConverterWorkspaceContent: View {
-    @ObservedObject var workspace: IntegerBaseToolWorkspaceModel
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    private var inputBaseItems: [(String, String)] {
-        IntegerBaseConverter.InputBase.allCases.map { base in
+    override func loadView() {
+        let page = ToolPageView("进制转换", subtitle: "在二进制、八进制、十进制、十六进制之间转换。",
+                                semantic: .naturalHeightShortResultPanel)
+        let items = IntegerBaseConverter.InputBase.allCases.map { base in
             let label: String
             switch base {
             case .binary: label = "二进制"
@@ -135,69 +144,97 @@ private struct IndexBaseConverterWorkspaceContent: View {
             }
             return (String(base.rawValue), label)
         }
+        let options = NumberConversionOptions(label: "输入进制", items: items) { [workspace] id in
+            if workspace.base != id { workspace.base = id }
+        }
+        page.addSection(options, height: options.intrinsicContentSize.height)
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) { [workspace] in
+            workspace.clear()
+        }
+        page.addSection(ToolPanelView("输入数值", content: input, accessory: clear)) { [input] width in
+            ToolPanelView.height(forContent: input.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
+        }
+        let results = IntegerBaseResults(owner: self)
+        page.addSection(ToolPanelView("各进制结果", content: results)) { width in
+            ToolPanelView.height(forContent: results.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
+        }
+        view = page
+        workspace.$base.sink { [weak self, weak options] base in
+            options?.select(base, reduceMotion: self?.reduceMotion ?? true)
+        }.store(in: &observations)
+        workspace.$input.combineLatest(workspace.$error).sink { [weak input, weak clear] text, error in
+            input?.display(text)
+            clear?.isEnabled = !text.isEmpty || error != nil
+        }.store(in: &observations)
+        workspace.$conversions.combineLatest(workspace.$error, workspace.$isProcessing)
+            .sink { [weak input, weak results, weak page] values, error, busy in
+                if input?.error != error { input?.error = error }
+                results?.display(values, error: error, busy: busy)
+                page?.needsLayout = true
+            }.store(in: &observations)
+    }
+}
+
+private final class IntegerBaseResults: ToolSurface {
+    private let status = ToolResultStatus()
+    private let rows: [NumberConversionValue]
+
+    init(owner: ToolPageController) {
+        rows = ["二进制 (2)", "八进制 (8)", "十进制 (10)", "十六进制 (16)"].map {
+            NumberConversionValue(key: $0, owner: owner)
+        }
+        super.init(frame: .zero)
+        radius = ToolMetrics.CornerRadius.field
+        addSubview(status)
+        for row in rows { addSubview(row) }
     }
 
-    private var rows: [(String, String, Color?)] {
-        guard let result = workspace.conversions else { return [] }
-        return [
-            ("二进制 (2)", result.binary, nil),
-            ("八进制 (8)", result.octal, nil),
-            ("十进制 (10)", result.decimal, nil),
-            ("十六进制 (16)", result.hex, nil)
-        ]
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ values: IntegerBaseConverter.Conversions?, error: String?, busy: Bool) {
+        let hasRows = !busy && error == nil && values != nil
+        status.isHidden = hasRows
+        stroke = hasRows ? ToolPalette.border : .clear
+        for row in rows { row.isHidden = !hasRows }
+        if busy {
+            status.display("正在换算…", busy: true)
+        } else if let error {
+            status.display(error, title: "无法换算", icon: "exclamationmark.triangle")
+        } else if let values {
+            status.display("")
+            for (row, number) in zip(rows, [values.binary, values.octal, values.decimal, values.hex]) {
+                row.display(number)
+            }
+        } else {
+            status.display(IndexEmptyStateCopy.autoCalculate("数值"))
+        }
+        needsLayout = true
+        needsDisplay = true
     }
 
-    var body: some View {
-        IndexPage("进制转换", subtitle: "在二进制、八进制、十进制、十六进制之间转换。", workspaceSemantic: .naturalHeightShortResultPanel) {
-            IndexActionBar {
-                HStack(spacing: ToolMetrics.Spacing.sm) {
-                    IndexOptionLabel("输入进制")
-                    IndexSegmentedControl(
-                        items: inputBaseItems,
-                        selection: $workspace.base,
-                        selectionStyle: .filled
-                    )
-                }
-            }
-            IndexPanel("输入数值") {
-                IndexTextInput(placeholder: "输入数值…", text: $workspace.input, height: 38, autoFocus: true)
-                    .indexWorkspaceDiagnostic(workspace.error)
-            } accessory: {
-                ToolButton(
-                    "清空",
-                    systemImage: IndexActionSymbol.clear,
-                    role: .quiet,
-                    size: .compact28,
-                    isEnabled: !(workspace.input.isEmpty && workspace.error == nil),
-                    help: "清空",
-                    action: workspace.clear
-                )
-            }
-            IndexPanel("各进制结果") {
-                resultContent
-            }
+    func height(forWidth width: CGFloat) -> CGFloat {
+        if !status.isHidden { return status.intrinsicContentSize.height }
+        return rows.reduce(CGFloat(rows.count - 1)) { $0 + $1.height(forWidth: width) }
+    }
+
+    override func layout() {
+        super.layout()
+        status.frame = bounds
+        guard status.isHidden else { return }
+        var y: CGFloat = 0
+        for row in rows {
+            row.frame = NSRect(x: 0, y: y, width: bounds.width, height: row.height(forWidth: bounds.width))
+            y = row.frame.maxY + 1
         }
     }
 
-    @ViewBuilder
-    private var resultContent: some View {
-        if workspace.isProcessing {
-            IndexWorkspaceResultSurface {
-                IndexKVSurface {
-                    IndexProgressLabel(message: "正在换算…")
-                        .frame(minHeight: 70)
-                }
-            }
-        } else if let error = workspace.error {
-            IndexEmptyState(
-                title: "无法换算",
-                systemImage: "exclamationmark.triangle",
-                message: error,
-                density: .list
-            )
-            .frame(minHeight: 70)
-        } else {
-            IndexShortResultKV(rows: rows, emptyText: IndexEmptyStateCopy.autoCalculate("数值"), valueMotion: .immediate)
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard status.isHidden else { return }
+        ToolPalette.border.setFill()
+        for row in rows.dropFirst() {
+            NSRect(x: 0, y: row.frame.minY - 1, width: bounds.width, height: 1).fill()
         }
     }
 }

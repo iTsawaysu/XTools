@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 typealias MathBackgroundEvaluation = @Sendable (
     _ expression: String,
@@ -84,26 +85,16 @@ final class MathToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexMathPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: MathToolWorkspaceModel.key) { workspace, _ in
-            IndexMathWorkspaceContent(workspace: workspace)
-        }
-    }
-}
-
 // MARK: - 快捷片段
 
-private struct MathSnippetGroup: Identifiable {
-    let id: String
+private struct MathSnippetGroup {
     let title: String
     let items: [String]
 
     static let groups: [MathSnippetGroup] = [
-        MathSnippetGroup(id: "operator", title: "运算符", items: ["+", "-", "*", "/", "%", "^", "(", ")"]),
-        MathSnippetGroup(id: "constant", title: "常量", items: ["pi", "e", "phi"]),
+        MathSnippetGroup(title: "运算符", items: ["+", "-", "*", "/", "%", "^", "(", ")"]),
+        MathSnippetGroup(title: "常量", items: ["pi", "e", "phi"]),
         MathSnippetGroup(
-            id: "function",
             title: "函数",
             // 不带右括号：插入后光标落在括号内，用户直接输入参数再补 `)`，
             // 与计算器的用法一致。自带 `()` 会让下一个字符落到括号外。
@@ -116,193 +107,233 @@ private struct MathSnippetGroup: Identifiable {
     ]
 }
 
-private struct IndexMathWorkspaceContent: View {
-    @ObservedObject var workspace: MathToolWorkspaceModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var focusRequestToken = 0
+final class MathPageController: ToolPageController {
+    private let workspace: MathToolWorkspaceModel
+    private let editor: MathExpressionView
+    private let result = MathResultView()
+    private lazy var copyButton = ToolActionButton("复制结果", symbol: IndexActionSymbol.copy, style: .secondary) { [weak self] in
+        self?.copyResult()
+    }
+    override var initialFocus: NSView? { editor.input.field }
+    override func didFocusField() { editor.input.setFocused(true) }
 
-    private var validResult: String? {
-        if case .valid(let result) = workspace.evaluation {
-            return result
+    init(workspace: MathToolWorkspaceModel) {
+        self.workspace = workspace
+        editor = MathExpressionView(workspace: workspace)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let page = ToolPageView("数学计算", subtitle: "输入数学表达式即时求值；三角函数按弧度计算。",
+                                semantic: .naturalHeightShortResultPanel)
+        view = page
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary, action: workspace.clear)
+        page.addSection(ToolPanelView("表达式", content: editor, accessory: clear)) { [editor] width in
+            ToolPanelView.height(forContent: editor.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
         }
-        return nil
-    }
-
-    private var diagnosticText: String? {
-        if case .invalid(let error) = workspace.evaluation { return error.errorDescription }
-        return nil
-    }
-
-    private var trimmedExpression: String {
-        workspace.expression.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// 还在输入中的表达式（`sqrt(`、`3+`）不是错误：求值器返回 `.incomplete`
-    /// 正是为了把“没输完”和“输错了”分开，界面不该把前者报成后者。
-    ///
-    /// 只有真正拿到 `.invalid` 才显示“无法求值”。`.incomplete` 与后台求值
-    /// 期间的 `.empty` 都属于“还没结果”，不能报成错误。
-    private var showsErrorState: Bool {
-        if case .invalid = workspace.evaluation { return true }
-        return false
-    }
-
-    var body: some View {
-        IndexPage(
-            "数学计算",
-            subtitle: "输入数学表达式即时求值；三角函数按弧度计算。",
-            workspaceSemantic: .naturalHeightShortResultPanel
-        ) {
-            IndexPanel("表达式") {
-                VStack(alignment: .leading, spacing: 10) {
-                    IndexTextInput(
-                        placeholder: "例如 (3 + 4) * 2 / sqrt(16)",
-                        text: $workspace.expression,
-                        autoFocus: true,
-                        focusRequestToken: focusRequestToken
-                    )
-                    .indexWorkspaceDiagnostic(diagnosticText)
-
-                    snippetBar
-                }
-            } accessory: {
-                ToolButton(
-                    "清空",
-                    systemImage: IndexActionSymbol.clear,
-                    role: .secondary,
-                    size: .compact28,
-                    isEnabled: workspace.hasAnyContent,
-                    help: "清空",
-                    action: workspace.clear
-                )
-            }
-
-            resultPanel
-
-            IndexPanel("用法") {
-                VStack(alignment: .leading, spacing: 8) {
-                    usageRow("运算符", "+  -  *  /  %  ^，括号按常规优先级求值")
-                    usageRow("常量", "pi ≈ 3.14159、e ≈ 2.71828、phi ≈ 1.61803")
-                    usageRow("函数", "sqrt  abs  round  floor  ceil  min  max  log  ln  exp  cbrt")
-                    usageRow("三角函数", "sin / cos / tan 及反函数、双曲函数均按弧度，例如 sin(pi/2) = 1")
-                }
-            } accessory: {
-                IndexBadge("实时求值", tone: .neutral)
-            }
-            .withoutDiagnosticStatusSlot()
+        page.addSection(ToolPanelView("结果", content: result, accessory: copyButton)) { [result] width in
+            ToolPanelView.height(forContent: result.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
         }
-    }
-
-    // MARK: - 结果
-
-    private var resultPanel: some View {
-        IndexPanel("结果") {
-            if let result = validResult {
-                resultReadout(result)
+        let usage = MathUsageView()
+        let badge = NSTextField.toolLabel("实时求值", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+        page.addSection(ToolPanelView("用法", content: usage, accessory: badge)) { width in
+            ToolPanelView.height(forContent: usage.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
+        }
+        workspace.$expression.combineLatest(workspace.$evaluation).sink { [weak self, weak page, weak clear] text, evaluation in
+            guard let self else { return }
+            self.editor.input.display(text)
+            clear?.isEnabled = !text.isEmpty || evaluation != .empty
+            let error: String?
+            if case .invalid(let failure) = evaluation { error = failure.errorDescription } else { error = nil }
+            self.editor.input.error = error
+            if case .valid(let value) = evaluation {
+                self.copyButton.isHidden = false
+                self.result.display(value, expression: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    animated: self.entryGeneration > 0 && !self.reduceMotion)
             } else {
-                IndexEmptyState(
-                    title: showsErrorState ? "无法求值" : "等待输入",
-                    systemImage: showsErrorState ? "exclamationmark.triangle" : "function",
-                    message: showsErrorState
-                        ? "修正上方表达式后自动求值。"
-                        : "输入完整的表达式后自动求值。",
-                    density: .list
-                )
-                .frame(minHeight: 96)
-                .toolTransition(ToolMotion.Transition.modeContent, reduceMotion: reduceMotion)
+                self.copyButton.isHidden = true
+                self.result.showPlaceholder(invalid: error != nil)
             }
-        } accessory: {
-            if let result = validResult {
-                ToolCopyButton(text: result, title: "复制结果")
-            }
-        }
-        .withoutDiagnosticStatusSlot()
+            page?.needsLayout = true
+        }.store(in: &observations)
     }
 
-    private func resultReadout(_ result: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("计算结果")
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textTertiary)
-
-            Text(result)
-                .font(ToolTypography.heroValue)
-                .foregroundStyle(ToolTheme.accentHover)
-                .textSelection(.enabled)
-                .arrowCursorOnHover()
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .toolMotionTextSwap(id: result)
-
-            Text(trimmedExpression)
-                .font(ToolTypography.monoCaption)
-                .foregroundStyle(ToolTheme.textSecondary)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .indexSurface(.field, fill: ToolTheme.editorBackground, border: ToolTheme.border)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("计算结果")
-        .accessibilityValue(result)
+    private func copyResult() {
+        guard case .valid(let result) = workspace.evaluation else { return }
+        copyText(result, from: copyButton)
     }
+}
 
-    // MARK: - 片段与说明
+private final class MathExpressionView: ToolSurface {
+    let input: ToolInputView
+    private var groups: [(NSTextField, [ToolActionButton])] = []
 
-    private var snippetBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(MathSnippetGroup.groups) { group in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(group.title)
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textTertiary)
-                        .frame(width: 44, alignment: .leading)
-                        .padding(.top, 5)
-
-                    IndexFlowLayout(spacing: 4, lineSpacing: 4) {
-                        ForEach(group.items, id: \.self) { item in
-                            snippetButton(item)
-                        }
-                    }
+    init(workspace: MathToolWorkspaceModel) {
+        input = ToolInputView("例如 (3 + 4) * 2 / sqrt(16)") { workspace.expression = $0 }
+        super.init(frame: .zero)
+        addSubview(input)
+        for group in MathSnippetGroup.groups {
+            let label = NSTextField.toolLabel(group.title, font: ToolFonts.caption(), color: ToolPalette.textTertiary)
+            addSubview(label)
+            let buttons = group.items.map { item in
+                let button = ToolActionButton(item, style: .snippet) { [weak input] in
+                    workspace.insert(item)
+                    guard let field = input?.field, field.window?.makeFirstResponder(field) == true else { return }
+                    input?.setFocused(true)
+                    field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
                 }
+                button.setActionLabel("插入 \(item)")
+                addSubview(button)
+                return button
             }
+            groups.append((label, buttons))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func snippetButton(_ item: String) -> some View {
-        Button {
-            workspace.insert(item)
-            // 片段是输入辅助：点完要能继续在表达式里打字，而不是把焦点
-            // 停在按钮上。
-            focusRequestToken &+= 1
-        } label: {
-            Text(item)
-                .font(ToolTypography.monoCaption)
-                .foregroundStyle(ToolTheme.textSecondary)
-                .padding(.horizontal, 7)
-                .frame(height: ToolMetrics.ControlHeight.icon24)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func height(forWidth width: CGFloat, place: Bool = false) -> CGFloat {
+        let height = input.height(forWidth: width)
+        if place { input.frame = NSRect(x: 0, y: 0, width: width, height: height) }
+        var y = height + 10
+        for (label, buttons) in groups {
+            var x: CGFloat = 54
+            if place { label.frame = NSRect(x: -2, y: y + 5, width: 46, height: label.intrinsicContentSize.height) }
+            for button in buttons {
+                let size = button.intrinsicContentSize
+                if x > 54, x + size.width > width {
+                    x = 54
+                    y += size.height + 4
+                }
+                if place { button.frame = NSRect(origin: NSPoint(x: x, y: y), size: size) }
+                x += size.width + 4
+            }
+            y += ToolMetrics.ControlHeight.icon24 + 6
         }
-        .buttonStyle(ToolSnippetButtonStyle())
-        .accessibilityLabel("插入 \(item)")
+        return y - 6
     }
 
-    private func usageRow(_ title: String, _ detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title)
-                .font(ToolTypography.monoLabel)
-                .foregroundStyle(ToolTheme.accentHover)
-                .frame(width: 70, alignment: .leading)
+    override func layout() {
+        super.layout()
+        _ = height(forWidth: bounds.width, place: true)
+    }
+}
 
-            Text(detail)
-                .font(ToolTypography.caption)
-                .foregroundStyle(ToolTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+private final class MathResultView: ToolSurface {
+    private let empty = ToolResultStatus()
+    private let heading = NSTextField.toolLabel("计算结果", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
+    private let result = ToolResultLabel(labelWithString: "")
+    private let expression = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        radius = ToolMetrics.CornerRadius.field
+        result.font = ToolFonts.heroValue
+        result.textColor = ToolPalette.accentHover
+        result.setAccessibilityLabel("计算结果")
+        result.wantsLayer = true
+        expression.maximumNumberOfLines = 2
+        expression.lineBreakMode = .byTruncatingMiddle
+        expression.cell?.wraps = true
+        for child in [empty as NSView, heading, result, expression] { addSubview(child) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func showResult(_ visible: Bool) {
+        empty.isHidden = visible
+        for label in [heading, result, expression] { label.isHidden = !visible }
+        fill = visible ? ToolPalette.editorBackground : .clear
+        stroke = visible ? ToolPalette.border : .clear
+        needsLayout = true
+    }
+
+    func showPlaceholder(invalid: Bool) {
+        showResult(false)
+        empty.display(invalid ? "修正上方表达式后自动求值。" : "输入完整的表达式后自动求值。",
+                      title: invalid ? "无法求值" : "等待输入", icon: invalid ? "exclamationmark.triangle" : "function")
+    }
+
+    func display(_ value: String, expression text: String, animated: Bool) {
+        if animated, result.stringValue != value {
+            let fade = CATransition()
+            fade.duration = ToolMotion.Duration.base
+            result.layer?.add(fade, forKey: "value")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        result.stringValue = value
+        expression.stringValue = text
+        showResult(true)
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        if !empty.isHidden { return max(96, empty.intrinsicContentSize.height) }
+        return 48 + heading.intrinsicContentSize.height + 36 + expressionHeight(width: width)
+    }
+
+    private func expressionHeight(width: CGFloat) -> CGFloat {
+        let w = max(1, width - 32)
+        return min(2 * ceil(ToolFonts.monoCaption.boundingRectForFont.height),
+                   ceil(expression.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 100)).height ?? 16))
+    }
+
+    override func layout() {
+        super.layout()
+        empty.frame = bounds
+        guard empty.isHidden else { return }
+        let width = max(0, bounds.width - 32)
+        let valueWidth = (result.stringValue as NSString).size(withAttributes: [.font: ToolFonts.heroValue]).width
+        let scale = max(0.5, min(1, width / max(1, valueWidth)))
+        result.font = NSFontManager.shared.convert(ToolFonts.heroValue, toSize: ToolFonts.heroValue.pointSize * scale)
+        heading.frame = NSRect(x: 14, y: 14, width: width, height: heading.intrinsicContentSize.height)
+        result.frame = NSRect(x: 14, y: heading.frame.maxY + 10, width: width, height: 36)
+        expression.frame = NSRect(x: 14, y: result.frame.maxY + 10, width: width, height: expressionHeight(width: bounds.width))
+    }
+}
+
+private final class MathUsageView: ToolSurface {
+    private let rows = [
+        ("运算符", "+  -  *  /  %  ^，括号按常规优先级求值"),
+        ("常量", "pi ≈ 3.14159、e ≈ 2.71828、phi ≈ 1.61803"),
+        ("函数", "sqrt  abs  round  floor  ceil  min  max  log  ln  exp  cbrt"),
+        ("三角函数", "sin / cos / tan 及反函数、双曲函数均按弧度，例如 sin(pi/2) = 1")
+    ].map { title, detail in
+        let label = NSTextField.toolLabel(title, font: ToolFonts.monoLabel, color: ToolPalette.accentHover)
+        let text = NSTextField(wrappingLabelWithString: detail)
+        text.font = ToolFonts.caption()
+        text.textColor = ToolPalette.textSecondary
+        return (label, text)
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        for (label, detail) in rows { addSubview(label); addSubview(detail) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func height(forWidth width: CGFloat, place: Bool = false) -> CGFloat {
+        var y: CGFloat = 0
+        let available = max(1, width - 82)
+        for (label, detail) in rows {
+            let rect = NSRect(x: 0, y: 0, width: available, height: 500)
+            let height = max(label.intrinsicContentSize.height, ceil(detail.cell?.cellSize(forBounds: rect).height ?? 16))
+            if place {
+                label.frame = NSRect(x: -2, y: y, width: 72, height: height)
+                detail.frame = NSRect(x: 80, y: y + 1, width: available, height: height)
+            }
+            y += height + 8
+        }
+        return y - 8
+    }
+
+    override func layout() {
+        super.layout()
+        _ = height(forWidth: bounds.width, place: true)
     }
 }

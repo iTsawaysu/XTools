@@ -1,4 +1,5 @@
-import SwiftUI
+import AppKit
+import Combine
 import XToolsCore
 
 @MainActor
@@ -9,167 +10,121 @@ final class RomanNumeralToolWorkspaceModel: ObservableObject {
         RomanNumeralToolWorkspaceModel()
     }
 
-    @Published var mode = "toRoman"
-    @Published var input = ""
+    @Published var mode = "toRoman" {
+        didSet {
+            guard mode != oldValue else { return }
+            let next = ConverterModeBackfill.currentValidOutput(
+                input: input, currentMode: oldValue, hasError: error != nil,
+                isEmptyInput: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
+                convert: convert
+            )
+            input = next ?? input
+        }
+    }
+    @Published var input = "" {
+        didSet {
+            if mode == "toNum" {
+                let uppercased = input.uppercased()
+                if !ExactUTF8Identity.isExactlyEqual(input, uppercased) { input = uppercased }
+            }
+            validate()
+        }
+    }
     @Published var error: String?
-}
+    @Published private(set) var output: String?
 
-struct IndexRomanPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: RomanNumeralToolWorkspaceModel.key) { workspace, _ in
-            IndexRomanWorkspaceContent(workspace: workspace)
+    private func convert(_ value: String, mode: String) throws -> String {
+        switch mode {
+        case "toRoman": return try RomanNumeralConverter.validatedRoman(fromArabic: value)
+        case "toNum": return String(try RomanNumeralConverter.validatedNumber(fromRoman: value))
+        default: throw IndexConverterFailure.invalidInput
         }
-    }
-}
-
-private struct IndexRomanWorkspaceContent: View {
-    @ObservedObject var workspace: RomanNumeralToolWorkspaceModel
-
-    private var output: String {
-        (try? convert(workspace.input, mode: workspace.mode)) ?? IndexEmptyStateCopy.notAvailable
-    }
-
-    private var modeSelection: Binding<String> {
-        Binding(get: { workspace.mode }, set: { changeMode(to: $0) })
-    }
-
-    var body: some View {
-        IndexPage("罗马数字", subtitle: "阿拉伯数字与罗马数字互转。", workspaceSemantic: .naturalHeightShortResultPanel) {
-            // 模式切换保留（正当选项），「清空」收进输入面板标题栏（SPEC §P5b）。
-            IndexActionBar {
-                IndexSegmentedControl(items: [("toRoman", "数字 → 罗马"), ("toNum", "罗马 → 数字")], selection: modeSelection)
-            }
-            IndexPanel("输入") {
-                IndexTextInput(placeholder: "例如 2024 或 MMXXIV", text: $workspace.input, autoFocus: true)
-                    .onChange(of: workspace.input) { _, _ in normalizeRomanCase(); validate() }
-                    .indexWorkspaceDiagnostic(workspace.error)
-            } accessory: {
-                ToolButton(
-                    "清空",
-                    systemImage: IndexActionSymbol.clear,
-                    role: .quiet,
-                    size: .compact28,
-                    isEnabled: !workspace.input.isEmpty,
-                    help: "清空",
-                    action: clear
-                )
-            }
-            IndexPanel("结果") {
-                resultContent
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var resultContent: some View {
-        IndexModeContent(id: resultStateID) { state in
-            switch state {
-            case .empty:
-                IndexEmptyState(
-                    title: "等待输入",
-                    systemImage: "arrow.left.arrow.right",
-                    message: "输入数字或罗马数字后自动转换。",
-                    density: .list
-                )
-                .frame(minHeight: 96)
-            case .error:
-                IndexEmptyState(
-                    title: "无法转换",
-                    systemImage: "exclamationmark.triangle",
-                    message: workspace.error ?? "请检查输入内容。",
-                    density: .list
-                )
-                .frame(minHeight: 96)
-            case .value:
-                IndexHeroStat(value: output, copyable: true)
-            }
-        }
-    }
-
-    private enum ResultState: Hashable {
-        case empty
-        case error
-        case value
-    }
-
-    private var resultStateID: ResultState {
-        if workspace.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return .empty
-        }
-        if workspace.error != nil || output == IndexEmptyStateCopy.notAvailable {
-            return .error
-        }
-        return .value
-    }
-
-    private func changeMode(to newMode: String) {
-        guard newMode != workspace.mode else {
-            return
-        }
-
-        let nextInput = ConverterModeBackfill.currentValidOutput(
-            input: workspace.input,
-            currentMode: workspace.mode,
-            hasError: workspace.error != nil,
-            isEmptyInput: { normalizedInput($0, mode: workspace.mode).isEmpty },
-            convert: convert
-        )
-
-        workspace.mode = newMode
-        if let nextInput {
-            workspace.input = nextInput
-        }
-        normalizeRomanCase()
-        validate()
-    }
-
-    private func clear() {
-        workspace.input = ""
-        workspace.error = nil
-    }
-
-    private func normalizeRomanCase() {
-        guard workspace.mode == "toNum" else { return }
-        let uppercased = workspace.input.uppercased()
-        if uppercased != workspace.input {
-            workspace.input = uppercased
-        }
-    }
-
-    private func normalizedInput(_ value: String, mode _: String) -> String {
-        value.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func convert(_ value: String, mode currentMode: String) throws -> String {
-        let normalized = normalizedInput(value, mode: currentMode)
-        guard !normalized.isEmpty else {
-            throw IndexConverterFailure.invalidInput
-        }
-
-        if currentMode == "toRoman" {
-            return try RomanNumeralConverter.validatedRoman(fromArabic: normalized)
-        }
-
-        if currentMode == "toNum" {
-            return String(try RomanNumeralConverter.validatedNumber(fromRoman: normalized))
-        }
-
-        throw IndexConverterFailure.invalidInput
     }
 
     private func validate() {
-        guard !workspace.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            workspace.error = nil
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            error = nil
+            output = nil
             return
         }
         do {
-            _ = try convert(workspace.input, mode: workspace.mode)
-            workspace.error = nil
+            output = try convert(input, mode: mode)
+            error = nil
         } catch let issue as RomanNumeralConverter.ValidationIssue {
-            workspace.error = issue.errorDescription
+            output = nil
+            error = issue.errorDescription
         } catch {
-            workspace.error = "罗马数字转换失败。"
+            output = nil
+            self.error = "罗马数字转换失败。"
         }
     }
+}
 
+final class RomanNumeralPageController: ToolPageController {
+    private let workspace: RomanNumeralToolWorkspaceModel
+    private let input: ToolInputView
+    override var initialFocus: NSView? { input.field }
+    override func didFocusField() { input.setFocused(true) }
+
+    init(workspace: RomanNumeralToolWorkspaceModel) {
+        self.workspace = workspace
+        input = ToolInputView("例如 2024 或 MMXXIV") {
+            if !ExactUTF8Identity.isExactlyEqual(workspace.input, $0) { workspace.input = $0 }
+        }
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let page = ToolPageView("罗马数字", subtitle: "阿拉伯数字与罗马数字互转。", semantic: .naturalHeightShortResultPanel)
+        let options = NumberConversionOptions(items: [("toRoman", "数字 → 罗马"), ("toNum", "罗马 → 数字")]) { [workspace] id in
+            if workspace.mode != id { workspace.mode = id }
+        }
+        page.addSection(options, height: options.intrinsicContentSize.height)
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) { [workspace] in
+            workspace.input = ""
+        }
+        page.addSection(ToolPanelView("输入", content: input, accessory: clear)) { [input] width in
+            ToolPanelView.height(forContent: input.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
+        }
+        let content = ToolSurface()
+        let status = ToolResultStatus()
+        let value = NumberConversionValue(owner: self)
+        for child in [status as NSView, value] {
+            child.autoresizingMask = [.width, .height]
+            content.addSubview(child)
+        }
+        let result = ToolPanelView("结果", content: content)
+        page.addSection(result, height: ToolPanelView.height(forContent: 96))
+        view = page
+        workspace.$mode.sink { [weak self, weak options] mode in
+            options?.select(mode, reduceMotion: self?.reduceMotion ?? true)
+        }.store(in: &observations)
+        workspace.$input.sink { [weak input, weak clear] text in
+            input?.display(text)
+            clear?.isEnabled = !text.isEmpty
+        }.store(in: &observations)
+        workspace.$output.combineLatest(workspace.$error)
+            .sink { [weak input, weak page, weak result, weak status, weak value] output, error in
+                guard let page, let result, let status, let value else { return }
+                if input?.error != error { input?.error = error }
+                value.isHidden = output == nil || error != nil
+                status.isHidden = !value.isHidden
+                let height: CGFloat
+                if let error {
+                    status.display(error, title: "无法转换", icon: "exclamationmark.triangle")
+                    height = max(96, status.intrinsicContentSize.height)
+                } else if let output {
+                    value.display(output)
+                    height = value.height(forWidth: result.bounds.width)
+                } else {
+                    status.display("输入数字或罗马数字后自动转换。", title: "等待输入", icon: "arrow.left.arrow.right")
+                    height = max(96, status.intrinsicContentSize.height)
+                }
+                page.setSectionHeight(result, height: ToolPanelView.height(forContent: height))
+                page.needsLayout = true
+            }.store(in: &observations)
+    }
 }

@@ -222,19 +222,21 @@ extension ToolRegistry {
                     ToolAlias("八进制", matching: ["octal"]),
                     ToolAlias("十进制", matching: ["decimal"]),
                     ToolAlias("十六进制", matching: ["hex", "hexadecimal"])
-                ]
-            ) {
-                IndexBaseConverterPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    IntegerBasePageController(workspace: repository.model(for: IntegerBaseToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: RomanNumeralToolWorkspaceModel.toolID,
                 title: "罗马数字",
                 categoryID: .converter,
                 systemImage: "building.columns",
-                keywords: ["roman", "numeral", "convert"]
-            ) {
-                IndexRomanPage()
-            },
+                keywords: ["roman", "numeral", "convert"],
+                pageFactory: .native { repository in
+                    RomanNumeralPageController(workspace: repository.model(for: RomanNumeralToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: CaseConverterToolWorkspaceModel.toolID,
                 title: "大小写转换",
@@ -546,10 +548,11 @@ extension ToolRegistry {
                 title: "数学计算",
                 categoryID: .utility,
                 systemImage: "function",
-                keywords: ["math", "evaluate", "calculate", "expression"]
-            ) {
-                IndexMathPage()
-            },
+                keywords: ["math", "evaluate", "calculate", "expression"],
+                pageFactory: .native { repository in
+                    MathPageController(workspace: repository.model(for: MathToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: TextStatisticsWorkspaceModel.toolID,
                 title: "文本统计",
