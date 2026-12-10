@@ -1,4 +1,5 @@
-import SwiftUI
+import AppKit
+import Combine
 import XToolsCore
 
 @MainActor
@@ -95,170 +96,181 @@ struct RegexWorkspaceInput: Equatable {
     }
 }
 
-private enum RegexResultMotionIntent: Equatable {
-    case clear
-    case immediate
-}
+final class RegexPageController: ToolPageController {
+    private let workspace: RegexToolWorkspaceModel
+    private var execution: RegexExecutionSession { workspace.execution }
+    private var lastInput: RegexWorkspaceInput
+    private var refreshPending = false
+    private var copyTask: Task<Void, Never>?
+    private weak var pair: RegexPanePair?
+    private var selectedMatchIndex: Int?
+    private var scrollRequestToken = 0
 
-struct IndexRegexPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: RegexToolWorkspaceModel.key) { workspace, _ in
-            IndexRegexWorkspaceContent(
-                workspace: workspace,
-                execution: workspace.execution
-            )
-        }
+    private lazy var pattern = ToolInputView(#"示例：\b\w+@\w+\.\w+\b"#) { [weak self] in
+        self?.workspace.pattern = $0
     }
-}
+    private lazy var editor = ToolTextEditor(placeholder: "粘贴待匹配文本…", semantic: .regexResultWorkspace) {
+        [weak self] value in
+        guard let self, entryGeneration > 0 else { return }
+        workspace.text = value
+    }
+    private lazy var preset = RegexOptionsMenu(
+        title: "预设", options: RegexMatcher.presets.map { ($0.id, $0.title) }
+    ) { [weak self] id in
+        guard let self, entryGeneration > 0,
+              let preset = RegexMatcher.presets.first(where: { $0.id == id }) else { return }
+        endComposition()
+        workspace.applyPreset(preset)
+        settleContent(pattern)
+    }
+    private lazy var flags = RegexOptionsMenu(title: "g", options: [
+        ("g", "全局匹配 (g)"), ("i", "忽略大小写 (i)"), ("m", "多行模式 (m)"),
+        ("s", "点号匹配换行 (s)"), ("x", "允许注释与空白 (x)")
+    ]) { [weak self] key in
+        guard let self, entryGeneration > 0, let flag = key.first else { return }
+        var selected = Set(workspace.flags)
+        if !selected.insert(flag).inserted { selected.remove(flag) }
+        workspace.flags = RegexMatcher.normalizeFlagsForUI(String("gimsx".filter { selected.contains($0) }))
+    }
+    private lazy var panel = RegexPatternPanel(owner: self, input: pattern, flags: flags)
+    private lazy var clear = ToolActionButton("清空工作区", symbol: IndexActionSymbol.clear, style: .quiet) {
+        [weak self] in
+        guard let self else { return }
+        endComposition()
+        editor.clear()
+        workspace.clear()
+        refresh()
+    }
+    private lazy var copyButton: ToolActionButton = ToolActionButton(
+        "复制匹配结果", symbol: IndexActionSymbol.copy, style: .secondary
+    ) { [weak self] in
+        guard let self, report != nil else { return }
+        copyTask?.cancel()
+        copyTask = copyPreparedText(from: copyButton, prepareText: prepareCopyText)
+    }
 
-private struct IndexRegexWorkspaceContent: View {
-    @ObservedObject var workspace: RegexToolWorkspaceModel
-    @ObservedObject var execution: RegexExecutionSession
+    init(workspace: RegexToolWorkspaceModel) {
+        self.workspace = workspace
+        lastInput = RegexWorkspaceInput(workspace: workspace)
+        super.init(nibName: nil, bundle: nil)
+    }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var displayedReport: RegexMatcher.Report?
-    @State private var resultMotionIntent = RegexResultMotionIntent.immediate
-    /// 正文里被定位的匹配（0 起）；再次点击同一行取消。
-    @State private var selectedMatchIndex: Int?
-    @State private var scrollRequest: IndexTextAreaScrollRequest?
-    @State private var scrollRequestToken = 0
-    @State private var isPatternFocused = false
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    var body: some View {
-        IndexPage(
-            "正则测试",
-            subtitle: "使用 ICU 引擎实时测试正则并高亮匹配。",
-            workspaceSemantic: .regexResultWorkspace
-        ) {
-            // 宽窗左右分栏（regex101 式）：左 = 表达式 + 匹配详情，右 = 测试文本。
-            // 窄窗上下堆叠，结果列表与文本各自内部滚动。
-            IndexPairLayout(collapseWidth: 720, fillsHeight: true, leading: {
-                IndexPanel(
-                    "正则表达式",
-                    content: {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 8) {
-                                Text("/")
-                                    .font(ToolTypography.body)
-                                    .foregroundStyle(ToolTheme.textSecondary)
+    override func loadView() {
+        let page = ToolPageView("正则测试", subtitle: "使用 ICU 引擎实时测试正则并高亮匹配。", semantic: .regexResultWorkspace)
+        let actions = ToolButtonStrip()
+        actions.addSubview(preset)
+        actions.addSubview(clear)
+        let leading = ToolPanelView("正则表达式", content: panel, accessory: actions)
+        let trailing = ToolPanelView("测试文本", content: editor, accessory: copyButton)
+        let pair = RegexPanePair(leading, trailing, controls: panel)
+        self.pair = pair
+        page.addSection(pair)
+        view = page
+        panel.matches.onSelect = { [weak self] index in self?.selectMatch(index) }
+        workspace.objectWillChange.merge(with: execution.objectWillChange)
+            .sink { [weak self] in self?.scheduleRefresh() }.store(in: &observations)
+        updateInteraction()
+    }
 
-                                IndexTextInput(
-                                    placeholder: #"示例：\b\w+@\w+\.\w+\b"#,
-                                    text: $workspace.pattern,
-                                    embedsFlat: true,
-                                    onFocusChange: { isPatternFocused = $0 }
-                                )
-                                .toolFieldSurface(focused: isPatternFocused)
+    override func setEntryGeneration(_ generation: Int) {
+        guard generation != entryGeneration else { return }
+        super.setEntryGeneration(generation)
+        if isViewLoaded { updateInteraction() }
+    }
 
-                                Text("/")
-                                    .font(ToolTypography.body)
-                                    .foregroundStyle(ToolTheme.textSecondary)
-
-                                flagMenu
-                            }
-                            .indexWorkspaceDiagnostic(error)
-
-                            // 状态与统计同行呈现（窄窗自动换行），统计不再占据独立盒面。
-                            ViewThatFits(in: .horizontal) {
-                                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                                    RegexResultStatus(text: resultStatus.text, tone: resultStatus.tone)
-
-                                    if let report = presentedReport {
-                                        Spacer(minLength: 16)
-                                        RegexResultSummary(stats: stats(for: report))
-                                    }
-                                }
-
-                                VStack(alignment: .leading, spacing: 10) {
-                                    RegexResultStatus(text: resultStatus.text, tone: resultStatus.tone)
-
-                                    if let report = presentedReport {
-                                        RegexResultSummary(stats: stats(for: report))
-                                    }
-                                }
-                            }
-
-                            if let report = presentedReport {
-                                if !report.matches.isEmpty {
-                                    ScrollView {
-                                        RegexMatchList(matches: report.matches, valueMotion: .immediate, selectedIndex: selectedMatchIndex, onSelect: selectMatch)
-                                            .toolTransition(resultTransition, reduceMotion: reduceMotion)
-                                    }
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                }
-                            }
-                        }
-                    },
-                    accessory: {
-                        HStack(spacing: 8) {
-                            ToolMenu(
-                                triggerTitle: activePresetTitle,
-                                items: presetMenuItems,
-                                selection: presetSelection,
-                                presentation: .popover
-                            )
-                            .accessibilityLabel("正则预设，当前为\(activePresetTitle == "预设" ? "自定义" : activePresetTitle)")
-
-                            ToolButton(
-                                "清空工作区",
-                                systemImage: IndexActionSymbol.clear,
-                                role: .quiet,
-                                size: .compact28,
-                                isEnabled: workspace.hasAnyContent,
-                                help: "清空工作区",
-                                action: clearWorkspace
-                            )
-                        }
-                    }
-                )
-                .verticallyFilling()
-            }, trailing: {
-                IndexPanel(
-                    "测试文本",
-                    content: {
-                        IndexWorkspaceTextArea(
-                            placeholder: "粘贴待匹配文本…",
-                            text: $workspace.text,
-                            minHeight: 56,
-                            fillsHeight: true,
-                            temporaryHighlights: temporaryHighlights,
-                            scrollRequest: scrollRequest,
-                            workspaceSemantic: .regexResultWorkspace
-                        )
-                    },
-                    accessory: {
-                        ToolCopyButton(
-                            text: "", title: "复制匹配结果",
-                            prepareText: report == nil ? nil : prepareCopyText
-                        )
-                    }
-                )
-                .verticallyFilling()
-            })
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    private func updateInteraction() {
+        let live = entryGeneration > 0
+        flags.font = ToolFonts.monoLabel
+        panel.setLive(live)
+        preset.isEnabled = live
+        editor.textView.isEditable = live
+        editor.textView.isSelectable = live
+        guard live else {
+            preset.menu?.cancelTracking()
+            copyTask?.cancel()
+            editor.textView.invalidateDroppedFile()
+            return
         }
-        .onAppear {
-            displayedReport = report
-            workspace.restoreResultIfNeeded()
-        }
-        .onChange(of: workspaceInput) { _, input in
-            handleWorkspaceInputChange(input)
-        }
-        .onChange(of: execution.state.result) { _, result in
-            present(result?.report)
+        workspace.restoreResultIfNeeded()
+        if execution.state == .idle, !workspace.pattern.isEmpty, workspaceInput == lastInput { schedule(lastInput) }
+        refresh()
+    }
+
+    private func endComposition() {
+        if let field = pattern.field.currentEditor() as? NSTextView, field.hasMarkedText() { field.unmarkText() }
+        if editor.textView.hasMarkedText() { editor.textView.unmarkText() }
+    }
+
+    private func scheduleRefresh() {
+        guard !refreshPending else { return }
+        refreshPending = true
+        // 等预设的表达式、正文和标志全部写入后，只为这组输入启动一次匹配。
+        Task { @MainActor [weak self] in
+            guard let self, refreshPending else { return }
+            refresh()
         }
     }
 
-    /// 正文高亮：整匹配铺底色，被选中的匹配加强底色并加下划线；
-    /// 捕获组按组序在调色板中循环取色（与匹配列表前景同色）。
-    private var temporaryHighlights: IndexTextAreaTemporaryHighlights? {
-        guard let result = matchingResult else { return nil }
+    private func refresh() {
+        refreshPending = false
+        let input = workspaceInput
+        if lastInput != input {
+            lastInput = input
+            copyTask?.cancel()
+            copyButton.resetCopyFeedback()
+            schedule(input)
+        }
+        pattern.display(input.pattern)
+        editor.display(input.text)
+        let active = workspace.activePreset
+        preset.display(title: active?.title ?? "预设", label: "正则预设，当前为\(active?.title ?? "自定义")") {
+            active?.id == $0
+        }
+        let label = input.flags.isEmpty ? "无" : input.flags
+        flags.display(title: label, label: "正则标志，当前为 \(label)") { input.flags.contains($0) }
+        clear.isEnabled = workspace.hasAnyContent
+        copyButton.isEnabled = report != nil
+        if report == nil { selectedMatchIndex = nil }
+        let status = resultStatus
+        panel.display(error: error, message: status.text, tint: NSColor(status.tone.tint), stats: report.map(stats(for:)) ?? [])
+        panel.matches.display(report?.matches ?? [], selected: selectedMatchIndex)
+        refreshHighlights()
+        panel.superview?.needsLayout = true
+        pair?.needsLayout = true
+    }
 
-        return RegexHighlightProjection.make(
-            report: result.report,
-            sourceText: result.sourceText,
-            selectedMatchIndex: selectedMatchIndex
-        )
+    private func schedule(_ input: RegexWorkspaceInput) {
+        if execution.state != .idle { execution.invalidate() }
+        guard !input.pattern.isEmpty else {
+            workspace.debouncer.cancel()
+            return
+        }
+        workspace.debouncer.schedule(workspace.inputDebounce.delay()) { [execution] in
+            execution.run(pattern: input.pattern, text: input.text, flags: input.flags)
+        }
+    }
+
+    private func refreshHighlights() {
+        editor.refreshTemporaryHighlights(matchingResult.map {
+            RegexHighlightProjection.make(report: $0.report, sourceText: $0.sourceText, selectedMatchIndex: selectedMatchIndex)
+        })
+    }
+
+    private func selectMatch(_ index: Int) {
+        guard entryGeneration > 0, let result = matchingResult, result.report.matches.indices.contains(index) else { return }
+        selectedMatchIndex = selectedMatchIndex == index ? nil : index
+        panel.matches.select(selectedMatchIndex)
+        refreshHighlights()
+        guard selectedMatchIndex != nil else { return }
+        let match = result.report.matches[index]
+        guard let range = RegexHighlightProjection.range(
+            exact: match.utf16Range, start: match.index, end: match.end, in: result.sourceText
+        ), range.length > 0 else { return }
+        scrollRequestToken &+= 1
+        editor.scrollToVisibleIfRequested(.init(token: scrollRequestToken, utf16Range: range))
     }
 
     private var resultStatus: (text: String, tone: IndexBadgeTone) {
@@ -292,146 +304,6 @@ private struct IndexRegexWorkspaceContent: View {
         RegexWorkspaceInput(workspace: workspace)
     }
 
-    private func handleWorkspaceInputChange(_ input: RegexWorkspaceInput) {
-        switch resultMotionIntent {
-        case .clear where input == RegexWorkspaceInput(pattern: "", flags: "g", text: ""):
-            break
-        default:
-            resultMotionIntent = .immediate
-        }
-        schedule(input)
-    }
-
-    private func schedule(_ input: RegexWorkspaceInput) {
-        execution.invalidate()
-        guard !workspace.pattern.isEmpty else {
-            workspace.debouncer.cancel()
-            return
-        }
-
-        let patternSnapshot = input.pattern
-        let textSnapshot = input.text
-        let flagsSnapshot = input.flags
-        workspace.debouncer.schedule(workspace.inputDebounce.delay()) {
-            execution.run(pattern: patternSnapshot, text: textSnapshot, flags: flagsSnapshot)
-        }
-    }
-
-    private func clearWorkspace() {
-        resultMotionIntent = .clear
-        withToolAnimation(ToolMotion.Preset.resultPresenceExit, reduceMotion: reduceMotion) {
-            workspace.clear()
-        }
-    }
-
-    /// 点击匹配行：在正文中定位该匹配（再次点击取消）。滚动经一次性
-    /// token 请求下发给 AppKit 文本视图，避免在 onChange 里持续滚动。
-    private func selectMatch(_ index: Int) {
-        guard let result = matchingResult,
-              result.report.matches.indices.contains(index) else {
-            return
-        }
-
-        if selectedMatchIndex == index {
-            selectedMatchIndex = nil
-            return
-        }
-
-        selectedMatchIndex = index
-        let match = result.report.matches[index]
-        let range = RegexHighlightProjection.range(
-            exact: match.utf16Range,
-            start: match.index,
-            end: match.end,
-            in: result.sourceText
-        )
-        guard let range, range.length > 0 else { return }
-        scrollRequestToken &+= 1
-        scrollRequest = IndexTextAreaScrollRequest(token: scrollRequestToken, utf16Range: range)
-    }
-
-    private func present(_ candidate: RegexMatcher.Report?) {
-        selectedMatchIndex = nil
-        guard let candidate,
-              candidate == report else {
-            switch resultMotionIntent {
-            case .clear:
-                withToolAnimation(ToolMotion.Preset.resultPresenceExit, reduceMotion: reduceMotion) {
-                    displayedReport = nil
-                }
-            case .immediate:
-                displayedReport = nil
-            }
-            return
-        }
-
-        displayedReport = candidate
-    }
-
-    private var resultTransition: AnyTransition {
-        switch resultMotionIntent {
-        case .clear:
-            ToolMotion.Transition.modeContent
-        case .immediate:
-            .identity
-        }
-    }
-
-    private var activePresetTitle: String {
-        workspace.activePreset?.title ?? "预设"
-    }
-
-    private var presetMenuItems: [ToolMenuItem<String>] {
-        RegexMatcher.presets.map {
-            ToolMenuItem(id: $0.id, title: $0.title, systemImage: "text.badge.checkmark")
-        }
-    }
-
-    private var presetSelection: Binding<String> {
-        Binding(
-            get: { workspace.activePreset?.id ?? "" },
-            set: { id in
-                guard let preset = RegexMatcher.presets.first(where: { $0.id == id }) else { return }
-                withToolAnimation(ToolMotion.Preset.controlFeedback, reduceMotion: reduceMotion) {
-                    workspace.applyPreset(preset)
-                }
-            }
-        )
-    }
-
-    private var flagMenu: some View {
-        ToolMultiSelectMenu(
-            triggerTitle: activeFlagsLabel,
-            items: [
-                ToolMenuItem(id: Character("g"), title: "全局匹配 (g)"),
-                ToolMenuItem(id: Character("i"), title: "忽略大小写 (i)"),
-                ToolMenuItem(id: Character("m"), title: "多行模式 (m)"),
-                ToolMenuItem(id: Character("s"), title: "点号匹配换行 (s)"),
-                ToolMenuItem(id: Character("x"), title: "允许注释与空白 (x)")
-            ],
-            selection: flagSelection
-        )
-        .accessibilityLabel("正则标志，当前为 \(activeFlagsLabel)")
-    }
-
-    private var flagSelection: Binding<Set<Character>> {
-        Binding(
-            get: { Set(workspace.flags) },
-            set: { selected in
-                let ordered = "gimsx".filter { selected.contains($0) }
-                workspace.flags = normalizeFlagOrder(String(ordered))
-            }
-        )
-    }
-
-    private var activeFlagsLabel: String {
-        workspace.flags.isEmpty ? "无" : workspace.flags
-    }
-
-    private func normalizeFlagOrder(_ value: String) -> String {
-        RegexMatcher.normalizeFlagsForUI(value)
-    }
-
     private func stats(for report: RegexMatcher.Report) -> [(String, String)] {
         // 匹配数已由状态行播报，这里只保留非零的捕获/命名组/覆盖字符，
         // 避免零值统计在结果区占位。
@@ -446,14 +318,6 @@ private struct IndexRegexWorkspaceContent: View {
             entries.append(("字符", "\(report.statistics.matchedCharacterCount)"))
         }
         return entries
-    }
-
-    private var presentedReport: RegexMatcher.Report? {
-        guard let displayedReport,
-              displayedReport == report else {
-            return nil
-        }
-        return displayedReport
     }
 
     private func prepareCopyText() async -> String? {
@@ -518,5 +382,40 @@ enum RegexHighlightProjection {
             in: text,
             characterRanges: [.init(start: start, end: end)]
         ).first
+    }
+}
+
+private final class RegexPanePair: ToolSurface {
+    private let leading: NSView
+    private let trailing: NSView
+    private let controls: RegexPatternPanel
+
+    init(_ leading: NSView, _ trailing: NSView, controls: RegexPatternPanel) {
+        self.controls = controls
+        self.leading = leading
+        self.trailing = trailing
+        super.init(frame: .zero)
+        addSubview(leading)
+        addSubview(trailing)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let gap: CGFloat = 14
+        if bounds.width >= 720 {
+            let width = (bounds.width - gap) / 2
+            leading.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
+            trailing.frame = leading.frame.offsetBy(dx: width + gap, dy: 0)
+        } else {
+            let width = max(0, bounds.width - 2 * IndexPanelMetrics.contentPadding)
+            let natural = ToolPanelView.height(forContent: controls.naturalHeight(width: width))
+            let maximum = min(bounds.height * 0.55, bounds.height - 148 - gap)
+            let height = max(132, min(natural, maximum))
+            leading.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
+            trailing.frame = NSRect(x: 0, y: height + gap, width: bounds.width, height: max(148, bounds.height - gap - height))
+        }
     }
 }

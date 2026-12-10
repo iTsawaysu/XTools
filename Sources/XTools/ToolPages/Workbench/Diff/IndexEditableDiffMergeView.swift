@@ -1,9 +1,19 @@
 import AppKit
-import SwiftUI
 import XToolsCore
 
-struct IndexEditableDiffMergeView: NSViewRepresentable {
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
+/// 分栏显示值可能已经规范化或折叠，源文档始终由工作区提供。
+@MainActor
+struct DiffTextSource {
+    let get: () -> String
+    let set: (String) -> Void
+
+    var text: String {
+        get { get() }
+        nonmutating set { set(newValue) }
+    }
+}
+
+final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
     /// 左右编辑器的角色标识，供 `DifferenceHunk` 的侧别查询与协调器的
     /// UI 标签共用。
     enum Side {
@@ -74,97 +84,36 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
         return planned
     }
 
-    @Binding var left: String
-    @Binding var right: String
-    let leftPlaceholder: String
-    let rightPlaceholder: String
-    let leftAccessibilityLabel: String
-    let rightAccessibilityLabel: String
-    let leftDisplayText: String?
-    let rightDisplayText: String?
-    let rows: [DiffAlignedRow]
-    let syntax: IndexDiffSyntax
-    let foldUnchanged: Bool
-    var differenceNavigationRequest: DiffDifferenceNavigationRequest? = nil
-    var onFileDropDiagnostic: ((String?) -> Void)? = nil
-    var onDifferenceNavigationChange: ((DiffDifferenceNavigationProgress) -> Void)? = nil
+    let coordinator: Coordinator
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(left: $left, right: $right)
-    }
-
-    func makeNSView(context: Context) -> NSView {
-        let hostView = IndexEditableDiffScrollHostView()
-        hostView.isPageActive = entryGeneration > 0
-        hostView.onNavigateDifference = { [weak coordinator = context.coordinator] forward in
+    init(left: DiffTextSource, right: DiffTextSource, leftPlaceholder: String, rightPlaceholder: String,
+         leftAccessibilityLabel: String, rightAccessibilityLabel: String) {
+        coordinator = Coordinator(left: left, right: right)
+        super.init(frame: .zero)
+        coordinator.hostView = self
+        coordinator.outerScrollView = outerScrollView
+        onNavigateDifference = { [weak coordinator] forward in
             coordinator?.navigateDifference(forward: forward)
         }
-        let splitView = IndexEditableDiffPanePairView()
-        hostView.splitView = splitView
-        context.coordinator.hostView = hostView
-        context.coordinator.outerScrollView = hostView.outerScrollView
-        context.coordinator.onDifferenceNavigationChange = onDifferenceNavigationChange
-        context.coordinator.onFileDropDiagnostic = onFileDropDiagnostic
-        hostView.onLayout = { [weak coordinator = context.coordinator] in
-            coordinator?.refreshEditorLayout()
-        }
-        let leftEditor = context.coordinator.makeEditor(
-            side: .left,
-            placeholder: leftPlaceholder,
-            accessibilityLabel: leftAccessibilityLabel
+        onLayout = { [weak coordinator] in coordinator?.refreshEditorLayout() }
+        splitView.installPanes(
+            coordinator.makeEditor(side: .left, placeholder: leftPlaceholder, accessibilityLabel: leftAccessibilityLabel),
+            coordinator.makeEditor(side: .right, placeholder: rightPlaceholder, accessibilityLabel: rightAccessibilityLabel)
         )
-        let rightEditor = context.coordinator.makeEditor(
-            side: .right,
-            placeholder: rightPlaceholder,
-            accessibilityLabel: rightAccessibilityLabel
-        )
-
-        splitView.installPanes(leftEditor, rightEditor)
-
-        context.coordinator.update(
-            left: leftDisplayText ?? left,
-            right: rightDisplayText ?? right,
-            rows: rows,
-            syntax: syntax,
-            foldUnchanged: foldUnchanged
-        )
-        return hostView
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        guard let hostView = view as? IndexEditableDiffScrollHostView else {
-            return
-        }
-        hostView.isPageActive = entryGeneration > 0
-        context.coordinator.left = $left
-        context.coordinator.right = $right
-        context.coordinator.hostView = hostView
-        context.coordinator.outerScrollView = hostView.outerScrollView
-        context.coordinator.onDifferenceNavigationChange = onDifferenceNavigationChange
-        context.coordinator.onFileDropDiagnostic = onFileDropDiagnostic
-        context.coordinator.updateAccessibilityLabels(
-            left: leftAccessibilityLabel,
-            right: rightAccessibilityLabel
-        )
-        context.coordinator.update(
-            left: leftDisplayText ?? left,
-            right: rightDisplayText ?? right,
-            rows: rows,
-            syntax: syntax,
-            foldUnchanged: foldUnchanged
-        )
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-        if let request = differenceNavigationRequest,
-           request.id != context.coordinator.lastNavigationRequestID {
-            context.coordinator.lastNavigationRequestID = request.id
-            context.coordinator.navigateDifference(forward: request.forward)
-        }
+    func setLive(_ live: Bool) {
+        isPageActive = live
+        coordinator.updateEditingState()
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
-        var left: Binding<String>
-        var right: Binding<String>
+        let left: DiffTextSource
+        let right: DiffTextSource
         var onFileDropDiagnostic: ((String?) -> Void)?
 
         private weak var leftTextView: NSTextView?
@@ -215,7 +164,6 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
         private var lastFocusedSide: Side = .left
         private var isApplyingNavigationSelection = false
         var onDifferenceNavigationChange: ((DiffDifferenceNavigationProgress) -> Void)?
-        var lastNavigationRequestID = 0
 
         // Wave 2 locating wash: one block wash plus one slot-mark deepening
         // per pane. Bumping the generation per successful jump keeps each
@@ -238,7 +186,7 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
         private let leftUndo = IndexPrivateUndoStack()
         private let rightUndo = IndexPrivateUndoStack()
 
-        init(left: Binding<String>, right: Binding<String>) {
+        init(left: DiffTextSource, right: DiffTextSource) {
             self.left = left
             self.right = right
         }
@@ -271,13 +219,13 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
             textView.setAccessibilityLabel(accessibilityLabel ?? side.defaultAccessibilityLabel)
 
             let dropHandler: (String) -> Void = { [weak self] content in
-                guard let self else { return }
+                guard let self, hostView?.isPageActive != false else { return }
                 switch side {
                 case .left:
-                    self.left.wrappedValue = content
+                    self.left.text = content
                     self.setText(content, source: content, in: self.leftTextView, allowActiveEditorOverride: true)
                 case .right:
-                    self.right.wrappedValue = content
+                    self.right.text = content
                     self.setText(content, source: content, in: self.rightTextView, allowActiveEditorOverride: true)
                 }
                 self.refreshPlaceholders()
@@ -367,9 +315,21 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
             return container
         }
 
-        func updateAccessibilityLabels(left: String, right: String) {
-            leftTextView?.setAccessibilityLabel(left)
-            rightTextView?.setAccessibilityLabel(right)
+        func endEditsBeforeClearing() {
+            for case let editor as IndexDiffTextView in [leftTextView, rightTextView] {
+                editor.invalidateDroppedFile()
+                if editor.hasMarkedText() { editor.unmarkText() }
+            }
+        }
+
+        fileprivate func updateEditingState() {
+            let active = hostView?.isPageActive != false
+            let editable = active && leftFoldPlaceholders.isEmpty && rightFoldPlaceholders.isEmpty
+            for editor in [leftTextView, rightTextView].compactMap({ $0 }) {
+                if !active { (editor as? IndexDiffTextView)?.invalidateDroppedFile() }
+                if editor.isEditable != editable { editor.isEditable = editable }
+                if editor.isSelectable != active { editor.isSelectable = active }
+            }
         }
 
         func update(left: String, right: String, rows: [DiffAlignedRow], syntax: IndexDiffSyntax, foldUnchanged: Bool) {
@@ -381,8 +341,8 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
             currentSyntax = syntax
             latestLeftDisplayText = left
             latestRightDisplayText = right
-            latestLeftSource = self.left.wrappedValue
-            latestRightSource = self.right.wrappedValue
+            latestLeftSource = self.left.text
+            latestRightSource = self.right.text
             render()
         }
 
@@ -421,8 +381,7 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
             // Editing stays blocked only while some region is collapsed; once
             // every region is expanded the editors accept keystrokes again.
             let hasCollapsedRegion = !leftFoldPlaceholders.isEmpty || !rightFoldPlaceholders.isEmpty
-            leftTextView?.isEditable = !hasCollapsedRegion
-            rightTextView?.isEditable = !hasCollapsedRegion
+            updateEditingState()
 
             let freshComposedLeft = !ExactUTF8Identity.isExactlyEqual(composition.leftText, latestAppliedLeftText)
             let freshComposedRight = !ExactUTF8Identity.isExactlyEqual(composition.rightText, latestAppliedRightText)
@@ -434,13 +393,13 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
             let overrideFoldProjection = hasCollapsedRegion
             setText(
                 composition.leftText,
-                source: self.left.wrappedValue,
+                source: self.left.text,
                 in: leftTextView,
                 allowActiveEditorOverride: (overrideFresh && freshComposedLeft) || overrideFoldProjection
             )
             setText(
                 composition.rightText,
-                source: self.right.wrappedValue,
+                source: self.right.text,
                 in: rightTextView,
                 allowActiveEditorOverride: (overrideFresh && freshComposedRight) || overrideFoldProjection
             )
@@ -482,7 +441,7 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
         // MARK: Difference navigation
 
         func navigateDifference(forward: Bool) {
-            guard let textView = navigationTextView(), !differenceHunks.isEmpty else {
+            guard hostView?.isPageActive != false, let textView = navigationTextView(), !differenceHunks.isEmpty else {
                 return
             }
             let preferredSide: Side = textView === rightTextView ? .right : .left
@@ -757,15 +716,15 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard !isApplyingProgrammaticText, let textView = notification.object as? NSTextView else {
+            guard hostView?.isPageActive != false, !isApplyingProgrammaticText, let textView = notification.object as? NSTextView else {
                 return
             }
 
             clearDecorations()
             if textView === leftTextView {
-                left.wrappedValue = textView.string
+                left.text = textView.string
             } else if textView === rightTextView {
-                right.wrappedValue = textView.string
+                right.text = textView.string
             }
             refreshPlaceholders()
             refreshEditorLayout()
@@ -783,18 +742,18 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
 
         private func applyLatestDisplay(to textView: NSTextView) {
             if textView === leftTextView {
-                guard ExactUTF8Identity.isExactlyEqual(latestLeftSource, left.wrappedValue) else { return }
+                guard ExactUTF8Identity.isExactlyEqual(latestLeftSource, left.text) else { return }
                 setText(
                     latestLeftDisplayText,
-                    source: left.wrappedValue,
+                    source: left.text,
                     in: textView,
                     allowActiveEditorOverride: true
                 )
             } else if textView === rightTextView {
-                guard ExactUTF8Identity.isExactlyEqual(latestRightSource, right.wrappedValue) else { return }
+                guard ExactUTF8Identity.isExactlyEqual(latestRightSource, right.text) else { return }
                 setText(
                     latestRightDisplayText,
-                    source: right.wrappedValue,
+                    source: right.text,
                     in: textView,
                     allowActiveEditorOverride: true
                 )
@@ -971,7 +930,7 @@ struct IndexEditableDiffMergeView: NSViewRepresentable {
         /// A1 缓存门：rows 身份与两侧 buffer revision 都未变时，freshness
         /// 结论与 decorations 是纯派生数据，直接复用——跳过 rowsMatchVisibleText
         /// 的全文拆行比对与 DiffEditorDecorations 重建（这两步原本在每次
-        /// SwiftUI body 触发的 updateNSView → render 路径上都按 O(全文) 执行）。
+        /// 刷新触发的 render 路径上都按 O(全文) 执行）。
         /// 失效条件覆盖：文本编辑（revision 变化）与 diff 行集替换（rows
         /// 身份变化）。窗口尺寸/可见范围不参与失效——视口裁剪由
         /// applyDecorations(to:) 的 span 门负责，这里不缓存任何视口相关

@@ -231,9 +231,12 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         let workspace = repository.model(for: DiffHubWorkspaceModel.key)
         let entryHint = HubSegmentEntryHint()
         entryHint.request = .init(toolID: "diff", segment: "json")
-        let hosting = NSHostingView(rootView: IndexDiffHubPage()
-            .environmentObject(repository)
-            .environmentObject(entryHint))
+        let tool = try #require(ToolRegistry.default.tool(for: "diff"))
+        let controller = try #require(tool.makePage(in: repository, hint: entryHint) as? ToolPageController)
+        controller.reduceMotion = true
+        let hosting = controller.view
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

@@ -76,7 +76,9 @@ final class ToolPageView: ToolSurface {
     private let chrome: IndexPageChrome
     private(set) var scrollView: NSScrollView?
     private var scrollerArrival: Task<Void, Never>?
+    private var scrollerGeneration = 0
     private var container: NSView { scrollView?.documentView ?? self }
+    private weak var fillingSection: NSView?
     private var sections: [(view: NSView, height: CGFloat?, measure: ((CGFloat) -> CGFloat)?)] = []
 
     init(_ title: String, subtitle: String, semantic: IndexWorkspaceSemantic) {
@@ -116,12 +118,16 @@ final class ToolPageView: ToolSurface {
     private func refreshPageScroller() {
         guard let scrollView else { return }
         scrollerArrival?.cancel()
+        scrollerGeneration &+= 1
+        let arrival = scrollerGeneration
         scrollView.hasVerticalScroller = false
         guard isLive else { return }
         scrollerArrival = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(IndexPageArrivalScrollerSuppressor.settleDelay))
             guard !Task.isCancelled, let self, self.isLive else { return }
-            self.scrollView?.hasVerticalScroller = true
+            self.scrollView?.hasVerticalScroller = IndexPageArrivalScrollerSuppressor.indicatorVisibility(
+                entryGeneration: self.scrollerGeneration, settledGeneration: arrival
+            ) == .automatic
             self.needsLayout = true
         }
     }
@@ -134,7 +140,8 @@ final class ToolPageView: ToolSurface {
     }
 
     /// 测量宽度已扣除页面两侧留白。内容变化后由调用方请求重新布局。
-    func addSection(_ section: NSView, heightForWidth: @escaping (CGFloat) -> CGFloat) {
+    func addSection(_ section: NSView, fillsRemainingHeight: Bool = false, heightForWidth: @escaping (CGFloat) -> CGFloat) {
+        if fillsRemainingHeight { fillingSection = section }
         sections.append((section, nil, heightForWidth))
         container.addSubview(section)
         needsLayout = true
@@ -182,7 +189,7 @@ final class ToolPageView: ToolSurface {
         let flexible = max(0, bounds.height - chrome.bottomPadding - y - fixed) / CGFloat(count)
         for (section, measured) in zip(sections, heights) {
             y += chrome.sectionSpacing
-            let height = max(0, measured ?? flexible)
+            let height = max(0, measured ?? flexible) + (section.view === fillingSection ? flexible : 0)
             section.view.frame = CGRect(x: x, y: y, width: width, height: height)
             y += height
         }
@@ -216,6 +223,7 @@ final class ToolPageView: ToolSurface {
 }
 
 final class ToolPanelView: ToolSurface {
+    var contentPadding = IndexPanelMetrics.contentPadding { didSet { needsLayout = true } }
     let titleLabel: NSTextField
     private let accessory: NSView?
     private let content: NSView
@@ -255,7 +263,7 @@ final class ToolPanelView: ToolSurface {
         let labelHeight = titleLabel.intrinsicContentSize.height
         titleLabel.frame = CGRect(x: x - 2, y: (h - labelHeight) / 2,
                                   width: max(0, bounds.width - 2 * x - size.width - 8), height: labelHeight)
-        let inset = IndexPanelMetrics.contentPadding
+        let inset = contentPadding
         content.frame = CGRect(x: inset, y: h + inset, width: max(0, bounds.width - 2 * inset),
                                height: max(0, bounds.height - h - 2 * inset))
     }
@@ -305,6 +313,7 @@ final class ToolActionButton: NSButton {
     private var copyReset: Task<Void, Never>?
     private var originalLabel: String?
     private var originalHelp: String?
+    private var progress: NSProgressIndicator?
 
     private let keycap: String?
     private var keycapWidth: CGFloat {
@@ -357,7 +366,46 @@ final class ToolActionButton: NSButton {
         updateInteraction()
     }
 
+    /// 原位替换图标，保留标题和按钮宽度。仅在操作期间创建进度控件。
+    func setActivity(_ busy: Bool, label: String, busyLabel: String) {
+        if busy, progress == nil {
+            resetCopyFeedback()
+            let spinner = NSProgressIndicator()
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.setAccessibilityElement(false)
+            addSubview(spinner)
+            progress = spinner
+            needsLayout = true
+            needsDisplay = true
+        } else if !busy, let progress {
+            progress.stopAnimation(nil)
+            progress.removeFromSuperview()
+            self.progress = nil
+            needsDisplay = true
+        }
+        if originalLabel != nil {
+            // 复制成功的短暂反馈结束后恢复空闲文案。
+            originalLabel = label
+            originalHelp = label
+        } else {
+            setActionLabel(busy ? busyLabel : label)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        guard let progress else { return }
+        let width = (title as NSString).size(withAttributes: [.font: font ?? ToolFonts.buttonSmall]).width
+        let x = style == .icon ? bounds.midX - 7 : (bounds.width - width - 18) / 2
+        progress.frame = NSRect(x: x, y: bounds.midY - 7, width: 14, height: 14)
+    }
+
     fileprivate func updateInteraction() {
+        if let progress {
+            progress.isHidden = !isLive
+            if isLive { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
+        }
         if !isLive {
             hovered = false
             resetCopyFeedback()
@@ -399,8 +447,13 @@ final class ToolActionButton: NSButton {
     private func updateCopyFeedback(_ copied: Bool, label: String) {
         if isLive && !ToolMotion.systemReduceMotionEnabled {
             let transition = CATransition()
-            transition.duration = ToolMotion.Duration.quick
+            transition.duration = copied ? ToolMotion.CopyTick.out : ToolMotion.CopyTick.back
             layer?.add(transition, forKey: "feedback")
+            if copied && style == .icon {
+                layer?.add(ToolMotion.AppKitPreset.confirmation(), forKey: "confirmation")
+            } else {
+                layer?.removeAnimation(forKey: "confirmation")
+            }
         }
         if image != nil {
             image = NSImage(systemSymbolName: copied ? "checkmark" : IndexActionSymbol.copy, accessibilityDescription: nil)
@@ -480,7 +533,7 @@ final class ToolActionButton: NSButton {
             shape.stroke()
         }
         if style == .icon {
-            super.draw(dirtyRect)
+            if progress == nil { super.draw(dirtyRect) }
             return
         }
         let ink: NSColor
@@ -503,15 +556,15 @@ final class ToolActionButton: NSButton {
             let frame = NSRect(x: bounds.width - x - keycapWidth, y: bounds.midY - 9, width: keycapWidth, height: 18)
             AppKitKeycap.draw(keycap, in: frame, onAccent: style == .primary)
         }
-        if let image {
+        if let image, progress == nil {
             let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
                 .applying(.init(paletteColors: [ink]))
             image.withSymbolConfiguration(config)?.draw(
                 in: CGRect(x: x, y: bounds.midY - 6.5, width: 13, height: 13),
                 from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
             )
-            x += 18
         }
+        if image != nil { x += 18 }
         (title as NSString).draw(at: CGPoint(x: x, y: (bounds.height - textSize.height) / 2), withAttributes: attributes)
     }
 }

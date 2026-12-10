@@ -9,12 +9,9 @@ import Testing
 struct NativeInitialLayoutTests {
     @Test func caretRequestsAndReplacementKeepTheNativeTextKit2Viewport() async throws {
         var text = String(repeating: "编辑 👩🏽‍💻\n", count: 1_000)
-        let binding = Binding(get: { text }, set: { text = $0 })
-        func editor(_ token: Int) -> IndexTextArea {
-            IndexTextArea(placeholder: "", text: binding, renderingMode: .textKit2Viewport, caretPlacementRequestToken: token)
-        }
-
-        let host = NSHostingView(rootView: editor(1))
+        let host = ToolTextEditor(placeholder: "", semantic: .boundedLongTextInput) { text = $0 }
+        host.display(text)
+        host.placeCaretAtEndIfRequested(1)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -29,7 +26,8 @@ struct NativeInitialLayoutTests {
         #expect(view.selectedRange() == NSRange(location: text.utf16.count, length: 0))
 
         text += String(repeating: "新段落\n", count: 300) + "尾端🙂"
-        host.rootView = editor(2)
+        host.display(text)
+        host.placeCaretAtEndIfRequested(2)
         let expectedSelection = NSRange(location: text.utf16.count, length: 0)
         try await waitUntil(timeout: .seconds(5)) {
             host.layoutSubtreeIfNeeded()
@@ -43,9 +41,8 @@ struct NativeInitialLayoutTests {
     @Test func fixedHeightEditorDoesNotLayOutEveryParagraphOnFirstEdit() throws {
         let text = String(repeating: "多字节字符 👩🏽‍💻 abcdefghijklmn\n", count: 2_000)
         var editedText = text
-        let host = NSHostingView(rootView: IndexTextArea(
-            placeholder: "", text: Binding(get: { editedText }, set: { editedText = $0 }), lineNumbers: true
-        ))
+        let host = ToolTextEditor(placeholder: "", semantic: .fixedInputWorkspace, lineNumbers: true) { editedText = $0 }
+        host.display(editedText)
         host.frame = NSRect(x: 0, y: 0, width: 500, height: 400)
         host.layoutSubtreeIfNeeded()
         let view = try #require(findTextView(in: host))
@@ -334,14 +331,13 @@ struct NativeInitialLayoutTests {
                 right: DiffAlignedCell(lineNumber: number,
                     text: number == count ? rightTail : shared[number - 1], indent: 0))
         }
-        func root(request: DiffDifferenceNavigationRequest? = nil) -> IndexEditableDiffMergeView {
-            IndexEditableDiffMergeView(left: .constant(left), right: .constant(right),
-                leftPlaceholder: "Left", rightPlaceholder: "Right",
-                leftAccessibilityLabel: "Left", rightAccessibilityLabel: "Right",
-                leftDisplayText: nil, rightDisplayText: nil, rows: rows, syntax: .plain,
-                foldUnchanged: false, differenceNavigationRequest: request)
-        }
-        let host = NSHostingView(rootView: root())
+        let model = DiffToolWorkspaceModel()
+        model.left = left
+        model.right = right
+        model.execution.invalidate(resetTo: DiffExecutionBinding(rows: rows))
+        let owner = ToolPageController(nibName: nil, bundle: nil)
+        let host = IndexEditableDiffWorkspace(owner: owner, workspace: model)
+        host.setLive(true)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1_000, height: 500),
             styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -360,7 +356,8 @@ struct NativeInitialLayoutTests {
             #expect(manager.firstUnlaidCharacterIndex() < editor.textStorage!.length / 2,
                     "The real Diff host, row decoration and wrapping must stay lazy")
         }
-        host.rootView = root(request: DiffDifferenceNavigationRequest(id: 1, forward: true))
+        let merge = try #require(descendants(in: host, type: IndexEditableDiffMergeView.self).first)
+        merge.onNavigateDifference?(true)
         for _ in 0..<4 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(10))
@@ -420,7 +417,7 @@ struct NativeInitialLayoutTests {
     }
 }
 
-/// SwiftUI semantic nodes expose public AX selectors without consistently
+/// Native accessibility nodes expose public AX selectors without consistently
 /// declaring NSAccessibilityProtocol; preserve their actual runtime types.
 @MainActor
 private struct PreviewAccessibilityElement {

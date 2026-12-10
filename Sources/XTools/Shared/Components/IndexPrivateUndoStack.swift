@@ -3,8 +3,8 @@ import Foundation
 /// ADR-0022: one editable surface → one private `UndoManager` that dies with it.
 ///
 /// Window-shared undo is the source of the ⌘Z use-after-free: selector-based
-/// undo actions do not retain their text targets, and SwiftUI frequently tears
-/// those views down while the shared stack still holds the action. Vending a
+/// undo actions do not retain their text targets, and pages can release
+/// their editors while the shared stack still holds the action. Vending a
 /// per-surface manager keeps history co-located with the editor that owns it.
 @MainActor
 final class IndexPrivateUndoStack {

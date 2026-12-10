@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 @testable import XTools
 import Testing
 
@@ -163,35 +162,32 @@ struct IndexTextAreaTemporaryHighlightRendererTests {
         ))
     }
 
+    @Test func temporaryHighlightsLeaveTextKit2ViewportsOnTheirNativeLayoutManager() throws {
+        let editor = ToolTextEditor(placeholder: "", semantic: .boundedLongTextInput) { _ in }
+        editor.display("abcdef")
+        let manager = try #require(editor.textView.textLayoutManager)
+        editor.refreshTemporaryHighlights(.init(
+            sourceText: "abcdef",
+            styledRanges: [IndexTextAreaStyledRange(range: NSRange(location: 1, length: 2), style: .match)]
+        ))
+        editor.refreshTemporaryHighlights(nil)
+        #expect(editor.textView.textLayoutManager === manager)
+    }
+
     @Test func userEditClearsExistingTemporaryBackgroundBeforePublishingText() {
-        let textValue = MutableHighlightTestValue("abc")
-        let heightValue = MutableHighlightTestHeight(0)
-        let coordinator = IndexUndoableTextView.Coordinator(
-            text: binding(to: textValue),
-            measuredHeight: binding(to: heightValue),
-            growsWithContent: true,
-            inputPolicy: nil
-        )
-        let textView = HighlightTestTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 160))
+        var textValue = "abc"
+        let editor = ToolTextEditor(placeholder: "", semantic: .longTextNaturalInput) { textValue = $0 }
+        let textView = editor.textView
         textView.string = "abcd"
-        IndexTextAreaTemporaryHighlightRenderer.apply(
-            .init(sourceText: textView.string, styledRanges: [IndexTextAreaStyledRange(range: NSRange(location: 0, length: 2), style: .match)]),
-            to: textView
+        editor.refreshTemporaryHighlights(
+            .init(sourceText: textView.string, styledRanges: [IndexTextAreaStyledRange(range: NSRange(location: 0, length: 2), style: .match)])
         )
         #expect(hasAnyTemporaryBackground(in: textView))
 
-        coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: textView))
+        editor.textDidChange(Notification(name: NSText.didChangeNotification, object: textView))
 
         #expect(!hasAnyTemporaryBackground(in: textView))
-        #expect(textValue.value == "abcd")
-    }
-
-    private func binding(to value: MutableHighlightTestValue) -> Binding<String> {
-        Binding(get: { value.value }, set: { value.value = $0 })
-    }
-
-    private func binding(to value: MutableHighlightTestHeight) -> Binding<CGFloat> {
-        Binding(get: { value.value }, set: { value.value = $0 })
+        #expect(textValue == "abcd")
     }
 
     private func hasAnyTemporaryBackground(in textView: NSTextView) -> Bool {
@@ -205,24 +201,6 @@ struct IndexTextAreaTemporaryHighlightRendererTests {
         return (range.location..<range.upperBound).contains { index in
             layoutManager.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) != nil
         }
-    }
-}
-
-@MainActor
-private final class MutableHighlightTestValue {
-    var value: String
-
-    init(_ value: String) {
-        self.value = value
-    }
-}
-
-@MainActor
-private final class MutableHighlightTestHeight {
-    var value: CGFloat
-
-    init(_ value: CGFloat) {
-        self.value = value
     }
 }
 

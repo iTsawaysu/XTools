@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import XToolsCore
 
 /// Clamps the live selection into the current UTF-16 text length before

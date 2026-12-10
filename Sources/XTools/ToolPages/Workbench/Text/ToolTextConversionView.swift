@@ -216,7 +216,7 @@ final class ToolTextConversionView: ToolSurface {
     }
 }
 
-private final class ToolConversionTitle: ToolSurface {
+final class ToolConversionTitle: ToolSurface {
     let title = NSTextField.toolLabel("", font: ToolFonts.bodyMedium(), color: ToolPalette.textSecondary)
     private let badge = ToolSurface()
     private let tagLabel: NSTextField
@@ -250,7 +250,7 @@ private final class ToolConversionTitle: ToolSurface {
 
 
 /// 只绘制卡片的悬停效果，鼠标选择、拖放和辅助功能始终交给下方编辑器。
-private final class ConversionPaneHover: ToolSurface {
+final class ConversionPaneHover: ToolSurface {
     let background: ToolSurface
     private var live = false
     private var reduceMotion = false

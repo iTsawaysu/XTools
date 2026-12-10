@@ -254,12 +254,12 @@ struct TestMarkdownDiffRegexCoverageTests {
                 #expect(result.matches.count == preset.examples.filter(\.shouldMatch).count)
             }
             let source = try TestMarkdownCaseSupport.readSource("Sources/XTools/ToolPages/Development/RegexTesterPage.swift")
-            // P2b: the preset menu now builds ToolMenu items from the same
-            // preset source and applies them through the workspace model.
+            // 预设菜单与工作区共用同一套预设，匹配摘要按需生成。
             #expect(source.contains("RegexMatcher.presets.map"))
             #expect(source.contains("workspace.applyPreset(preset)"))
             #expect(source.contains("text = preset.exampleText"))
-            #expect(source.contains("prepareText: report == nil ? nil : prepareCopyText"))
+            #expect(source.contains("copyButton.isEnabled = report != nil"))
+            #expect(source.contains("copyPreparedText(from: copyButton, prepareText: prepareCopyText)"))
             #expect(source.contains("RegexMatcher.summaryText(for:"))
         default:
             Issue.record("Unhandled case \(id)")

@@ -63,6 +63,15 @@ enum ToolTheme {
         static let warningSoft = dynamicNSColor(light: 0xB58105, dark: 0xD8B156, alpha: 0.11, darkAlpha: 0.13)
         static let error = dynamicNSColor(light: 0xBC3029, dark: 0xE5635C)
         static let errorSoft = dynamicNSColor(light: 0xBC3029, dark: 0xE5635C, alpha: 0.11, darkAlpha: 0.13)
+        static let windowBackground = dynamicNSColor(light: 0xE8E4DC, dark: 0x0E0F11)     // §7.1 surfaceWindow
+        static let sidebarBackground = dynamicNSColor(light: 0xEAE6DE, dark: 0x121214)    // §7.1 surfaceSidebar
+        static let successFragment = dynamicNSColor(light: 0x477247, dark: 0x8FBC8F, alpha: 0.27, darkAlpha: 0.30)
+        static let errorFragment = dynamicNSColor(light: 0xBC3029, dark: 0xE5635C, alpha: 0.25, darkAlpha: 0.30)
+        static let synKey = dynamicNSColor(light: 0x7D5F3E, dark: 0xD8C4B0)    // key：暖米
+        static let synString = dynamicNSColor(light: 0x477247, dark: 0x8FBC8F) // string：柔橄榄绿
+        static let synNumber = dynamicNSColor(light: 0x2563A8, dark: 0x6FB8E0) // number：柔蓝（避让橙 accent）
+        static let synBool = dynamicNSColor(light: 0x875B2E, dark: 0xC99A6B)   // bool/null：暖棕
+        static let synPunctuation = dynamicNSColor(light: 0x6F6961, dark: 0x827C73) // 标点：暖灰压暗
     }
 
     // MARK: - Accent (Claude 黏土橙)

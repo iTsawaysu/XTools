@@ -172,12 +172,12 @@ struct IndexFormatWorkbench<LeadingControl: View, InputHeader: View, OutputContr
             IndexDiagnosticStatusSlot(isActive: hasDiagnostic || droppedFile.rejection != nil) {
                 if let rejection = droppedFile.rejection {
                     HStack(spacing: 0) {
-                        IndexDiagnosticBanner(diagnostic: nil, message: rejection.message)
+                        HostedDiagnosticBanner(diagnostic: nil, message: rejection.message)
                         IndexIconButton(systemImage: "xmark", help: "关闭导入提示", action: droppedFile.dismissRejection)
                             .padding(.trailing, 8)
                     }
                 } else if hasDiagnostic, let diagnostic {
-                    IndexDiagnosticBanner(
+                    HostedDiagnosticBanner(
                         diagnostic: diagnosticDetail,
                         message: diagnostic,
                         tone: diagnosticTone,

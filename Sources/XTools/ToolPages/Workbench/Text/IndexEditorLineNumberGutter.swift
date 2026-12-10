@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import XToolsCore
 
 // MARK: - Editor line-number gutter
@@ -32,7 +31,7 @@ class IndexLineNumberColumnView: NSView {
     /// Trailing hairline separating the number column from the text viewport.
     func drawTrailingHairline() {
         let hairline = NSRect(x: bounds.width - 0.5, y: 0, width: 0.5, height: bounds.height)
-        NSColor(ToolTheme.border).setFill()
+        ToolPalette.border.setFill()
         NSBezierPath(rect: hairline).fill()
     }
 
@@ -180,7 +179,7 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
         let terminal = terminalLineNumberFragment()
         guard glyphRange.length > 0 || nsText.length == 0 || terminal != nil else { return }
 
-        let attributes = IndexLineNumberColumnView.labelAttributes(color: NSColor(ToolTheme.textTertiary))
+        let attributes = IndexLineNumberColumnView.labelAttributes(color: ToolPalette.textTertiary)
 
         if nsText.length == 0 {
             let defaultLineHeight = layoutManager.defaultLineHeight(for: textView.font ?? .monospacedSystemFont(ofSize: 12.5, weight: .regular))
@@ -221,8 +220,8 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
                                 attributes: [NSAttributedString.Key: Any]) {
         var attributes = attributes
         if line == diagnosticLine {
-            attributes[.foregroundColor] = NSColor(ToolTheme.error)
-            NSColor(ToolTheme.error).setFill()
+            attributes[.foregroundColor] = ToolPalette.error
+            ToolPalette.error.setFill()
             NSBezierPath(ovalIn: NSRect(x: 1, y: y + 7, width: 4, height: 4)).fill()
         }
         ("\(line)" as NSString).draw(

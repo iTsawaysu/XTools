@@ -10,6 +10,10 @@ class ToolHubContent: ToolSurface {
     var observations = Set<AnyCancellable>()
     var initialFocus: NSView? { nil }
     func setLive(_ live: Bool) {}
+    func height(for width: CGFloat) -> CGFloat { 0 }
+    func invalidateHeight() {
+        sequence(first: self as NSView, next: \.superview).first { $0 is ToolPageView }?.needsLayout = true
+    }
 }
 
 /// 工作区持有各段的数据，宿主只挂载当前分段的控件与观察者。
@@ -48,7 +52,11 @@ class ToolHubPageController<Segment: HubSegmentIdentifier>: ToolPageController, 
     override func loadView() {
         view = page
         page.addSection(options, height: options.intrinsicContentSize.height)
-        page.addSection(container)
+        if page.scrollView != nil {
+            page.addSection(container, fillsRemainingHeight: true) { [weak self] width in self?.content?.height(for: width) ?? 0 }
+        } else {
+            page.addSection(container)
+        }
         selection.removeDuplicates().sink { [weak self] in self?.show($0) }.store(in: &observations)
         entryHint?.$request.compactMap { $0 }.sink { [weak self] request in
             // Published 在写入前发送。下个主线程回合只处理仍有效、指向当前页的请求。

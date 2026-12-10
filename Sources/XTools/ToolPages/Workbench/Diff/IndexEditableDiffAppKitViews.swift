@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import XToolsCore
 
 enum IndexDiffEditorMetrics {
@@ -19,7 +18,7 @@ enum IndexDiffEditorMetrics {
     static let gutterAccentMinHeight: CGFloat = 8
 }
 
-final class IndexEditableDiffScrollHostView: NSView {
+class IndexEditableDiffScrollHostView: NSView {
     let outerScrollView = NSScrollView(frame: .zero)
     let documentView = IndexDiffScrollDocumentView(frame: .zero)
     var onLayout: (() -> Void)?
@@ -215,7 +214,7 @@ final class IndexDiffEditorPaneView: NSView {
     override func updateLayer() {
         layer?.cornerRadius = IndexDiffEditorMetrics.paneCornerRadius
         layer?.backgroundColor = IndexDiffNSPalette.editorBackground(for: effectiveAppearance).cgColor
-        layer?.borderColor = NSColor(ToolTheme.border).cgColor
+        layer?.borderColor = ToolPalette.border.cgColor
         layer?.borderWidth = 0.5
     }
 

@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUI
+import Combine
 import XToolsCore
 
 // MARK: - Caret
@@ -279,7 +279,7 @@ final class IndexDroppedTextFile: ObservableObject {
     @Published private(set) var rejection: IndexDroppedTextRejection?
     /// 文件拖拽悬停态：由真正认领拖拽会话的 NSTextView 回调驱动
     /// （draggingEntered/Updated 置 true，exited/ended/perform 置 false），
-    /// 供工作台在输入面上画 targeted 反馈——SwiftUI 外层 onDrop 收不到回调。
+    /// 由输入面直接展示文件拖入时的悬停反馈。
     @Published private(set) var isDropTargeted = false
 
     func setDropTargeted(_ targeted: Bool) {

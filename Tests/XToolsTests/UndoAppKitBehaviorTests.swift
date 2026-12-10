@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -8,17 +7,11 @@ import Testing
 struct UndoAppKitBehaviorTests {
     @Test func applicationActionsExecuteCurrentManagerAndAreSafeAtStackEdges() throws {
         let text = MutableUndoTestValue("")
-        let coordinator = IndexUndoableTextView.Coordinator(
-            text: binding(to: text),
-            measuredHeight: binding(to: MutableUndoTestHeight(0)),
-            growsWithContent: false,
-            inputPolicy: nil
-        )
-        let textView = IndexCaretTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
-        textView.delegate = coordinator
+        let editor = makeEditor(text)
+        let textView = editor.textView
         configureForUndo(textView)
 
-        let window = makeWindow(containing: textView)
+        let window = makeWindow(containing: editor)
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         #expect(window.makeFirstResponder(textView))
@@ -55,40 +48,25 @@ struct UndoAppKitBehaviorTests {
         var oldManager: UndoManager?
         do {
             let state = MutableUndoTestValue("")
-            var coordinator: IndexUndoableTextView.Coordinator? = IndexUndoableTextView.Coordinator(
-                text: binding(to: state),
-                measuredHeight: binding(to: MutableUndoTestHeight(0)),
-                growsWithContent: false,
-                inputPolicy: nil
-            )
-            var textView: IndexCaretTextView? = IndexCaretTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
-            textView?.delegate = coordinator
-            let activeTextView = try #require(textView)
+            var editor: ToolTextEditor? = makeEditor(state)
+            let activeTextView = try #require(editor?.textView)
             configureForUndo(activeTextView)
-            window.contentView?.addSubview(activeTextView)
+            window.contentView?.addSubview(try #require(editor))
             #expect(window.makeFirstResponder(activeTextView))
             insertUserText("old editor", in: activeTextView)
             oldManager = activeTextView.undoManager
             #expect(oldManager?.canUndo == true)
 
             window.makeFirstResponder(nil)
-            textView?.delegate = nil
-            textView?.removeFromSuperview()
-            textView = nil
-            coordinator = nil
+            editor?.removeFromSuperview()
+            editor = nil
         }
 
         let currentState = MutableUndoTestValue("")
-        let currentCoordinator = IndexUndoableTextView.Coordinator(
-            text: binding(to: currentState),
-            measuredHeight: binding(to: MutableUndoTestHeight(0)),
-            growsWithContent: false,
-            inputPolicy: nil
-        )
-        let currentTextView = IndexCaretTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
-        currentTextView.delegate = currentCoordinator
+        let currentEditor = makeEditor(currentState)
+        let currentTextView = currentEditor.textView
         configureForUndo(currentTextView)
-        window.contentView?.addSubview(currentTextView)
+        window.contentView?.addSubview(currentEditor)
         #expect(window.makeFirstResponder(currentTextView))
         insertUserText("current", in: currentTextView)
         let currentManager = try #require(currentTextView.undoManager)
@@ -295,31 +273,18 @@ struct UndoAppKitBehaviorTests {
 
     @Test func measuredTextViewTreatsProgrammaticReplacementAsNewUndoBaseline() throws {
         let text = MutableUndoTestValue("")
-        let height = MutableUndoTestHeight(0)
-        let coordinator = IndexUndoableTextView.Coordinator(
-            text: binding(to: text),
-            measuredHeight: binding(to: height),
-            growsWithContent: false,
-            inputPolicy: nil
-        )
-        let textView = IndexCaretTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
-        textView.delegate = coordinator
-
-        let window = makeWindow(containing: textView)
+        let editor = makeEditor(text)
+        let textView = editor.textView
+        let window = makeWindow(containing: editor)
         try exerciseProgrammaticBaseline(in: textView, window: window)
     }
 
     @Test func textKit2ViewportTreatsProgrammaticReplacementAsNewUndoBaseline() throws {
         let text = MutableUndoTestValue("")
-        let coordinator = IndexTextKit2ViewportTextView.Coordinator(
-            text: binding(to: text),
-            inputPolicy: nil
-        )
-        let textView = IndexTextKit2ViewportTextView.makeTextView()
-        textView.frame = NSRect(x: 0, y: 0, width: 320, height: 120)
-        textView.delegate = coordinator
-
-        let window = makeWindow(containing: textView)
+        let editor = makeEditor(text, renderingMode: .textKit2Viewport)
+        let textView = editor.textView
+        #expect(textView.textLayoutManager != nil)
+        let window = makeWindow(containing: editor)
         try exerciseProgrammaticBaseline(in: textView, window: window)
     }
 
@@ -328,22 +293,15 @@ struct UndoAppKitBehaviorTests {
         let baseText = String(repeating: "Undo-Base64-0123456789\n", count: 40_000)
         let text = MutableUndoTestValue(baseText)
         var rejection: IndexTextAreaInputRejection?
-        let coordinator = IndexTextKit2ViewportTextView.Coordinator(
-            text: binding(to: text),
-            inputPolicy: .init(
-                maxUTF8Bytes: byteLimit,
-                undoLevels: 20,
-                onRejectedInput: { rejection = $0 }
-            )
-        )
-        let textView = IndexTextKit2ViewportTextView.makeTextView()
-        textView.frame = NSRect(x: 0, y: 0, width: 320, height: 120)
-        textView.delegate = coordinator
+        let editor = makeEditor(text, renderingMode: .textKit2Viewport)
+        editor.inputPolicy = .init(maxUTF8Bytes: byteLimit, undoLevels: 20, onRejectedInput: { rejection = $0 })
+        let textView = editor.textView
+        #expect(textView.textLayoutManager != nil)
         configureForUndo(textView)
         textView.setStringWithoutUndoRegistration(baseText)
         textView.setSelectedRange(NSRange(location: (baseText as NSString).length, length: 0))
 
-        let window = makeWindow(containing: textView)
+        let window = makeWindow(containing: editor)
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         #expect(window.makeFirstResponder(textView))
@@ -419,8 +377,10 @@ struct UndoAppKitBehaviorTests {
     }
 
     @Test func hostedDiffImmediateBlurPreservesLatestDraftAndUndo() async throws {
-        let state = HostedDiffUndoState()
-        let host = NSHostingView(rootView: HostedDiffUndoView(state: state))
+        let state = DiffToolWorkspaceModel()
+        let owner = ToolPageController(nibName: nil, bundle: nil)
+        let host = IndexEditableDiffWorkspace(owner: owner, workspace: state)
+        host.setLive(true)
         host.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
         let window = makeWindow(containing: host)
         window.isReleasedWhenClosed = false
@@ -431,13 +391,13 @@ struct UndoAppKitBehaviorTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         let editors = diffEditors(in: host)
-        let rightEditor = try #require(editors.first { $0.accessibilityLabel() == "Right" })
+        let rightEditor = try #require(editors.first { $0.accessibilityLabel() == "对比文本" })
         #expect(window.makeFirstResponder(rightEditor))
         insertUserText("latest draft", in: rightEditor)
         let manager = try #require(rightEditor.undoManager)
         try #require(manager.canUndo)
         try #require(state.right == "latest draft")
-        // A legal focus change can precede SwiftUI's next representable pass.
+        // A legal focus change can precede the next workspace refresh.
         // Do not flush/yield between the native edit and its end-editing event.
         #expect(window.makeFirstResponder(nil))
         #expect(rightEditor.string == "latest draft")
@@ -526,33 +486,19 @@ struct UndoAppKitBehaviorTests {
         return nil
     }
 
-    private func binding(to value: MutableUndoTestValue) -> Binding<String> {
-        Binding(get: { value.value }, set: { value.value = $0 })
+    private func binding(to value: MutableUndoTestValue) -> DiffTextSource {
+        DiffTextSource(get: { value.value }, set: { value.value = $0 })
     }
 
-    private func binding(to value: MutableUndoTestHeight) -> Binding<CGFloat> {
-        Binding(get: { value.value }, set: { value.value = $0 })
-    }
-}
-
-@MainActor
-private final class HostedDiffUndoState: ObservableObject {
-    @Published var left = ""
-    @Published var right = ""
-}
-
-@MainActor
-private struct HostedDiffUndoView: View {
-    @ObservedObject var state: HostedDiffUndoState
-
-    var body: some View {
-        IndexEditableDiffMergeView(
-            left: $state.left, right: $state.right,
-            leftPlaceholder: "Left", rightPlaceholder: "Right",
-            leftAccessibilityLabel: "Left", rightAccessibilityLabel: "Right",
-            leftDisplayText: nil, rightDisplayText: nil,
-            rows: [], syntax: .plain, foldUnchanged: false
-        )
+    private func makeEditor(
+        _ text: MutableUndoTestValue, renderingMode: IndexTextAreaRenderingMode = .measuredContent
+    ) -> ToolTextEditor {
+        let editor = ToolTextEditor(placeholder: "", semantic: .fixedInputWorkspace, renderingMode: renderingMode) {
+            text.value = $0
+        }
+        editor.frame = NSRect(x: 0, y: 0, width: 320, height: 120)
+        editor.layoutSubtreeIfNeeded()
+        return editor
     }
 }
 
@@ -561,15 +507,6 @@ private final class MutableUndoTestValue {
     var value: String
 
     init(_ value: String) {
-        self.value = value
-    }
-}
-
-@MainActor
-private final class MutableUndoTestHeight {
-    var value: CGFloat
-
-    init(_ value: CGFloat) {
         self.value = value
     }
 }

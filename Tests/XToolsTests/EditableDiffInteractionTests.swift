@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -16,8 +15,12 @@ struct EditableDiffInteractionTests {
     }
 
     @Test func absentDiagnosticLeavesNoReservedStatusRowAboveThePanes() async throws {
-        let model = DiffDiagnosticProbeModel()
-        let hosting = NSHostingView(rootView: DiffDiagnosticProbe(model: model))
+        let model = DiffToolWorkspaceModel()
+        model.left = "draft"
+        model.execution.invalidate()
+        let owner = ToolPageController(nibName: nil, bundle: nil)
+        let hosting = IndexEditableDiffWorkspace(owner: owner, workspace: model)
+        hosting.setLive(true)
         hosting.frame = NSRect(x: 0, y: 0, width: 1000, height: 500)
         hosting.layoutSubtreeIfNeeded()
         let editor = try #require(textView(in: hosting))
@@ -28,7 +31,7 @@ struct EditableDiffInteractionTests {
         let topInset = hosting.isFlipped ? originalFrame.minY : hosting.bounds.maxY - originalFrame.maxY
         #expect(abs(topInset - 52) < 0.5, "No diff diagnostic must leave no reserved status row")
 
-        model.error = "对比输入有误"
+        model.execution.invalidate(resetTo: DiffExecutionBinding(error: "对比输入有误"))
         try await Task.sleep(for: .milliseconds(60))
         hosting.layoutSubtreeIfNeeded()
         let diagnosticFrame = viewport.convert(viewport.bounds, to: hosting)
@@ -36,7 +39,7 @@ struct EditableDiffInteractionTests {
                 "A visible diff diagnostic must occupy exactly its own 36pt status row")
         #expect(diagnosticFrame.minX == originalFrame.minX && diagnosticFrame.width == originalFrame.width)
 
-        model.error = nil
+        model.execution.invalidate()
         try await Task.sleep(for: .milliseconds(60))
         hosting.layoutSubtreeIfNeeded()
         #expect(viewport.convert(viewport.bounds, to: hosting) == originalFrame,
@@ -44,13 +47,12 @@ struct EditableDiffInteractionTests {
     }
 
     @Test func rejectedNativeFileDropShowsThroughSharedSlotAndDismisses() async throws {
-        let model = DiffDiagnosticProbeModel()
-        // Swift Testing has no assistive-technology client; enable the SwiftUI
-        // semantic tree for this fixture so the dismiss control is pressable
-        // through real accessibility actions (never a fake closure call).
-        let hosting = NSHostingView(
-            rootView: DiffDiagnosticProbe(model: model).environment(\.accessibilityEnabled, true)
-        )
+        let model = DiffToolWorkspaceModel()
+        model.left = "draft"
+        model.execution.invalidate()
+        let owner = ToolPageController(nibName: nil, bundle: nil)
+        let hosting = IndexEditableDiffWorkspace(owner: owner, workspace: model)
+        hosting.setLive(true)
         hosting.frame = NSRect(x: 0, y: 0, width: 1000, height: 500)
         let window = NSWindow(
             contentRect: hosting.frame,
@@ -125,8 +127,82 @@ struct EditableDiffInteractionTests {
         #expect(native.window === window)
     }
 
+    @Test func nativeHubOptionsAndClearRespectTheActiveSegmentAndParkedEditors() async throws {
+        let suite = "DiffNativeHub.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let hub = repository.model(for: DiffHubWorkspaceModel.key)
+        let json = repository.model(for: IndexJSONDiffSegment.key)
+        let text = repository.model(for: IndexTextDiffSegment.key)
+        let page = DiffHubPageController(repository: repository)
+        page.reduceMotion = true
+        let host = page.view
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 660),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        page.setEntryGeneration(1)
+        defer { page.setEntryGeneration(0); window.close() }
+
+        func button(_ label: String, in view: NSView) -> ToolActionButton? {
+            if let action = view as? ToolActionButton, action.accessibilityLabel() == label { return action }
+            for child in view.subviews {
+                if let found = button(label, in: child) { return found }
+            }
+            return nil
+        }
+        host.layoutSubtreeIfNeeded()
+        let order = try #require(button("忽略数组顺序", in: host))
+        let original = try #require(textView(in: host, accessibilityLabel: "原始 JSON"))
+        let target = try #require(textView(in: host, accessibilityLabel: "对比 JSON"))
+        try #require(window.makeFirstResponder(original))
+        original.insertText("[1,2]", replacementRange: original.selectedRange())
+        try #require(window.makeFirstResponder(target))
+        target.insertText("[2,1]", replacementRange: target.selectedRange())
+        let next = try #require(button("下一处差异（⌥⌘↓）", in: host))
+        try await waitUntilLayout(window, host, "两份 JSON 出现差异") { next.isEnabled }
+        try #require(next.accessibilityPerformPress())
+        try #require(order.accessibilityPerformPress())
+        try await waitUntilLayout(window, host, "忽略数组顺序后不再有差异") {
+            json.execution.resultState == .current && order.state == .on && !next.isEnabled
+        }
+        #expect(json.left == "[1,2]" && json.right == "[2,1]")
+        hub.segment = .text
+        host.layoutSubtreeIfNeeded()
+        #expect(!order.accessibilityPerformPress())
+        let left = try #require(textView(in: host, accessibilityLabel: "原始文本"))
+        let right = try #require(textView(in: host, accessibilityLabel: "对比文本"))
+        try #require(window.makeFirstResponder(left))
+        left.insertText("aBc", replacementRange: left.selectedRange())
+        try #require(window.makeFirstResponder(right))
+        right.insertText("ABC", replacementRange: right.selectedRange())
+        let ignore = try #require(button("忽略大小写", in: host))
+        try #require(ignore.accessibilityPerformPress())
+        try await waitUntilLayout(window, host, "忽略大小写后不再有差异") {
+            text.execution.resultState == .current && ignore.state == .on && !text.diffRows.contains { $0.kind.isDifference }
+        }
+        page.setEntryGeneration(0)
+        #expect(!left.isEditable && !right.isEditable && !left.isSelectable && !right.isSelectable)
+        #expect(window.firstResponder !== right && window.firstResponder !== left)
+        #expect(!ignore.accessibilityPerformPress())
+        page.setEntryGeneration(2)
+        #expect(left.isEditable && right.isEditable)
+        #expect(left.string == "aBc" && right.string == "ABC")
+        let clear = try #require(button("清空对比", in: host))
+        try #require(clear.accessibilityPerformPress())
+        try await waitUntilLayout(window, host, "只清空当前分段") {
+            left.string.isEmpty && right.string.isEmpty && !clear.isEnabled
+        }
+        #expect(!text.hasAnyContent && json.left == "[1,2]" && json.right == "[2,1]")
+        hub.segment = .json
+        host.layoutSubtreeIfNeeded()
+        #expect(button("忽略数组顺序", in: host)?.state == .on)
+    }
+
     @Test func navigationIsEnabledOnlyForCurrentResultsWithDifferences() {
-        typealias Workspace = IndexEditableDiffWorkspace<EmptyView>
+        typealias Workspace = IndexEditableDiffWorkspace
 
         #expect(!Workspace.navigationEnabled(resultState: .empty, diffCount: 1))
         #expect(!Workspace.navigationEnabled(resultState: .running, diffCount: 1))
@@ -136,7 +212,7 @@ struct EditableDiffInteractionTests {
     }
 
     @Test func differenceBlockCountMergesConsecutiveRows() {
-        typealias Workspace = IndexEditableDiffWorkspace<EmptyView>
+        typealias Workspace = IndexEditableDiffWorkspace
         let rows = [
             DiffAlignedRow(kind: .removed, left: DiffAlignedCell(lineNumber: 1, text: "old 1", indent: 0), right: nil),
             DiffAlignedRow(kind: .added, left: nil, right: DiffAlignedCell(lineNumber: 1, text: "new 1", indent: 0)),
@@ -183,7 +259,7 @@ struct EditableDiffInteractionTests {
     }
 
     @Test func computeDiffSummaryFollowsStateErrorAndSyntaxMatrix() {
-        typealias Workspace = IndexEditableDiffWorkspace<EmptyView>
+        typealias Workspace = IndexEditableDiffWorkspace
         let unchangedRows = [
             DiffAlignedRow(kind: .unchanged, left: DiffAlignedCell(lineNumber: 1, text: "same", indent: 0), right: DiffAlignedCell(lineNumber: 1, text: "same", indent: 0))
         ]
@@ -424,14 +500,11 @@ struct EditableDiffInteractionTests {
             leftPlaceholder: "Left",
             rightPlaceholder: "Right",
             leftAccessibilityLabel: "Shortcut Left",
-            rightAccessibilityLabel: "Shortcut Right",
-            leftDisplayText: nil,
-            rightDisplayText: nil,
-            rows: rows,
-            syntax: .plain,
-            foldUnchanged: false
+            rightAccessibilityLabel: "Shortcut Right"
         )
-        let hostingView = NSHostingView(rootView: mergeView.environment(\.toolPageEntryGeneration, 1))
+        mergeView.setLive(true)
+        mergeView.coordinator.update(left: left, right: right, rows: rows, syntax: .plain, foldUnchanged: false)
+        let hostingView = mergeView
         hostingView.frame = NSRect(x: 0, y: 0, width: 900, height: 560)
         let window = NSWindow(
             contentRect: hostingView.frame,
@@ -465,7 +538,7 @@ struct EditableDiffInteractionTests {
             length: 0
         ))
 
-        hostingView.rootView = mergeView.environment(\.toolPageEntryGeneration, 0)
+        mergeView.setLive(false)
         hostingView.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         #expect(window.firstResponder !== leftTextView)
@@ -969,8 +1042,8 @@ struct EditableDiffInteractionTests {
         }
     }
 
-    private func binding(to value: MutableStringValue) -> Binding<String> {
-        Binding(
+    private func binding(to value: MutableStringValue) -> DiffTextSource {
+        DiffTextSource(
             get: { value.value },
             set: { value.value = $0 }
         )
@@ -1022,17 +1095,7 @@ private final class MutableStringValue {
     }
 }
 
-@MainActor
-private final class DiffDiagnosticProbeModel: ObservableObject {
-    @Published var left = "draft"
-    @Published var right = ""
-    @Published var error: String?
-}
-
-/// Minimal in-process accessibility probe mirroring the established
-/// WorkbenchAccessibilityTests element walk: SwiftUI's virtual nodes implement
-/// accessibility selectors without declaring NSAccessibilityProtocol, and
-/// Objective-C optional dispatch reaches them without unchecked casts.
+/// 通过真实辅助功能树定位并触发原生按钮。
 @MainActor
 private struct DiffAccessibilityProbeElement {
     let object: NSObject
@@ -1059,23 +1122,5 @@ private struct DiffAccessibilityProbeElement {
             pending.append(contentsOf: element.children)
         }
         return result
-    }
-}
-
-private struct DiffDiagnosticProbe: View {
-    @ObservedObject var model: DiffDiagnosticProbeModel
-    var body: some View {
-        IndexEditableDiffWorkspace(
-            leftPlaceholder: "原始文本…",
-            rightPlaceholder: "对比文本…",
-            left: $model.left,
-            right: $model.right,
-            rows: [],
-            resultState: .current,
-            error: model.error,
-            onClear: {},
-            leadingControl: {}
-        )
-        .transaction { $0.disablesAnimations = true }
     }
 }

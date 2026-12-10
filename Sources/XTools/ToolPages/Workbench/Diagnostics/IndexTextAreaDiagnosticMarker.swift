@@ -81,7 +81,7 @@ final class IndexTextAreaDiagnosticController {
             if let range = marker.decorationRange {
                 textView.layoutManager?.addTemporaryAttributes([
                     .underlineStyle: NSUnderlineStyle.single.rawValue,
-                    .underlineColor: NSColor(ToolTheme.error)
+                    .underlineColor: ToolPalette.error
                 ], forCharacterRange: range)
                 decorationRange = range
             }

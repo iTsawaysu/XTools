@@ -303,8 +303,11 @@ struct CodeViewerSurfaceTests {
     @Test func textDiffEditorViewportsFitMinimumRootWindowDetailWidth() {
         let defaults = UserDefaults(suiteName: "CodeViewerSurfaceTests.Layout.Diff.\(UUID().uuidString)")!
         let repository = ToolWorkspaceRepository(defaults: defaults)
-        let view = IndexTextDiffSegment().environmentObject(repository)
-        let hostingView = NSHostingView(rootView: view)
+        repository.model(for: DiffHubWorkspaceModel.key).segment = .text
+        let controller = DiffHubPageController(repository: repository)
+        controller.setEntryGeneration(1)
+        let hostingView = controller.view
+        defer { controller.setEntryGeneration(0) }
         let rootWidth: CGFloat = 960
         let detailWidth: CGFloat = rootWidth - 220
         let container = NSView(frame: NSRect(x: 0, y: 0, width: rootWidth, height: 640))

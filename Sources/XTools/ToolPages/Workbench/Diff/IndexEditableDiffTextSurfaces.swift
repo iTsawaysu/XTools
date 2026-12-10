@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import XToolsCore
 
 final class IndexDiffTextView: IndexCaretWideningTextView, IndexAsymmetricTextContainerSurface, IndexDiffIndexedTextSurface {
@@ -187,29 +186,28 @@ final class IndexDiffLineNumberOverlayView: IndexLineNumberColumnView {
 }
 
 enum IndexDiffNSPalette {
-    // 语义色一律取自 ToolTheme 单一真相源
-    static let textPrimary = NSColor(ToolTheme.textPrimary)
-    static let lineNumber = NSColor(ToolTheme.textTertiary)
-    static let textTertiary = NSColor(ToolTheme.textTertiary)
-    static let success = NSColor(ToolTheme.success)
-    static let error = NSColor(ToolTheme.error)
-    static let successFragment = NSColor(ToolTheme.successFragment)
-    static let errorFragment = NSColor(ToolTheme.errorFragment)
-    static let syntaxKey = NSColor(ToolTheme.synKey)
-    static let syntaxString = NSColor(ToolTheme.synString)
-    static let syntaxNumber = NSColor(ToolTheme.synNumber)
-    static let syntaxBool = NSColor(ToolTheme.synBool)
-    static let syntaxPunctuation = NSColor(ToolTheme.synPunctuation)
+    // 语义色一律取自 ToolPalette 单一真相源
+    static let textPrimary = ToolPalette.textPrimary
+    static let lineNumber = ToolPalette.textTertiary
+    static let textTertiary = ToolPalette.textTertiary
+    static let success = ToolPalette.success
+    static let error = ToolPalette.error
+    static let successFragment = ToolPalette.successFragment
+    static let errorFragment = ToolPalette.errorFragment
+    static let syntaxKey = ToolPalette.synKey
+    static let syntaxString = ToolPalette.synString
+    static let syntaxNumber = ToolPalette.synNumber
+    static let syntaxBool = ToolPalette.synBool
+    static let syntaxPunctuation = ToolPalette.synPunctuation
 
     static func editorBackground(for appearance: NSAppearance) -> NSColor {
-        resolvedColor(ToolTheme.editorBackground, for: appearance)
+        resolvedColor(ToolPalette.editorBackground, for: appearance)
     }
 
-    private static func resolvedColor(_ color: Color, for appearance: NSAppearance) -> NSColor {
+    private static func resolvedColor(_ color: NSColor, for appearance: NSAppearance) -> NSColor {
         var resolved = NSColor.clear
         appearance.performAsCurrentDrawingAppearance {
-            let sharedColor = NSColor(color)
-            resolved = sharedColor.usingColorSpace(.deviceRGB) ?? sharedColor
+            resolved = color.usingColorSpace(.deviceRGB) ?? color
         }
         return resolved
     }

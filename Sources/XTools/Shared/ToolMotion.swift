@@ -409,6 +409,18 @@ enum ToolMotion {
     }
 
     enum AppKitPreset {
+        static func confirmation() -> CASpringAnimation {
+            let spring = CASpringAnimation(keyPath: "transform.scale")
+            let frequency = 2 * Double.pi / 0.34
+            spring.mass = 1
+            spring.stiffness = frequency * frequency
+            spring.damping = 2 * 0.72 * frequency
+            spring.fromValue = Scale.iconInserted
+            spring.toValue = 1
+            spring.duration = spring.settlingDuration
+            return spring
+        }
+
         private static func motion(
             _ duration: TimeInterval,
             _ curve: (x1: Double, y1: Double, x2: Double, y2: Double)

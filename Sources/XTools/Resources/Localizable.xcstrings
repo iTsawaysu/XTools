@@ -3177,6 +3177,24 @@
     },
     "个收藏": {
       "extractionState": "manual"
+    },
+    "Markdown 显示方式": {
+      "extractionState": "manual"
+    },
+    "关键字大小写": {
+      "extractionState": "manual"
+    },
+    "匹配详情": {
+      "extractionState": "manual"
+    },
+    "移除": {
+      "extractionState": "manual"
+    },
+    "转换方向": {
+      "extractionState": "manual"
+    },
+    "输出，结果已过期": {
+      "extractionState": "manual"
     }
   },
   "version": "1.0"

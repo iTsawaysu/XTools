@@ -295,7 +295,7 @@ struct IndexPanel<Content: View, Accessory: View>: View {
             if reservesDiagnosticStatusSlot {
                 IndexDiagnosticStatusSlot(isActive: workspaceDiagnostic != nil) {
                     if let diagnostic = workspaceDiagnostic {
-                        IndexDiagnosticBanner(
+                        HostedDiagnosticBanner(
                             diagnostic: nil,
                             message: diagnostic.text,
                             tone: diagnostic.tone

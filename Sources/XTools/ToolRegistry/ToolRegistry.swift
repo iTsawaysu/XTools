@@ -342,19 +342,21 @@ extension ToolRegistry {
                 aliases: [
                     ToolAlias(DiffHubWorkspaceModel.Segment.json.label, matching: ["json"], segment: DiffHubWorkspaceModel.Segment.json.rawValue),
                     ToolAlias(DiffHubWorkspaceModel.Segment.text.label, matching: ["text"], segment: DiffHubWorkspaceModel.Segment.text.rawValue)
-                ]
-            ) {
-                IndexDiffHubPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    DiffHubPageController(repository: repository)
+                }
+            ),
             RegisteredTool(
                 id: RegexToolWorkspaceModel.toolID,
                 title: "正则测试",
                 categoryID: .development,
                 systemImage: "text.magnifyingglass",
-                keywords: ["regex", "regular expression", "pattern", "test", "正则"]
-            ) {
-                IndexRegexPage()
-            },
+                keywords: ["regex", "regular expression", "pattern", "test", "正则"],
+                pageFactory: .native { repository in
+                    RegexPageController(workspace: repository.model(for: RegexToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: DockerConversionToolWorkspaceModel.toolID,
                 title: "Docker Run ↔ Compose",

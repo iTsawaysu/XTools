@@ -96,6 +96,8 @@ final class NumberConversionValue: ToolSurface {
             value.cell?.wraps = true
         } else {
             value.font = ToolFonts.heroValue
+            value.maximumNumberOfLines = 1
+            value.lineBreakMode = .byTruncatingTail
             value.textColor = ToolPalette.accentHover
             value.wantsLayer = true
         }
@@ -145,7 +147,7 @@ final class NumberConversionValue: ToolSurface {
     }
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        guard key != nil else { return 92 + value.intrinsicContentSize.height }
+        guard key != nil else { return 92 + ceil(ToolFonts.heroValue.boundingRectForFont.height) }
         let size = NSSize(width: valueWidth(width), height: CGFloat.greatestFiniteMagnitude)
         let height = value.cell?.cellSize(forBounds: NSRect(origin: .zero, size: size)).height ?? 0
         return 18 + max(copyButton.intrinsicContentSize.height, ceil(height))
@@ -159,8 +161,16 @@ final class NumberConversionValue: ToolSurface {
             value.frame = NSRect(x: 153, y: 9, width: valueWidth(bounds.width), height: max(0, bounds.height - 18))
             copyButton.frame = NSRect(x: bounds.width - buttonSize.width - 13, y: 9, width: buttonSize.width, height: buttonSize.height)
         } else {
+            let available = max(0, bounds.width - 60 - buttonSize.width)
+            let original = ToolFonts.heroValue
+            let fullWidth = (value.stringValue as NSString).size(withAttributes: [.font: original]).width
+            let scale = min(1, max(0.5, (available - 4) / max(1, fullWidth)))
+            let sizeInPoints = original.pointSize * scale
+            if value.font?.pointSize != sizeInPoints {
+                value.font = .monospacedSystemFont(ofSize: sizeInPoints, weight: .semibold)
+            }
             let size = value.intrinsicContentSize
-            let width = min(size.width, max(0, bounds.width - 60 - buttonSize.width))
+            let width = min(size.width, available)
             let x = (bounds.width - width - 12 - buttonSize.width) / 2
             value.frame = NSRect(x: x, y: bounds.midY - size.height / 2, width: width, height: size.height)
             copyButton.frame = NSRect(origin: NSPoint(x: value.frame.maxX + 12, y: bounds.midY - buttonSize.height / 2), size: buttonSize)

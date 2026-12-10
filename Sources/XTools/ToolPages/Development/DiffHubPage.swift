@@ -1,4 +1,5 @@
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class DiffHubWorkspaceModel: ObservableObject {
@@ -51,29 +52,22 @@ final class DiffHubWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexDiffHubPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: DiffHubWorkspaceModel.key) { workspace, _ in
-            IndexDiffHubContent(workspace: workspace)
-        }
+/// 两个分段持有独立的草稿，重访时按需重建已被回收的结果。
+final class DiffHubPageController: ToolHubPageController<DiffHubWorkspaceModel.Segment> {
+    private let repository: ToolWorkspaceRepository
+
+    init(repository: ToolWorkspaceRepository) {
+        self.repository = repository
+        let model = repository.model(for: DiffHubWorkspaceModel.key)
+        super.init(title: "对比", toolID: DiffHubWorkspaceModel.toolID, semantic: .editableDiffWorkspace,
+                   selection: model.$segment, select: { model.segment = $0 })
     }
-}
 
-/// 两分段各自保留草稿，结果被回收后在重新显示时从草稿恢复。
-private struct IndexDiffHubContent: View {
-    @ObservedObject var workspace: DiffHubWorkspaceModel
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    var body: some View {
-        HubSegmentPage(
-            title: "对比",
-            toolID: DiffHubWorkspaceModel.toolID,
-            workspaceSemantic: .editableDiffWorkspace,
-            segment: $workspace.segment
-        ) { segment in
-            switch segment {
-            case .json: IndexJSONDiffSegment()
-            case .text: IndexTextDiffSegment()
-            }
-        }
+    override func makeContent(for segment: DiffHubWorkspaceModel.Segment) -> ToolHubContent {
+        let key = segment == .json ? IndexJSONDiffSegment.key : IndexTextDiffSegment.key
+        return IndexEditableDiffWorkspace(owner: self, workspace: repository.model(for: key))
     }
 }
