@@ -1,234 +1,15 @@
 import AppKit
-import SwiftUI
 import XToolsCore
 
-struct IndexControlledDateInput<TrailingAccessory: View>: View {
-    @Binding private var input: ControlledDateInput
-
-    private let placeholder: String
-    private let timeZone: TimeZone
-    private let autoFocus: Bool
-    private let trailingInset: CGFloat
-    private let helpText: String
-    private let onCommit: (Date) -> Void
-    private let onInvalidPaste: () -> Void
-    private let onFocusChange: (Bool) -> Void
-    private let trailingAccessory: () -> TrailingAccessory
-
-    init(
-        input: Binding<ControlledDateInput>,
-        placeholder: String,
-        timeZone: TimeZone = .current,
-        autoFocus: Bool = false,
-        trailingInset: CGFloat = 11,
-        help: String = "支持输入 yyyy-MM-dd 或粘贴 yyyy/MM/dd",
-        onCommit: @escaping (Date) -> Void,
-        onInvalidPaste: @escaping () -> Void,
-        onFocusChange: @escaping (Bool) -> Void = { _ in },
-        @ViewBuilder trailingAccessory: @escaping () -> TrailingAccessory
-    ) {
-        self._input = input
-        self.placeholder = placeholder
-        self.timeZone = timeZone
-        self.autoFocus = autoFocus
-        self.trailingInset = trailingInset
-        self.helpText = help
-        self.onCommit = onCommit
-        self.onInvalidPaste = onInvalidPaste
-        self.onFocusChange = onFocusChange
-        self.trailingAccessory = trailingAccessory
-    }
-
-    var body: some View {
-        IndexControlledSegmentInput(
-            adapter: IndexControlledSegmentInputAdapter(input: $input),
-            placeholder: placeholder,
-            timeZone: timeZone,
-            autoFocus: autoFocus,
-            trailingInset: trailingInset,
-            helpText: helpText,
-            onCommit: onCommit,
-            onInvalidPaste: onInvalidPaste,
-            // 纯日期输入无时间分量，不会产生夏令时空洞。
-            onNonexistentLocalTime: {},
-            onFocusChange: onFocusChange,
-            trailingAccessory: trailingAccessory
-        )
-    }
-}
-
-extension IndexControlledDateInput where TrailingAccessory == EmptyView {
-    init(
-        input: Binding<ControlledDateInput>,
-        placeholder: String,
-        timeZone: TimeZone = .current,
-        autoFocus: Bool = false,
-        trailingInset: CGFloat = 11,
-        help: String = "支持输入 yyyy-MM-dd 或粘贴 yyyy/MM/dd",
-        onCommit: @escaping (Date) -> Void,
-        onInvalidPaste: @escaping () -> Void,
-        onFocusChange: @escaping (Bool) -> Void = { _ in }
-    ) {
-        self.init(
-            input: input,
-            placeholder: placeholder,
-            timeZone: timeZone,
-            autoFocus: autoFocus,
-            trailingInset: trailingInset,
-            help: help,
-            onCommit: onCommit,
-            onInvalidPaste: onInvalidPaste,
-            onFocusChange: onFocusChange
-        ) {
-            EmptyView()
-        }
-    }
-}
-
-struct IndexControlledHumanTimeInput<TrailingAccessory: View>: View {
-    @Binding private var input: ControlledHumanTimeInput
-
-    private let placeholder: String
-    private let timeZone: TimeZone
-    private let autoFocus: Bool
-    private let trailingInset: CGFloat
-    private let helpText: String
-    private let onCommit: (Date) -> Void
-    private let onInvalidPaste: () -> Void
-    private let onNonexistentLocalTime: () -> Void
-    private let onFocusChange: (Bool) -> Void
-    private let trailingAccessory: () -> TrailingAccessory
-
-    init(
-        input: Binding<ControlledHumanTimeInput>,
-        placeholder: String,
-        timeZone: TimeZone = .current,
-        autoFocus: Bool = false,
-        trailingInset: CGFloat = 11,
-        help: String = "支持粘贴 ISO 8601 或 yyyy-MM-dd HH:mm:ss",
-        onCommit: @escaping (Date) -> Void,
-        onInvalidPaste: @escaping () -> Void,
-        onNonexistentLocalTime: @escaping () -> Void = {},
-        onFocusChange: @escaping (Bool) -> Void = { _ in },
-        @ViewBuilder trailingAccessory: @escaping () -> TrailingAccessory
-    ) {
-        self._input = input
-        self.placeholder = placeholder
-        self.timeZone = timeZone
-        self.autoFocus = autoFocus
-        self.trailingInset = trailingInset
-        self.helpText = help
-        self.onCommit = onCommit
-        self.onInvalidPaste = onInvalidPaste
-        self.onNonexistentLocalTime = onNonexistentLocalTime
-        self.onFocusChange = onFocusChange
-        self.trailingAccessory = trailingAccessory
-    }
-
-    var body: some View {
-        IndexControlledSegmentInput(
-            adapter: IndexControlledSegmentInputAdapter(input: $input, onNonexistentLocalTime: onNonexistentLocalTime),
-            placeholder: placeholder,
-            timeZone: timeZone,
-            autoFocus: autoFocus,
-            trailingInset: trailingInset,
-            helpText: helpText,
-            onCommit: onCommit,
-            onInvalidPaste: onInvalidPaste,
-            onNonexistentLocalTime: onNonexistentLocalTime,
-            onFocusChange: onFocusChange,
-            trailingAccessory: trailingAccessory
-        )
-    }
-}
-
-extension IndexControlledHumanTimeInput where TrailingAccessory == EmptyView {
-    init(
-        input: Binding<ControlledHumanTimeInput>,
-        placeholder: String,
-        timeZone: TimeZone = .current,
-        autoFocus: Bool = false,
-        trailingInset: CGFloat = 11,
-        help: String = "支持粘贴 ISO 8601 或 yyyy-MM-dd HH:mm:ss",
-        onCommit: @escaping (Date) -> Void,
-        onInvalidPaste: @escaping () -> Void,
-        onNonexistentLocalTime: @escaping () -> Void = {},
-        onFocusChange: @escaping (Bool) -> Void = { _ in }
-    ) {
-        self.init(
-            input: input,
-            placeholder: placeholder,
-            timeZone: timeZone,
-            autoFocus: autoFocus,
-            trailingInset: trailingInset,
-            help: help,
-            onCommit: onCommit,
-            onInvalidPaste: onInvalidPaste,
-            onNonexistentLocalTime: onNonexistentLocalTime,
-            onFocusChange: onFocusChange
-        ) {
-            EmptyView()
-        }
-    }
-}
-
-private struct IndexControlledSegmentInput<TrailingAccessory: View>: View {
-    let adapter: IndexControlledSegmentInputAdapter
-    let placeholder: String
-    let timeZone: TimeZone
-    let autoFocus: Bool
-    let trailingInset: CGFloat
-    let helpText: String
-    let onCommit: (Date) -> Void
-    let onInvalidPaste: () -> Void
-    let onNonexistentLocalTime: () -> Void
-    let onFocusChange: (Bool) -> Void
-    let trailingAccessory: () -> TrailingAccessory
-
-    @State private var isFocused = false
-
-    var body: some View {
-        IndexControlledSegmentInputRepresentable(
-            adapter: adapter,
-            placeholder: placeholder,
-            timeZone: timeZone,
-            autoFocus: autoFocus,
-            contentInsets: IndexTextFieldContentInsets(leading: 11, trailing: trailingInset),
-            onCommit: onCommit,
-            onInvalidPaste: onInvalidPaste,
-            onNonexistentLocalTime: onNonexistentLocalTime,
-            onFocusChange: { focused in
-                isFocused = focused
-                onFocusChange(focused)
-            }
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .frame(height: ToolMetrics.ControlHeight.field38)
-        .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                .strokeBorder(isFocused ? ToolTheme.focusRing : ToolTheme.border, lineWidth: isFocused ? 1.5 : 0.5)
-        }
-        .overlay(alignment: .trailing) {
-            trailingAccessory()
-        }
-        .indexTooltip(helpText)
-        .toolAnimation(ToolMotion.Preset.controlFeedback, value: isFocused)
-    }
-}
-
-private enum IndexControlledSegmentPasteResult {
+enum IndexControlledSegmentPasteResult {
     case accepted(Date)
     case rejected
     case rejectedOutOfRange(Date)
     case rejectedNonexistentLocalTime
 }
 
-/// The uniform surface both Core controlled-input state machines expose to
-/// the segmented field. They share the same segment-editing shape; only
-/// their paste/commit outcomes differ, so conformances map those into the
-/// field's unified paste result and one factory wires every adapter closure.
-private protocol IndexControlledSegmentInputSource<Segment> {
+/// 纯日期与日期时间共用分段操作，粘贴结果由各自的输入模型解释。
+protocol IndexControlledSegmentInputSource<Segment> {
     associatedtype Segment
 
     var displayText: String { get }
@@ -264,7 +45,7 @@ extension ControlledDateInput: IndexControlledSegmentInputSource {
         commitActiveSegment(timeZone: timeZone, advance: false)
     }
 
-    fileprivate mutating func pasteOutcome(_ text: String, timeZone: TimeZone) -> IndexControlledSegmentPasteResult {
+    mutating func pasteOutcome(_ text: String, timeZone: TimeZone) -> IndexControlledSegmentPasteResult {
         switch paste(text, timeZone: timeZone) {
         case .accepted(let date):
             return .accepted(date)
@@ -287,7 +68,7 @@ extension ControlledHumanTimeInput: IndexControlledSegmentInputSource {
         commitActiveSegment(timeZone: timeZone, advance: false)
     }
 
-    fileprivate mutating func pasteOutcome(_ text: String, timeZone: TimeZone) -> IndexControlledSegmentPasteResult {
+    mutating func pasteOutcome(_ text: String, timeZone: TimeZone) -> IndexControlledSegmentPasteResult {
         switch paste(text, timeZone: timeZone) {
         case .accepted(let date):
             return .accepted(date)
@@ -301,341 +82,155 @@ extension ControlledHumanTimeInput: IndexControlledSegmentInputSource {
     }
 }
 
-@MainActor
-private struct IndexControlledSegmentInputAdapter {
-    let displayText: () -> String
-    let displayRangeForActiveSegment: () -> Range<Int>?
-    let selectSegmentContainingOffset: (Int) -> Void
-    let inputCharacter: (Character, TimeZone) -> Date?
-    let deleteBackward: () -> Void
-    let paste: (String, TimeZone) -> IndexControlledSegmentPasteResult
-    let commitActiveSegment: (TimeZone) -> Date?
-    let canMovePrevious: () -> Bool
-    let canMoveNext: () -> Bool
-    let movePrevious: () -> Void
-    let moveNext: () -> Void
+/// 分段编辑只写回工作区中的原始输入，成功提交时才更新计算值。
+final class IndexControlledSegmentInput<Source: IndexControlledSegmentInputSource>: ToolSurface,
+    NSTextFieldDelegate, IndexControlledSegmentFieldHandling {
+    let field = IndexControlledSegmentNSTextField(frame: .zero)
+    var pasteboard: NSPasteboard?
+    private let helpText: String
+    private let read: () -> Source
+    private let write: (Source) -> Void
+    private let onCommit: (Date) -> Void
+    private let onInvalidPaste: () -> Void
+    private let onNonexistentLocalTime: () -> Void
+    private var input: Source {
+        get { read() }
+        set { write(newValue) }
+    }
 
-    /// Assembles the adapter from any conforming Core input state so both
-    /// field wrappers share one closure wiring instead of hand-building it.
-    @MainActor
-    init<Source: IndexControlledSegmentInputSource>(
-        input: Binding<Source>,
+    init(
+        placeholder: String,
+        help: String,
+        trailingInset: CGFloat = 11,
+        read: @escaping () -> Source,
+        write: @escaping (Source) -> Void,
+        onCommit: @escaping (Date) -> Void,
+        onInvalidPaste: @escaping () -> Void,
         onNonexistentLocalTime: @escaping () -> Void = {}
     ) {
-        displayText = {
-            input.wrappedValue.displayText
-        }
-        displayRangeForActiveSegment = {
-            input.wrappedValue.displayRange(for: input.wrappedValue.activeSegment)
-        }
-        selectSegmentContainingOffset = { offset in
-            input.wrappedValue.select(input.wrappedValue.segment(containingDisplayOffset: offset))
-        }
-        inputCharacter = { character, timeZone in
-            input.wrappedValue.inputCharacter(character, timeZone: timeZone)
-        }
-        deleteBackward = {
-            input.wrappedValue.deleteBackward()
-        }
-        paste = { text, timeZone in
-            input.wrappedValue.pasteOutcome(text, timeZone: timeZone)
-        }
-        commitActiveSegment = { timeZone in
-            let date = input.wrappedValue.commitActiveSegment(timeZone: timeZone)
-            if date == nil, input.wrappedValue.lastCommitFailedFromNonexistentLocalTime {
-                onNonexistentLocalTime()
-            }
-            return date
-        }
-        canMovePrevious = {
-            !input.wrappedValue.isFirstSegment
-        }
-        canMoveNext = {
-            !input.wrappedValue.isLastSegment
-        }
-        movePrevious = {
-            input.wrappedValue.movePrevious()
-        }
-        moveNext = {
-            input.wrappedValue.moveNext()
-        }
-    }
-}
-
-private struct IndexControlledSegmentInputRepresentable: NSViewRepresentable {
-    // 停靠保活后回访不再重建视图；进入聚焦以代际驱动保持「每次进入聚焦」语义。
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration: Int
-    @Environment(\.toolPasteboard) private var pasteboard
-
-    let adapter: IndexControlledSegmentInputAdapter
-    let placeholder: String
-    let timeZone: TimeZone
-    let autoFocus: Bool
-    let contentInsets: IndexTextFieldContentInsets
-    let onCommit: (Date) -> Void
-    let onInvalidPaste: () -> Void
-    let onNonexistentLocalTime: () -> Void
-    let onFocusChange: (Bool) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(
-            adapter: adapter,
-            timeZone: timeZone,
-            onCommit: onCommit,
-            onInvalidPaste: onInvalidPaste,
-            onNonexistentLocalTime: onNonexistentLocalTime,
-            onFocusChange: onFocusChange
-        )
-    }
-
-    func makeNSView(context: Context) -> IndexControlledSegmentNSTextField {
-        let textField = IndexControlledSegmentNSTextField()
-        context.coordinator.pasteboard = pasteboard
-        textField.isPageActive = entryGeneration > 0
-        textField.segmentHandler = context.coordinator
-        textField.delegate = context.coordinator
-        configure(textField)
-        textField.stringValue = adapter.displayText()
-        context.coordinator.focus(textField, entryGeneration: entryGeneration, autoFocus: autoFocus)
-        return textField
-    }
-
-    func updateNSView(_ textField: IndexControlledSegmentNSTextField, context: Context) {
-        textField.isPageActive = entryGeneration > 0
-        context.coordinator.pasteboard = pasteboard
-        context.coordinator.adapter = adapter
-        context.coordinator.timeZone = timeZone
-        context.coordinator.onCommit = onCommit
-        context.coordinator.onInvalidPaste = onInvalidPaste
-        context.coordinator.onNonexistentLocalTime = onNonexistentLocalTime
-        context.coordinator.onFocusChange = onFocusChange
-        textField.segmentHandler = context.coordinator
-        configure(textField)
-        context.coordinator.syncTextField(textField)
-        context.coordinator.focus(textField, entryGeneration: entryGeneration, autoFocus: autoFocus)
-    }
-
-    func sizeThatFits(
-        _ proposal: ProposedViewSize,
-        nsView textField: IndexControlledSegmentNSTextField,
-        context: Context
-    ) -> CGSize? {
-        guard let height = proposal.height else { return nil }
-        return CGSize(width: proposal.width ?? textField.fittingSize.width, height: height)
-    }
-
-    private func configure(_ textField: NSTextField) {
+        helpText = help
+        self.read = read
+        self.write = write
+        self.onCommit = onCommit
+        self.onInvalidPaste = onInvalidPaste
+        self.onNonexistentLocalTime = onNonexistentLocalTime
+        super.init(frame: .zero)
+        radius = ToolMetrics.CornerRadius.field
+        fill = ToolPalette.editorBackground
+        stroke = ToolPalette.border
         AppKitTextEditingConfiguration.applyBorderlessBodyStyle(
-            textField,
-            placeholder: placeholder,
-            alignment: .left,
-            contentInsets: contentInsets
+            field, placeholder: placeholder, alignment: .left, contentInsets: .init(leading: 11, trailing: trailingInset)
         )
+        field.setAccessibilityHelp(help)
+        field.segmentHandler = self
+        field.delegate = self
+        addSubview(field)
+        display(read())
+        setLive(false)
     }
 
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate, IndexControlledSegmentFieldHandling {
-        var pasteboard: NSPasteboard?
-        var adapter: IndexControlledSegmentInputAdapter
-        var timeZone: TimeZone
-        var onCommit: (Date) -> Void
-        var onInvalidPaste: () -> Void
-        var onNonexistentLocalTime: () -> Void
-        var onFocusChange: (Bool) -> Void
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-        private var focusedEntryGeneration: Int?
-        private var currentEntryGeneration = 0
+    override func layout() {
+        super.layout()
+        field.frame = bounds
+    }
 
-        init(
-            adapter: IndexControlledSegmentInputAdapter,
-            timeZone: TimeZone,
-            onCommit: @escaping (Date) -> Void,
-            onInvalidPaste: @escaping () -> Void,
-            onNonexistentLocalTime: @escaping () -> Void = {},
-            onFocusChange: @escaping (Bool) -> Void
-        ) {
-            self.adapter = adapter
-            self.timeZone = timeZone
-            self.onCommit = onCommit
-            self.onInvalidPaste = onInvalidPaste
-            self.onNonexistentLocalTime = onNonexistentLocalTime
-            self.onFocusChange = onFocusChange
+    func setLive(_ live: Bool) {
+        if !live, let editor = field.currentEditor(), field.window?.firstResponder === editor {
+            field.window?.makeFirstResponder(nil)
         }
+        field.isPageActive = live
+        field.toolTip = live ? helpText : nil
+        field.isEditable = live
+        field.isSelectable = live
+    }
 
-        func focus(_ textField: NSTextField, entryGeneration: Int = 1, autoFocus: Bool = true) {
-            currentEntryGeneration = entryGeneration
-            guard entryGeneration > 0 else {
-                DispatchQueue.main.async { [weak self, weak textField] in
-                    guard self?.currentEntryGeneration == 0, let textField,
-                          let editor = textField.currentEditor(),
-                          textField.window?.firstResponder === editor else { return }
-                    textField.window?.makeFirstResponder(nil)
-                }
-                return
-            }
-            guard autoFocus, focusedEntryGeneration != entryGeneration else { return }
-            focusedEntryGeneration = entryGeneration
-            DispatchQueue.main.async { [weak self, weak textField] in
-                guard let self, let textField,
-                      self.currentEntryGeneration == entryGeneration else { return }
-                textField.window?.makeFirstResponder(textField)
-            }
+    func display(_ source: Source) {
+        let text = source.displayText
+        if field.stringValue != text { field.stringValue = text }
+        guard let editor = field.currentEditor(), !text.isEmpty,
+              let range = source.displayRange(for: source.activeSegment) else { return }
+        editor.selectedRange = NSRange(location: range.lowerBound, length: range.count)
+    }
+
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        AppKitTextEditingConfiguration.configureCurrentFieldEditor(for: field)
+        stroke = ToolPalette.focusRing
+        strokeWidth = 1.5
+        display(input)
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        commit()
+        display(input)
+        stroke = ToolPalette.border
+        strokeWidth = 0.5
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        display(input)
+    }
+
+    private func commit() {
+        if let date = input.commitActiveSegment(timeZone: .current) {
+            onCommit(date)
+        } else if input.lastCommitFailedFromNonexistentLocalTime {
+            onNonexistentLocalTime()
         }
+    }
 
-        func controlTextDidBeginEditing(_ notification: Notification) {
-            if let textField = notification.object as? NSTextField {
-                enablePlainEditing(in: textField)
-                syncTextField(textField)
-            }
-            onFocusChange(true)
-        }
-
-        func controlTextDidEndEditing(_ notification: Notification) {
-            if let date = adapter.commitActiveSegment(timeZone) {
-                onCommit(date)
-            }
-            if let textField = notification.object as? NSTextField {
-                syncTextField(textField)
-            }
-            onFocusChange(false)
-        }
-
-        func controlTextDidChange(_ notification: Notification) {
-            guard let textField = notification.object as? NSTextField else { return }
-            syncTextField(textField)
-        }
-
-        func handleKeyDown(_ event: NSEvent, in textField: IndexControlledSegmentNSTextField) -> Bool {
-            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            guard !modifiers.contains(.command) else { return false }
-
-            switch event.keyCode {
-            case 48:
-                return handleTab(from: textField, direction: modifiers.contains(.shift) ? .previous : .next)
-            case 36, 76:
-                commit(from: textField)
-                textField.window?.makeFirstResponder(nil)
-                return true
-            case 51, 117:
-                adapter.deleteBackward()
-                syncTextField(textField)
-                return true
-            case 123:
-                commitAndMove(from: textField, direction: .previous)
-                return true
-            case 124:
-                commitAndMove(from: textField, direction: .next)
-                return true
-            default:
-                break
-            }
-
+    func handleKeyDown(_ event: NSEvent, in textField: IndexControlledSegmentNSTextField) -> Bool {
+        guard field.canHandleSegmentCommands else { return false }
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard !modifiers.contains(.command) else { return false }
+        defer { display(input) }
+        switch event.keyCode {
+        case 48, 123, 124:
+            commit()
+            let next = event.keyCode == 124 || (event.keyCode == 48 && !modifiers.contains(.shift))
+            if next, !input.isLastSegment { input.moveNext() }
+            else if !next, !input.isFirstSegment { input.movePrevious() }
+            else { return event.keyCode != 48 }
+        case 36, 76:
+            commit()
+            field.window?.makeFirstResponder(nil)
+        case 51, 117:
+            input.deleteBackward()
+        default:
             guard !modifiers.contains(.control), !modifiers.contains(.option),
-                  let character = event.charactersIgnoringModifiers?.first else {
-                return true
-            }
-
-            if let date = adapter.inputCharacter(character, timeZone) {
+                  let character = event.charactersIgnoringModifiers?.first else { return true }
+            if let date = input.inputCharacter(character, timeZone: .current) {
                 onCommit(date)
-            }
-            syncTextField(textField)
-            return true
-        }
-
-        func handlePaste(in textField: IndexControlledSegmentNSTextField) -> Bool {
-            guard textField.canHandleSegmentCommands else { return false }
-            let text = (pasteboard ?? .general).string(forType: .string) ?? ""
-            switch adapter.paste(text, timeZone) {
-            case .accepted(let date), .rejectedOutOfRange(let date):
-                onCommit(date)
-            case .rejected:
-                onInvalidPaste()
-            case .rejectedNonexistentLocalTime:
+            } else if input.lastCommitFailedFromNonexistentLocalTime {
                 onNonexistentLocalTime()
             }
-            syncTextField(textField)
-            return true
         }
+        return true
+    }
 
-        func handleClick(atDisplayOffset offset: Int, in textField: IndexControlledSegmentNSTextField) {
-            if let date = adapter.commitActiveSegment(timeZone) {
-                onCommit(date)
-            }
-            adapter.selectSegmentContainingOffset(offset)
-            syncTextField(textField)
+    func handlePaste(in textField: IndexControlledSegmentNSTextField) -> Bool {
+        guard field.canHandleSegmentCommands else { return false }
+        let text = (pasteboard ?? .general).string(forType: .string) ?? ""
+        switch input.pasteOutcome(text, timeZone: .current) {
+        case .accepted(let date), .rejectedOutOfRange(let date):
+            onCommit(date)
+        case .rejected:
+            onInvalidPaste()
+        case .rejectedNonexistentLocalTime:
+            onNonexistentLocalTime()
         }
+        display(input)
+        return true
+    }
 
-        func syncTextField(_ textField: NSTextField) {
-            let nextText = adapter.displayText()
-            if textField.stringValue != nextText {
-                textField.stringValue = nextText
-            }
-            selectActiveSegment(in: textField)
-        }
-
-        private enum SegmentMoveDirection {
-            case previous
-            case next
-        }
-
-        private func commit(from textField: NSTextField) {
-            if let date = adapter.commitActiveSegment(timeZone) {
-                onCommit(date)
-            }
-            syncTextField(textField)
-        }
-
-        private func handleTab(
-            from textField: NSTextField,
-            direction: SegmentMoveDirection
-        ) -> Bool {
-            if let date = adapter.commitActiveSegment(timeZone) {
-                onCommit(date)
-            }
-
-            let canMove = direction == .next ? adapter.canMoveNext() : adapter.canMovePrevious()
-            guard canMove else {
-                syncTextField(textField)
-                return false
-            }
-
-            move(direction)
-            syncTextField(textField)
-            return true
-        }
-
-        private func commitAndMove(from textField: NSTextField, direction: SegmentMoveDirection) {
-            if let date = adapter.commitActiveSegment(timeZone) {
-                onCommit(date)
-            }
-            if (direction == .next ? adapter.canMoveNext() : adapter.canMovePrevious()) {
-                move(direction)
-            }
-            syncTextField(textField)
-        }
-
-        private func move(_ direction: SegmentMoveDirection) {
-            switch direction {
-            case .previous:
-                adapter.movePrevious()
-            case .next:
-                adapter.moveNext()
-            }
-        }
-
-        private func selectActiveSegment(in textField: NSTextField) {
-            guard let editor = textField.currentEditor(),
-                  !textField.stringValue.isEmpty,
-                  let range = adapter.displayRangeForActiveSegment() else {
-                return
-            }
-
-            editor.selectedRange = NSRange(location: range.lowerBound, length: range.count)
-        }
-
-        private func enablePlainEditing(in textField: NSTextField) {
-            AppKitTextEditingConfiguration.configureCurrentFieldEditor(for: textField)
-        }
+    func handleClick(atDisplayOffset offset: Int, in textField: IndexControlledSegmentNSTextField) {
+        guard field.canHandleSegmentCommands else { return }
+        commit()
+        let segment = input.segment(containingDisplayOffset: offset)
+        input.select(segment)
+        display(input)
     }
 }
 
@@ -668,6 +263,7 @@ final class IndexControlledSegmentNSTextField: IndexPaddedTextField {
     }
 
     override func keyDown(with event: NSEvent) {
+        guard canHandleSegmentCommands else { return }
         if segmentHandler?.handleKeyDown(event, in: self) == true {
             return
         }
@@ -766,7 +362,8 @@ final class IndexControlledSegmentFieldEditor: IndexCaretWideningTextView {
     override var undoManager: UndoManager? { boundedUndoManager }
 
     override func keyDown(with event: NSEvent) {
-        if let textField, segmentHandler?.handleKeyDown(event, in: textField) == true {
+        guard let textField, textField.canHandleSegmentCommands, textField.currentEditor() === self else { return }
+        if segmentHandler?.handleKeyDown(event, in: textField) == true {
             return
         }
         super.keyDown(with: event)

@@ -810,17 +810,20 @@ struct WorkbenchAccessibilityTests {
         #expect(workspace.session.resultDateText == "2026-01-31")
         #expect(workspace.session.totalDaysText == "9 天")
 
-        let hosting = NSHostingView(rootView: IndexDateCalcPage()
-            .environmentObject(repository)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true)
-            .environment(\.pageAvailableHeight, 1100))
+        let controller = DateCalcPageController(workspace: workspace)
+        controller.reduceMotion = true
+        let hosting = controller.view
         hosting.frame = NSRect(x: 0, y: 0, width: 1400, height: 1100)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = hosting
+        window.contentViewController = controller
+        controller.setEntryGeneration(1)
         window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil }
+        defer {
+            controller.setEntryGeneration(0)
+            window.orderOut(nil)
+            window.contentViewController = nil
+        }
         try await activateSwiftUIAccessibilityClient()
         func wait(_ stage: String, until condition: () -> Bool) async throws {
             try await waitUntil(hosting, stage: stage, diagnostics: {

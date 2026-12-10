@@ -65,19 +65,17 @@ struct NativeTextBridgeRegressionTests {
 
     @Test func manuallyFocusedDateInputReleasesEditorWhenParked() async throws {
         var input = ControlledDateInput(components: DateOnlyComponents(year: 2026, month: 10, day: 11))
-        let binding = Binding(get: { input }, set: { input = $0 })
-        func root(_ generation: Int) -> some View {
-            IndexControlledDateInput(input: binding, placeholder: "", onCommit: { _ in }, onInvalidPaste: {})
-                .environment(\.toolPageEntryGeneration, generation)
-        }
-        let host = NSHostingView(rootView: root(1))
+        let host = IndexControlledSegmentInput(
+            placeholder: "", help: "", read: { input }, write: { input = $0 }, onCommit: { _ in }, onInvalidPaste: {}
+        )
+        host.setLive(true)
         let window = makeWindow(host)
         defer { window.close() }
         await settle(host)
         let field = try #require(descendant(IndexControlledSegmentNSTextField.self, in: host))
         try #require(window.makeFirstResponder(field))
         try #require(field.currentEditor() != nil)
-        host.rootView = root(0)
+        host.setLive(false)
         await settle(host)
         #expect(field.currentEditor() == nil)
         #expect(input.components == DateOnlyComponents(year: 2026, month: 10, day: 11))
@@ -89,17 +87,19 @@ struct NativeTextBridgeRegressionTests {
         var input = ControlledDateInput(components: DateOnlyComponents(year: 2026, month: 10, day: 11))
         var otherText = "other editor"
         var committedDates: [Date] = []
-        let binding = Binding(get: { input }, set: { input = $0 })
-        let otherBinding = Binding(get: { otherText }, set: { otherText = $0 })
-        func root(_ generation: Int) -> some View {
-            VStack {
-                IndexControlledDateInput(input: binding, placeholder: "", onCommit: { committedDates.append($0) }, onInvalidPaste: {})
-                    .environment(\.toolPageEntryGeneration, generation)
-                IndexTextInput(placeholder: "", text: otherBinding)
-            }
-            .environment(\.toolPasteboard, pasteboard)
-        }
-        let host = NSHostingView(rootView: root(1))
+        let date = IndexControlledSegmentInput(
+            placeholder: "", help: "", read: { input }, write: { input = $0 },
+            onCommit: { committedDates.append($0) }, onInvalidPaste: {}
+        )
+        date.pasteboard = pasteboard
+        date.setLive(true)
+        let other = ToolInputView("") { otherText = $0 }
+        other.display(otherText)
+        let host = ToolSurface()
+        date.frame = NSRect(x: 0, y: 0, width: 440, height: 38)
+        other.frame = NSRect(x: 0, y: 48, width: 440, height: 38)
+        host.addSubview(date)
+        host.addSubview(other)
         let window = makeWindow(host)
         defer { window.close() }
         await settle(host)
@@ -130,7 +130,7 @@ struct NativeTextBridgeRegressionTests {
         previousEditor.paste(nil)
         #expect(input.components == DateOnlyComponents(year: 2025, month: 9, day: 8))
 
-        host.rootView = root(0)
+        date.setLive(false)
         await settle(host)
         #expect(descendant(IndexControlledSegmentNSTextField.self, in: host) === field)
         #expect(window.firstResponder === otherEditor)
@@ -155,11 +155,12 @@ struct NativeTextBridgeRegressionTests {
         let workspace = repository.model(for: DateTimeToolWorkspaceModel.key)
         let before = workspace.humanTimeInput.displayText
         let previousTimestamp = workspace.timestamp
-        let host = NSHostingView(rootView: IndexDateTimePage()
-            .environmentObject(repository)
-            .environment(\.toolPageEntryGeneration, 1)
-            .environment(\.toolPasteboard, pasteboard))
+        let controller = DateTimePageController(workspace: workspace)
+        controller.pasteboard = pasteboard
+        let host = controller.view
         let window = makeWindow(host)
+        controller.setEntryGeneration(1)
+        defer { controller.setEntryGeneration(0) }
         defer { window.close() }
         await settle(host)
         let field = try #require(descendant(IndexControlledSegmentNSTextField.self, in: host))
@@ -174,7 +175,7 @@ struct NativeTextBridgeRegressionTests {
         #expect(workspace.humanTimeInput.displayText == before)
     }
 
-    private func makeWindow<V: View>(_ host: NSHostingView<V>) -> NSWindow {
+    private func makeWindow(_ host: NSView) -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 220), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host

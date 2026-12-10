@@ -495,10 +495,11 @@ extension ToolRegistry {
                 categoryID: .time,
                 systemImage: "calendar",
                 keywords: ["date", "time", "timestamp", "unix", "epoch", "convert", "时间戳"],
-                pasteRoutes: [.init(kind: .unixTimestamp, message: "剪贴板里是 Unix 时间戳")]
-            ) {
-                IndexDateTimePage()
-            },
+                pasteRoutes: [.init(kind: .unixTimestamp, message: "剪贴板里是 Unix 时间戳")],
+                pageFactory: .native { repository in
+                    DateTimePageController(workspace: repository.model(for: DateTimeToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: "timezone-viewer",
                 title: "时区查看器",
@@ -513,10 +514,11 @@ extension ToolRegistry {
                 title: "日期计算",
                 categoryID: .time,
                 systemImage: "calendar.badge.clock",
-                keywords: ["date", "calculate", "difference", "add", "subtract", "日期"]
-            ) {
-                IndexDateCalcPage()
-            },
+                keywords: ["date", "calculate", "difference", "add", "subtract", "日期"],
+                pageFactory: .native { repository in
+                    DateCalcPageController(workspace: repository.model(for: DateCalcToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: ChronometerToolWorkspaceModel.toolID,
                 title: "计时器",

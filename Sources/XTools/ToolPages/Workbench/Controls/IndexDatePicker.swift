@@ -1,263 +1,139 @@
-import SwiftUI
+import AppKit
 
-// MARK: - IndexDatePicker
-
-/// Custom date picker styled to match the app's design language. Uses a button
-/// that opens a popover with a custom calendar, fully styled to match the theme.
-struct IndexDatePicker: View {
-    @Binding var selection: Date
-    @State private var showPopover = false
-
-    @MainActor private static let dateDisplayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy/MM/dd"
-        return f
-    }()
-
-    private func formatted(_ date: Date) -> String {
-        Self.dateDisplayFormatter.string(from: date)
-    }
-
-    var body: some View {
-        Button {
-            showPopover.toggle()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "calendar")
-                    .font(.system(size: ToolMetrics.IconSize.medium))
-                    .foregroundStyle(ToolTheme.textSecondary)
-                Text(formatted(selection))
-                    .font(ToolTypography.body)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                Spacer()
-                Image(systemName: "chevron.down")
-                    .font(.system(size: ToolMetrics.IconSize.micro, weight: .semibold))
-                    .foregroundStyle(ToolTheme.textTertiary)
-            }
-            .padding(.horizontal, 11)
-            .frame(height: ToolMetrics.ControlHeight.field38)
-            .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                    .strokeBorder(ToolTheme.border, lineWidth: 0.5)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("选择日期")
-        .accessibilityValue(formatted(selection))
-        .popover(isPresented: $showPopover, arrowEdge: .bottom) {
-            IndexCalendarView(selection: $selection, dismiss: { showPopover = false })
-                .frame(width: 280)
-        }
-    }
-}
-
-// MARK: - IndexCalendarView
-
-/// Custom calendar view styled to match the app's design language.
-struct IndexCalendarView: View {
-    @Binding var selection: Date
-    let dismiss: () -> Void
-    @State private var navigation: IndexCalendarMonthNavigationState
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let gridHeight: CGFloat = 212
-
-    init(selection: Binding<Date>, dismiss: @escaping () -> Void) {
-        _selection = selection
-        self.dismiss = dismiss
-        _navigation = State(
-            initialValue: IndexCalendarMonthNavigationState(
-                selection: selection.wrappedValue,
-                calendar: .current
-            )
-        )
-    }
-
-    private var calendar: Calendar { Calendar.current }
-
-    @MainActor private static let yearMonthFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy年 M月"
-        return f
-    }()
-
-    private var yearMonth: String {
-        Self.yearMonthFormatter.string(from: navigation.displayedMonth)
-    }
-
-    private static let weekdaySymbols: [String] = ["日", "一", "二", "三", "四", "五", "六"]
-
-    private var weekdaySymbols: [String] {
-        Self.weekdaySymbols
-    }
-
-    private var orderedDirection: ToolMotion.OrderedDirection {
-        switch navigation.direction {
-        case .backward:
-            return .backward
-        case .forward:
-            return .forward
-        }
-    }
-
-    private func isSameDay(_ d1: Date, _ d2: Date) -> Bool {
-        calendar.isDate(d1, inSameDayAs: d2)
-    }
-
-    private func isToday(_ date: Date) -> Bool {
-        calendar.isDateInToday(date)
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                IndexCalendarNavButton(systemImage: "chevron.left", help: "上一个月") {
-                    navigation.navigate(by: -1, calendar: calendar)
-                }
-
-                ZStack {
-                    Text(yearMonth)
-                        .font(ToolTypography.sectionTitle)
-                        .foregroundStyle(ToolTheme.textPrimary)
-                        .id(navigation.generation)
-                        .toolTransition(
-                            ToolMotion.Transition.orderedContent(orderedDirection),
-                            reduceMotion: reduceMotion
-                        )
-                }
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .toolAnimation(ToolMotion.Preset.orderedContent, value: navigation.generation)
-
-                IndexCalendarNavButton(systemImage: "chevron.right", help: "下一个月") {
-                    navigation.navigate(by: 1, calendar: calendar)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-
-            HStack(spacing: 0) {
-                ForEach(weekdaySymbols, id: \.self) { symbol in
-                    Text(symbol)
-                        .font(ToolTypography.fieldLabel)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 28)
-                }
-            }
-            .padding(.horizontal, 16)
-
-            ZStack(alignment: .top) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 4) {
-                    ForEach(Array(navigation.daySlots(calendar: calendar).enumerated()), id: \.offset) { _, date in
-                        if let date = date {
-                            IndexCalendarDayCell(
-                                date: date,
-                                isSelected: isSameDay(date, selection),
-                                isToday: isToday(date)
-                            ) {
-                                selection = date
-                                dismiss()
-                            }
-                        } else {
-                            Color.clear
-                                .frame(height: 32)
-                        }
-                    }
-                }
-                .id(navigation.generation)
-                .toolTransition(
-                    ToolMotion.Transition.orderedContent(orderedDirection),
-                    reduceMotion: reduceMotion
-                )
-            }
-            .frame(height: Self.gridHeight)
-            .clipped()
-            .toolAnimation(ToolMotion.Preset.orderedContent, value: navigation.generation)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-        }
-        .background(ToolTheme.panelBackground)
-        .onAppear {
-            navigation.reset(to: selection, calendar: calendar)
-        }
-        .onChange(of: selection) { _, newSelection in navigation.reset(to: newSelection, calendar: calendar) }
-    }
-}
-
-// MARK: - Calendar subcontrols
-
-/// Month-navigation arrow with shared hover feedback.
-private struct IndexCalendarNavButton: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let systemImage: String
-    let help: String
-    let action: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: ToolMetrics.IconSize.small, weight: .semibold))
-                .foregroundStyle(ToolTheme.textSecondary)
-                .frame(width: 28, height: 28)
-                .background(
-                    isHovering ? ToolTheme.hoverFill : Color.clear,
-                    in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            withToolAnimation(ToolMotion.Preset.controlFeedback, reduceMotion: reduceMotion) { isHovering = hovering }
-        }
-        .indexTooltip(help)
-        .accessibilityLabel(help)
-    }
-}
-
-/// Single day cell: selected/today/hover states share the app-wide grammar.
-private struct IndexCalendarDayCell: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let date: Date
-    let isSelected: Bool
-    let isToday: Bool
-    let action: () -> Void
-    @State private var isHovering = false
+/// 固定六周高度，切月时保持弹窗和导航按钮的位置。
+final class IndexCalendarView: ToolSurface {
     private let calendar = Calendar.current
+    private let selection: Date
+    private let onSelect: (Date) -> Void
+    private let reduceMotion: Bool
+    private var navigation: IndexCalendarMonthNavigationState
+    private let month = NSTextField.toolLabel("", font: ToolFonts.sectionTitle)
+    private let grid = ToolSurface(frame: NSRect(x: 16, y: 80, width: 248, height: 212))
+    private static let yearMonthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy年 M月"
+        return formatter
+    }()
 
-    var body: some View {
-        Button(action: action) {
-            Text("\(calendar.component(.day, from: date))")
-                .font(.system(size: ToolMetrics.IconSize.medium, weight: isSelected ? .semibold : .regular, design: .rounded))
-                .foregroundStyle(
-                    isSelected ? ToolTheme.onAccent :
-                    isToday ? ToolTheme.accentHover :
-                    ToolTheme.textPrimary
-                )
-                .frame(maxWidth: .infinity)
-                .frame(height: 32)
-                .background(
-                    isSelected ? ToolTheme.accent :
-                    isHovering ? ToolTheme.hoverFill :
-                    isToday ? ToolTheme.accentSoft :
-                    Color.clear,
-                    in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-                )
-                .overlay {
-                    if !isSelected && isHovering {
-                        RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.control, style: .continuous)
-                            .strokeBorder(ToolTheme.selectionStroke, lineWidth: 1)
-                    }
-                }
-                .contentShape(Rectangle())
+    init(selection: Date, reduceMotion: Bool, onSelect: @escaping (Date) -> Void) {
+        self.selection = selection
+        self.reduceMotion = reduceMotion
+        self.onSelect = onSelect
+        navigation = IndexCalendarMonthNavigationState(selection: selection, calendar: .current)
+        super.init(frame: NSRect(x: 0, y: 0, width: 280, height: 304))
+        fill = ToolPalette.panelBackground
+        let previous = ToolActionButton("上一个月", symbol: "chevron.left", style: .icon) { [weak self] in
+            self?.navigate(-1)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            withToolAnimation(ToolMotion.Preset.controlFeedback, reduceMotion: reduceMotion) { isHovering = hovering }
+        let next = ToolActionButton("下一个月", symbol: "chevron.right", style: .icon) { [weak self] in
+            self?.navigate(1)
         }
-        .accessibilityLabel("\(calendar.component(.day, from: date)) 日")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        previous.frame = NSRect(x: 16, y: 12, width: 28, height: 28)
+        next.frame = NSRect(x: 236, y: 12, width: 28, height: 28)
+        addSubview(previous)
+        addSubview(next)
+        month.alignment = .center
+        month.wantsLayer = true
+        let height = month.intrinsicContentSize.height
+        month.frame = NSRect(x: 56, y: 26 - height / 2, width: 168, height: height)
+        addSubview(month)
+        for (column, title) in ["日", "一", "二", "三", "四", "五", "六"].enumerated() {
+            let label = NSTextField.toolLabel(title, font: ToolFonts.buttonSmall, color: ToolPalette.textSecondary)
+            label.alignment = .center
+            let h = label.intrinsicContentSize.height
+            label.frame = NSRect(x: 16 + CGFloat(column) * 248 / 7, y: 66 - h / 2, width: 248 / 7, height: h)
+            addSubview(label)
+        }
+        grid.wantsLayer = true
+        grid.layer?.masksToBounds = true
+        addSubview(grid)
+        populate()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func navigate(_ offset: Int) {
+        navigation.navigate(by: offset, calendar: calendar)
+        if !reduceMotion && !ToolMotion.systemReduceMotionEnabled {
+            let slide = CATransition()
+            slide.type = .push
+            slide.subtype = navigation.direction == .forward ? .fromRight : .fromLeft
+            slide.duration = ToolMotion.Duration.base
+            grid.layer?.add(slide, forKey: "days")
+            month.layer?.add(slide, forKey: "month")
+        }
+        populate()
+    }
+
+    private func populate() {
+        month.stringValue = Self.yearMonthFormatter.string(from: navigation.displayedMonth)
+        grid.subviews.forEach { $0.removeFromSuperview() }
+        for (index, day) in navigation.daySlots(calendar: calendar).enumerated() {
+            guard let day else { continue }
+            let button = CalendarDayButton(
+                day: calendar.component(.day, from: day),
+                selected: calendar.isDate(day, inSameDayAs: selection),
+                today: calendar.isDateInToday(day)
+            ) { [onSelect] in onSelect(day) }
+            button.frame = NSRect(x: CGFloat(index % 7) * 248 / 7, y: CGFloat(index / 7) * 36,
+                                  width: 248 / 7, height: 32)
+            grid.addSubview(button)
+        }
+    }
+}
+
+private final class CalendarDayButton: NSButton {
+    private let selectedDay: Bool
+    private let today: Bool
+    private let onSelect: () -> Void
+    private var hovering = false { didSet { needsDisplay = true } }
+
+    init(day: Int, selected: Bool, today: Bool, onSelect: @escaping () -> Void) {
+        selectedDay = selected
+        self.today = today
+        self.onSelect = onSelect
+        super.init(frame: .zero)
+        title = String(day)
+        target = self
+        action = #selector(choose)
+        isBordered = false
+        let base = ToolFonts.bodyLarge(weight: selected ? .semibold : .regular)
+        font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: ToolMetrics.IconSize.medium) } ?? base
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("\(day) 日")
+        setAccessibilitySelected(selected)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInActiveApp, .inVisibleRect, .mouseEnteredAndExited],
+                                       owner: self, userInfo: nil))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func choose() {
+        guard window != nil else { return }
+        onSelect()
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = ToolMetrics.CornerRadius.control
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        let highlighted = hovering || isHighlighted
+        let fill = selectedDay ? ToolPalette.accent : highlighted ? ToolPalette.hoverFill : today ? ToolPalette.accentSoft : .clear
+        fill.setFill()
+        shape.fill()
+        if !selectedDay && highlighted {
+            ToolPalette.selectionStroke.setStroke()
+            shape.stroke()
+        }
+        let color = selectedDay ? ToolPalette.onAccent : today ? ToolPalette.accentHover : ToolPalette.textPrimary
+        let attributes: [NSAttributedString.Key: Any] = [.font: font ?? ToolFonts.bodyLarge, .foregroundColor: color]
+        let size = (title as NSString).size(withAttributes: attributes)
+        (title as NSString).draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2),
+                                 withAttributes: attributes)
     }
 }

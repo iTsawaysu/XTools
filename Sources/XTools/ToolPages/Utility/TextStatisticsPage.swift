@@ -5,7 +5,7 @@ import XToolsCore
 final class TextStatisticsPageController: ToolPageController {
     private let workspace: TextStatisticsWorkspaceModel
     private let editor: ToolTextEditor
-    private let grid = TextStatisticsGrid()
+    private let grid = ToolStatGrid(labels: ["字符", "不含空格", "单词", "行数", "句子", "字节"])
     private let progress = StatisticsProgressView()
     override var initialFocus: NSView? { editor.textView }
 
@@ -33,7 +33,10 @@ final class TextStatisticsPageController: ToolPageController {
             clear?.isEnabled = !text.isEmpty
             editor?.display(text)
         }.store(in: &observations)
-        workspace.$stats.sink { [weak grid] in grid?.display($0) }.store(in: &observations)
+        workspace.$stats.sink { [weak grid] stats in
+            let numbers = [stats.characters, stats.nonWhitespaceCharacters, stats.words, stats.lines, stats.sentences, stats.bytes]
+            grid?.display(numbers.map { NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal) })
+        }.store(in: &observations)
         workspace.$isAnalyzing.sink { [weak progress] in progress?.display($0) }.store(in: &observations)
     }
 }
@@ -66,20 +69,19 @@ private final class StatisticsProgressView: ToolSurface {
     }
 }
 
-private final class TextStatisticsGrid: ToolSurface {
-    private let labels = ["字符", "不含空格", "单词", "行数", "句子", "字节"].map {
-        NSTextField.toolLabel($0, font: ToolFonts.caption(), color: ToolPalette.textSecondary)
-    }
-    private let values = (0..<6).map { _ in
-        NSTextField.toolLabel("0", font: ToolFonts.statValue, color: ToolPalette.accentHover)
-    }
+final class ToolStatGrid: ToolSurface {
+    private let labels: [NSTextField]
+    private let values: [NSTextField]
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: 29 + labels[0].intrinsicContentSize.height + values[0].intrinsicContentSize.height)
     }
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    init(labels titles: [String]) {
+        precondition(!titles.isEmpty)
+        labels = titles.map { NSTextField.toolLabel($0, font: ToolFonts.caption(), color: ToolPalette.textSecondary) }
+        values = titles.map { _ in NSTextField.toolLabel("0", font: ToolFonts.statValue, color: ToolPalette.accentHover) }
+        super.init(frame: .zero)
         stroke = ToolPalette.border
         radius = ToolMetrics.CornerRadius.field
         for i in labels.indices {
@@ -91,11 +93,9 @@ private final class TextStatisticsGrid: ToolSurface {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func display(_ stats: TextStatistics.Stats) {
-        let numbers = [stats.characters, stats.nonWhitespaceCharacters, stats.words, stats.lines, stats.sentences, stats.bytes]
-        for (label, number) in zip(values, numbers) {
-            label.stringValue = NumberFormatter.localizedString(from: NSNumber(value: number), number: .decimal)
-        }
+    func display(_ numbers: [String]) {
+        precondition(numbers.count == values.count)
+        for (label, number) in zip(values, numbers) { label.stringValue = number }
     }
 
     override func layout() {
