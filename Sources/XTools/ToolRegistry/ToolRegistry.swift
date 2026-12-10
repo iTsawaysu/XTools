@@ -412,19 +412,21 @@ extension ToolRegistry {
                 categoryID: .web,
                 systemImage: "ticket",
                 keywords: ["jwt", "json web token", "generate", "sign", "encode", "parse", "decode", "生成", "签名", "解析"],
-                pasteRoutes: [.init(kind: .jwt, message: "剪贴板里是 JWT")]
-            ) {
-                IndexJWTPage()
-            },
+                pasteRoutes: [.init(kind: .jwt, message: "剪贴板里是 JWT")],
+                pageFactory: .native { repository in
+                    JWTPageController(workspace: repository.model(for: JWTToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: BasicAuthToolWorkspaceModel.toolID,
                 title: "Basic Auth",
                 categoryID: .web,
                 systemImage: "key",
-                keywords: ["basic", "auth", "authorization", "header", "generate", "parse", "decode", "生成", "解析", "解码"]
-            ) {
-                IndexBasicAuthPage()
-            },
+                keywords: ["basic", "auth", "authorization", "header", "generate", "parse", "decode", "生成", "解析", "解码"],
+                pageFactory: .native { repository in
+                    BasicAuthPageController(workspace: repository.model(for: BasicAuthToolWorkspaceModel.key))
+                }
+            ),
             RegisteredTool(
                 id: HTTPStatusToolWorkspaceModel.toolID,
                 title: "HTTP 状态码",

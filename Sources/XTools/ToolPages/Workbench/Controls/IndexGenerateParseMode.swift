@@ -1,4 +1,4 @@
-import SwiftUI
+import AppKit
 
 enum IndexGenerateParseMode: String, CaseIterable, Identifiable {
     case generate
@@ -18,79 +18,45 @@ enum IndexGenerateParseMode: String, CaseIterable, Identifiable {
     }
 }
 
-struct IndexGenerateParseModeBar: View {
-    @Binding var selection: IndexGenerateParseMode
-    var clearAllDisabled = false
-    let onClearAll: () -> Void
+final class IndexGenerateParseModeBar: ToolSurface {
+    private let modes: NumberConversionOptions
+    private let clear: ToolActionButton
 
-    private var selectionBinding: Binding<String> {
-        Binding(
-            get: { selection.rawValue },
-            set: { selection = IndexGenerateParseMode(rawValue: $0) ?? selection }
-        )
-    }
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 9) {
-                modeControl
-                Spacer(minLength: 9)
-                clearAllButton
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 9) {
-                modeControl
-                clearAllButton
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    init(onClearAll: @escaping () -> Void, onSelect: @escaping (IndexGenerateParseMode) -> Void) {
+        modes = NumberConversionOptions(items: IndexGenerateParseMode.segmentedItems, accessibilityLabel: "操作模式") { id in
+            if let mode = IndexGenerateParseMode(rawValue: id) { onSelect(mode) }
         }
+        clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary, action: onClearAll)
+        super.init(frame: .zero)
+        clear.setActionLabel("清空所有内容")
+        addSubview(modes)
+        addSubview(clear)
     }
 
-    private var modeControl: some View {
-        IndexSegmentedControl(
-            items: IndexGenerateParseMode.segmentedItems,
-            selection: selectionBinding
-        )
-        .accessibilityLabel("操作模式")
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ mode: IndexGenerateParseMode, clearAllDisabled: Bool, reduceMotion: Bool) {
+        modes.select(mode.rawValue, reduceMotion: reduceMotion)
+        clear.isEnabled = !clearAllDisabled
     }
 
-    private var clearAllButton: some View {
-        Button(action: onClearAll) {
-            Label("清空", systemImage: IndexActionSymbol.clear)
-                .font(ToolTypography.buttonSmall)
-        }
-        .buttonStyle(ToolSmallButtonStyle())
-        .disabled(clearAllDisabled)
-        .accessibilityLabel("清空所有内容")
-    }
-}
-
-struct IndexGenerateParseModeContent<GenerateContent: View, ParseContent: View>: View {
-    let mode: IndexGenerateParseMode
-    private let generateContent: GenerateContent
-    private let parseContent: ParseContent
-
-    init(
-        mode: IndexGenerateParseMode,
-        @ViewBuilder generate: () -> GenerateContent,
-        @ViewBuilder parse: () -> ParseContent
-    ) {
-        self.mode = mode
-        self.generateContent = generate()
-        self.parseContent = parse()
+    private var minimumWidth: CGFloat {
+        modes.intrinsicContentSize.width + clear.intrinsicContentSize.width + 9
     }
 
-    var body: some View {
-        IndexModeContent(id: mode) { currentMode in
-            VStack(alignment: .leading, spacing: ToolMetrics.Spacing.base) {
-                if currentMode == .generate {
-                    generateContent
-                } else {
-                    parseContent
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
+    func height(for width: CGFloat) -> CGFloat {
+        let h = modes.intrinsicContentSize.height
+        return width >= minimumWidth ? h : h + 9 + clear.intrinsicContentSize.height
+    }
+
+    override func layout() {
+        super.layout()
+        modes.frame = NSRect(origin: .zero, size: modes.intrinsicContentSize)
+        let size = clear.intrinsicContentSize
+        let origin = bounds.width >= minimumWidth
+            ? NSPoint(x: bounds.width - size.width, y: (bounds.height - size.height) / 2)
+            : NSPoint(x: 0, y: modes.frame.maxY + 9)
+        clear.frame = NSRect(origin: origin, size: size)
     }
 }

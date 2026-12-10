@@ -141,7 +141,9 @@ struct PageExactByteRegressionTests {
         workspace.session.mode = .generate
         workspace.session.generatePayload = "{\"name\":\"é\"}"
         workspace.session.generateSecret = String(repeating: "é", count: 16)
-        let host = NSHostingView(rootView: IndexJWTPage().environmentObject(repository))
+        let page = JWTPageController(workspace: workspace)
+        let host = page.view
+        page.setEntryGeneration(1)
         let window = makeWindow(host)
         defer { window.close() }
         await settle(host)
@@ -161,7 +163,7 @@ struct PageExactByteRegressionTests {
         ToolPreferenceStore(defaults: UserDefaults(suiteName: "PageExactByteRegressionTests.\(UUID())")!)
     }
 
-    private func makeWindow<V: View>(_ host: NSHostingView<V>) -> NSWindow {
+    private func makeWindow(_ host: NSView) -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -169,7 +171,7 @@ struct PageExactByteRegressionTests {
         return window
     }
 
-    private func settle<V: View>(_ host: NSHostingView<V>) async {
+    private func settle(_ host: NSView) async {
         for _ in 0..<8 {
             host.layoutSubtreeIfNeeded()
             try? await Task.sleep(for: .milliseconds(20))

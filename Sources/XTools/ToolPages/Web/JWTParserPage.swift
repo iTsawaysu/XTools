@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class JWTToolWorkspaceModel: ObservableObject {
@@ -9,517 +10,135 @@ final class JWTToolWorkspaceModel: ObservableObject {
         JWTToolWorkspaceModel()
     }
 
-    @Published var session: JWTWorkspaceSession
+    @Published var session: JWTWorkspaceSession {
+        didSet {
+            // 双向转交已经生成或解析了目标内容。其余输入变更按实际字节重新计算。
+            guard session.mode == oldValue.mode else { return }
+            switch session.mode {
+            case .generate:
+                if session.generateAlgorithm != oldValue.generateAlgorithm
+                    || session.generateSecretEncoding != oldValue.generateSecretEncoding
+                    || !session.generatePayload.utf8.elementsEqual(oldValue.generatePayload.utf8)
+                    || !session.generateSecret.utf8.elementsEqual(oldValue.generateSecret.utf8) {
+                    session.refreshGeneration()
+                }
+            case .parse:
+                if !session.parseInput.utf8.elementsEqual(oldValue.parseInput.utf8) {
+                    session.parse()
+                } else if session.parseSecretEncoding != oldValue.parseSecretEncoding
+                            || !session.parseSecret.utf8.elementsEqual(oldValue.parseSecret.utf8) {
+                    session.verify()
+                }
+            }
+        }
+    }
 
     init(session: JWTWorkspaceSession = JWTWorkspaceSession()) {
         self.session = session
     }
 }
 
-struct IndexJWTPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: JWTToolWorkspaceModel.key) { workspace, _ in
-            IndexJWTWorkspaceContent(workspace: workspace)
+final class JWTPageController: ToolPageController {
+    private let workspace: JWTToolWorkspaceModel
+    private let page = ToolPageView("JWT", subtitle: "生成、解析并执行有限的本地 JWT 检查，所有处理均在本地完成。",
+                                    semantic: .structuredOutputReading)
+    private let body = ToolSurface()
+    private var form: JWTForm?
+    private var state = JWTLocalCheckDisclosureState()
+    private var showsClaims = false
+    private lazy var bar = IndexGenerateParseModeBar(onClearAll: { [weak self] in
+        guard let self else { return }
+        self.state.reset()
+        self.showsClaims = false
+        self.form?.clear()
+        self.workspace.session.clearAll()
+    }) { [workspace] mode in
+        let next: JWTWorkspaceSession.Mode = mode == .generate ? .generate : .parse
+        if next != workspace.session.mode { workspace.session.mode = next }
+    }
+
+    init(workspace: JWTToolWorkspaceModel) {
+        self.workspace = workspace
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var initialFocus: NSView? { form?.input.textView }
+
+    override func loadView() {
+        view = page
+        page.addSection(bar) { [bar] in bar.height(for: $0) }
+        page.addSection(body) { [weak self] in self?.form?.height(for: $0) ?? 0 }
+        workspace.session.refreshGeneration()
+        workspace.$session.sink { [weak self] in self?.render($0) }.store(in: &observations)
+    }
+
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        form?.setLive(generation > 0)
+    }
+
+    private func render(_ session: JWTWorkspaceSession) {
+        let changed = form?.mode != session.mode
+        if changed {
+            let replacing = form != nil
+            form?.setLive(false)
+            form?.removeFromSuperview()
+            let next = JWTForm(mode: session.mode, workspace: workspace, owner: self)
+            form = next
+            next.frame = body.bounds
+            next.autoresizingMask = [.width, .height]
+            body.addSubview(next)
+            next.setLive(entryGeneration > 0)
+            if replacing && entryGeneration > 0 {
+                settleContent(next)
+                requestFocus()
+            }
         }
+        bar.display(session.mode == .generate ? .generate : .parse, clearAllDisabled: !session.hasAnyContent,
+                    reduceMotion: reduceMotion)
+        if session.mode == .parse {
+            let status = JWTCheckStatus(session: session)
+            state.prepare(hasSecret: !session.parseSecret.isEmpty, hasPresentation: session.localCheckPresentation != nil,
+                          issueID: status.localCheckAttentionID)
+            if session.transferError != nil && workspace.session.transferError != session.transferError { state.reveal() }
+            form?.displayCheck(session, summary: status.localCheckCollapsedSummary, expanded: state.isExpanded,
+                               claims: showsClaims, reduceMotion: reduceMotion)
+        }
+        form?.display(session, reduceMotion: reduceMotion)
+        page.needsLayout = true
+    }
+
+    fileprivate func toggleDisclosure() {
+        state.userToggle()
+        render(workspace.session)
+    }
+
+    fileprivate func selectClaims(_ show: Bool) {
+        showsClaims = show
+        render(workspace.session)
+    }
+
+    fileprivate func transfer() {
+        var session = workspace.session
+        if session.mode == .generate {
+            guard !session.generatedToken.isEmpty else { return }
+            session.transferGeneratedToParse()
+            state.revealForExplicitTransfer(issueID: JWTCheckStatus(session: session).localCheckAttentionID)
+        } else {
+            session.transferParsedToGenerate()
+            if session.transferError != nil { state.reveal() }
+        }
+        workspace.session = session
     }
 }
 
-private struct IndexJWTWorkspaceContent: View {
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
-    @ObservedObject var workspace: JWTToolWorkspaceModel
-    private var session: JWTWorkspaceSession {
-        get { workspace.session }
-        nonmutating set { workspace.session = newValue }
-    }
-    @State private var showsGenerateSecret = false
-    @State private var showsParseSecret = false
-    @State private var payloadPresentation = "json"
-    @State private var localCheckDisclosureState = JWTLocalCheckDisclosureState()
+private struct JWTCheckStatus {
+    let session: JWTWorkspaceSession
 
-    /// Align with formatters: large JSON output keeps full text but drops highlight.
-    private static let maxHighlightedOutputCharacters = 200_000
-
-    private static let secretEncodingItems = [
-        (JWTSecretEncoding.utf8.rawValue, "普通文本"),
-        (JWTSecretEncoding.base64.rawValue, "Base64")
-    ]
-
-    private static let payloadPresentationItems = [
-        ("json", "JSON"),
-        ("claims", "声明（Claims）")
-    ]
-
-    private func jsonColorize(for text: String) -> ((String) -> AttributedString)? {
-        if text.count > Self.maxHighlightedOutputCharacters {
-            return nil
-        }
-        return JSONSyntaxHighlighter.highlight(line:)
-    }
-
-    var body: some View {
-        IndexPage(
-            "JWT",
-            subtitle: "生成、解析并执行有限的本地 JWT 检查，所有处理均在本地完成。",
-            // Mixed generate/parse workspace keeps page-level scrolling while
-            // each input/output surface declares its own semantic contract.
-            layout: .scroll
-        ) {
-            IndexGenerateParseModeBar(
-                selection: modeBinding,
-                clearAllDisabled: !session.hasAnyContent,
-                onClearAll: clearAll
-            )
-
-            IndexGenerateParseModeContent(mode: modeBinding.wrappedValue) {
-                generateContent
-            } parse: {
-                parseContent
-            }
-        }
-        .onAppear(perform: refreshGeneration)
-        // Observe the owner before mode-content diffing can equate canonically
-        // equivalent Strings whose signing bytes are different.
-        .onChange(of: session.generateAlgorithm) { _, _ in refreshVisibleGeneration() }
-        .onChange(of: ExactUTF8Identity(session.generatePayload)) { _, _ in refreshVisibleGeneration() }
-        .onChange(of: ExactUTF8Identity(session.generateSecret)) { _, _ in refreshVisibleGeneration() }
-        .onChange(of: session.generateSecretEncoding) { _, _ in refreshVisibleGeneration() }
-        .onChange(of: ExactUTF8Identity(session.parseSecret)) { _, _ in
-            guard session.mode == .parse else { return }
-            verify()
-            localCheckDisclosureState.secretChanged(isEmpty: session.parseSecret.isEmpty)
-        }
-        .onChange(of: entryGeneration) { _, generation in
-            if generation == 0 {
-                showsGenerateSecret = false
-                showsParseSecret = false
-            }
-        }
-    }
-
-    // MARK: - Generate
-
-    @ViewBuilder
-    private var generateContent: some View {
-        IndexPanel("签名配置") {
-            VStack(alignment: .leading, spacing: 12) {
-                IndexFlowLayout(spacing: 8, lineSpacing: 8) {
-                    IndexOptionGroup {
-                        IndexOptionLabel("算法")
-                        IndexSegmentedControl(
-                            items: JWTAlgorithm.allCases.map { ($0.rawValue, $0.rawValue) },
-                            selection: generateAlgorithmBinding,
-                            selectionStyle: .filled
-                        )
-                    }
-                    IndexOptionGroup {
-                        IndexOptionLabel("密钥格式")
-                        IndexSegmentedControl(
-                            items: Self.secretEncodingItems,
-                            selection: generateSecretEncodingBinding,
-                            selectionStyle: .filled
-                        )
-                    }
-                }
-
-                IndexSecureInput(
-                    placeholder: "输入 HMAC Secret",
-                    text: $workspace.session.generateSecret,
-                    showsSecret: $showsGenerateSecret,
-                    secretNoun: "Secret"
-                )
-                .indexWorkspaceDiagnostic(session.generationSecretError)
-
-                Text(secretEncodingHelp(session.generateSecretEncoding))
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-
-        IndexPairLayout(collapseWidth: 0) {
-            IndexPanel("Header") {
-                IndexWorkspaceOutputSurface(
-                    text: session.generatedHeader,
-                    placeholder: "Header 将显示在这里",
-                    minHeight: 84,
-                    fillsHeight: true,
-                    lineNumbers: true,
-                    colorize: jsonColorize(for: session.generatedHeader),
-                    workspaceSemantic: .structuredOutputReading
-                )
-                .indexWorkspaceDiagnostic(session.generationHeaderError)
-            } accessory: {
-                ToolCopyButton(text: session.generatedHeader)
-            }
-            .verticallyFilling()
-        } trailing: {
-            IndexPanel("Payload") {
-                IndexWorkspaceTextArea(
-                    placeholder: #"例如 {"sub":"1234567890"}"#,
-                    text: $workspace.session.generatePayload,
-                    minHeight: 84,
-                    fillsHeight: true,
-                    autoFocus: true,
-                    workspaceSemantic: .longTextNaturalInput
-                )
-                .indexWorkspaceDiagnostic(session.generationPayloadError)
-            }
-            .verticallyFilling()
-        }
-
-        IndexPanel("JWT") {
-            IndexWorkspaceOutputSurface(
-                text: session.generatedToken,
-                placeholder: "填写有效 Payload 和 Secret 后自动生成",
-                minHeight: 84,
-                workspaceSemantic: .structuredOutputReading
-            )
-        } accessory: {
-            HStack(spacing: 6) {
-                ToolButton(
-                    "在解析中检查",
-                    systemImage: "arrow.right.circle",
-                    role: .secondary,
-                    size: .compact28,
-                    isEnabled: !session.generatedToken.isEmpty,
-                    action: transferGeneratedToParse
-                )
-
-                ToolCopyButton(text: session.generatedToken)
-            }
-        }
-    }
-
-    private var generateAlgorithmBinding: Binding<String> {
-        Binding(
-            get: { session.generateAlgorithm.rawValue },
-            set: { session.generateAlgorithm = JWTAlgorithm(rawValue: $0) ?? .hs256 }
-        )
-    }
-
-    private var generateSecretEncodingBinding: Binding<String> {
-        Binding(
-            get: { session.generateSecretEncoding.rawValue },
-            set: { session.generateSecretEncoding = JWTSecretEncoding(rawValue: $0) ?? .utf8 }
-        )
-    }
-
-    private func refreshGeneration() {
-        session.refreshGeneration()
-    }
-
-    private func refreshVisibleGeneration() {
-        guard session.mode == .generate else { return }
-        refreshGeneration()
-    }
-
-    // MARK: - Parse
-
-    @ViewBuilder
-    private var parseContent: some View {
-        IndexPanel("JWT") {
-            IndexWorkspaceTextArea(
-                placeholder: "粘贴 JWT（eyJ...）",
-                text: $workspace.session.parseInput,
-                minHeight: 84,
-                autoFocus: true,
-                workspaceSemantic: .longTextNaturalInput
-            )
-            .onChange(of: session.parseInput) { _, _ in parse() }
-            .indexWorkspaceDiagnostic(session.parseError)
-        }
-
-        IndexPanel("解码结果") {
-            IndexPairLayout(collapseWidth: 0) {
-                decodedHeaderPane
-            } trailing: {
-                decodedPayloadPane
-            }
-        }
-
-        Text("Header 和 Payload 仅为解码内容，不代表可信输入或具体应用会接受此 Token。")
-            .font(ToolTypography.caption)
-            .foregroundStyle(ToolTheme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-        localCheckDisclosure
-    }
-
-    private var decodedHeaderPane: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            IndexFieldHeader("Header") {
-                ToolCopyButton(text: session.parsedHeader, iconOnly: true)
-            }
-
-            IndexWorkspaceOutputSurface(
-                text: session.parsedHeader,
-                placeholder: IndexEmptyStateCopy.notAvailable,
-                fillsHeight: true,
-                lineNumbers: true,
-                colorize: jsonColorize(for: session.parsedHeader),
-                workspaceSemantic: .structuredOutputReading
-            )
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private var decodedPayloadPane: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            IndexFieldHeader("Payload") {
-                HStack(spacing: 6) {
-                    IndexSegmentedControl(
-                        items: Self.payloadPresentationItems,
-                        selection: $payloadPresentation,
-                        density: .compact
-                    )
-                    ToolCopyButton(text: session.parsedPayload, iconOnly: true)
-                }
-            }
-
-            decodedPayloadContent
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    @ViewBuilder
-    private var decodedPayloadContent: some View {
-        IndexModeContent(id: payloadPresentation == "claims", fillsHeight: true) { showsClaims in
-            if showsClaims {
-                registeredClaimsView
-            } else {
-                IndexWorkspaceOutputSurface(
-                    text: session.parsedPayload,
-                    placeholder: IndexEmptyStateCopy.notAvailable,
-                    fillsHeight: true,
-                    lineNumbers: true,
-                    colorize: jsonColorize(for: session.parsedPayload),
-                    workspaceSemantic: .structuredOutputReading
-                )
-            }
-        }
-    }
-
-    private var registeredClaimsView: some View {
-        IndexWorkspaceResultSurface(workspaceSemantic: .naturalHeightShortResultPanel) {
-            VStack(alignment: .leading, spacing: 8) {
-                if session.registeredClaimInsights.isEmpty {
-                    IndexEmptyState(
-                        title: session.parsedPayload.isEmpty ? "等待解析" : "无注册声明",
-                        systemImage: "doc.text.magnifyingglass",
-                        message: session.parsedPayload.isEmpty
-                            ? "解析 JWT 后将在此显示注册声明。"
-                            : "当前 Payload 中没有可解释的注册声明。"
-                    )
-                    .frame(maxWidth: .infinity, minHeight: 164, alignment: .center)
-                } else {
-                    IndexKVSurface {
-                        VStack(spacing: 1) {
-                            ForEach(session.registeredClaimInsights) { insight in
-                                registeredClaimRow(insight)
-                            }
-                        }
-                    }
-
-                    Text("时间状态按本机当前时间判断；iss、sub、aud、jti 仅解释原始值，不执行应用级验证。")
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 192, alignment: .topLeading)
-        }
-    }
-
-    private func registeredClaimRow(_ insight: JWTRegisteredClaimInsight) -> some View {
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: JWTStatusChrome(insight.status).symbol)
-                .font(.system(size: ToolMetrics.IconSize.medium, weight: .semibold))
-                .foregroundStyle(JWTStatusChrome(insight.status).color)
-                .frame(width: 16, height: 16)
-                .accessibilityHidden(true)
-
-            HStack(spacing: 5) {
-                Text(insight.kind.title)
-                    .font(ToolTypography.label)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                Text(insight.kind.rawValue)
-                    .font(ToolTypography.monoCaption)
-                    .foregroundStyle(ToolTheme.textTertiary)
-            }
-            .frame(width: 92, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(insight.displayValue)
-                    .font(ToolTypography.monoLabel)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                    .textSelection(.enabled)
-                    .arrowCursorOnHover()
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(insight.explanation)
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(JWTStatusChrome(insight.status).color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
-        .background(ToolTheme.panelBackground)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(insight.kind.title) \(insight.kind.rawValue)：\(insight.displayValue)，\(insight.explanation)")
-    }
-
-    private var localCheckDisclosure: some View {
-        IndexDisclosure(
-            title: "本地检查（可选）",
-            isExpanded: localCheckExpansionBinding,
-            collapsedSummary: localCheckCollapsedSummary
-        ) {
-            ToolButton(
-                "用于生成",
-                systemImage: "arrow.left.circle",
-                role: .secondary,
-                size: .compact28,
-                isEnabled: !(session.parsedHeader.isEmpty || session.parsedPayload.isEmpty),
-                action: transferParsedToGenerate
-            )
-        } content: {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 12) {
-                    IndexOptionGroup {
-                        IndexOptionLabel("密钥格式")
-                        IndexSegmentedControl(
-                            items: Self.secretEncodingItems,
-                            selection: parseSecretEncodingBinding,
-                            selectionStyle: .filled
-                        )
-                    }
-
-                    IndexSecureInput(
-                        placeholder: "输入 HMAC Secret（用于 HS256/HS384/HS512）",
-                        text: $workspace.session.parseSecret,
-                        showsSecret: $showsParseSecret,
-                        secretNoun: "Secret"
-                    )
-
-                    Text(secretEncodingHelp(session.parseSecretEncoding))
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                ToolDivider()
-
-                localCheckResultView
-
-            }
-            .indexWorkspaceDiagnostic(session.transferError)
-        }
-        .onAppear(perform: prepareLocalCheckDisclosure)
-        .onChange(of: localCheckAttentionUpdateID) { _, _ in
-            localCheckDisclosureState.presentationChanged(
-                isPresent: session.localCheckPresentation != nil,
-                issueID: localCheckAttentionID
-            )
-        }
-    }
-
-    private var parseSecretEncodingBinding: Binding<String> {
-        Binding(
-            get: { session.parseSecretEncoding.rawValue },
-            set: {
-                session.parseSecretEncoding = JWTSecretEncoding(rawValue: $0) ?? .utf8
-                verify()
-            }
-        )
-    }
-
-    private var localCheckPresenceUpdateID: [String] {
-        guard let presentation = session.localCheckPresentation else {
-            return []
-        }
-
-        return [
-            presentation.summaryText,
-            presentation.signature.message,
-            presentation.timeClaims.message,
-            presentation.scopeStatement
-        ] + presentation.details.flatMap { detail in
-            [detail.name, detail.message, String(reflecting: detail.status)]
-        }
-    }
-
-    private var localCheckResultView: some View {
-        IndexWorkspaceResultSurface(workspaceSemantic: .naturalHeightShortResultPanel) {
-            IndexResultPresence(
-                value: session.localCheckPresentation,
-                updateID: localCheckPresenceUpdateID
-            ) { presentation in
-                VStack(alignment: .leading, spacing: 10) {
-                    localCheckAxisRow(presentation.signature)
-                    localCheckAxisRow(presentation.timeClaims)
-
-                    if !presentation.details.isEmpty {
-                        ToolDivider()
-                        Text("检查明细")
-                            .font(ToolTypography.panelTitle)
-                            .foregroundStyle(ToolTheme.textSecondary)
-
-                        ForEach(Array(presentation.details.enumerated()), id: \.offset) { _, item in
-                            HStack(alignment: .top, spacing: 6) {
-                                Image(systemName: JWTStatusChrome(item.status).symbol)
-                                    .foregroundStyle(JWTStatusChrome(item.status).color)
-                                Text("\(item.name)：\(item.message)")
-                                    .font(ToolTypography.body)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-
-                    Text(presentation.scopeStatement)
-                        .font(ToolTypography.caption)
-                        .foregroundStyle(ToolTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("检查范围：\(presentation.scopeStatement)")
-                }
-            } empty: {
-                IndexEmptyState(
-                    title: "等待检查",
-                    systemImage: "checklist",
-                    message: "输入 JWT 后将在此显示本地检查结果。"
-                )
-            }
-        }
-    }
-
-    private func localCheckAxisRow(
-        _ axis: JWTWorkspaceSession.LocalCheckPresentation.Axis
-    ) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: JWTStatusChrome(axis.status).symbol)
-                .foregroundStyle(JWTStatusChrome(axis.status).color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(axis.title)
-                    .font(ToolTypography.label)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                Text(axis.message)
-                    .font(ToolTypography.body)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func parse() {
-        session.parse()
-    }
-
-    private func verify() {
-        session.verify()
-    }
-
-    private var localCheckCollapsedSummary: String {
+    var localCheckCollapsedSummary: String {
         if let presentation = session.localCheckPresentation {
             return presentation.summaryText
         }
@@ -529,7 +148,7 @@ private struct IndexJWTWorkspaceContent: View {
         return "等待可解码的 JWT"
     }
 
-    private var localCheckAttentionID: String? {
+    var localCheckAttentionID: String? {
         guard let presentation = session.localCheckPresentation else {
             return nil
         }
@@ -548,33 +167,6 @@ private struct IndexJWTWorkspaceContent: View {
         return components.isEmpty ? nil : components.joined(separator: "|")
     }
 
-    private var localCheckAttentionUpdateID: [String] {
-        [
-            session.localCheckPresentation == nil ? "absent" : "present",
-            localCheckAttentionID ?? "no-issue"
-        ]
-    }
-
-    /// Bridges the guarded disclosure state into an `IndexDisclosure` binding.
-    private var localCheckExpansionBinding: Binding<Bool> {
-        Binding(
-            get: { localCheckDisclosureState.isExpanded },
-            set: { newValue in
-                if newValue != localCheckDisclosureState.isExpanded {
-                    localCheckDisclosureState.userToggle()
-                }
-            }
-        )
-    }
-
-    private func prepareLocalCheckDisclosure() {
-        localCheckDisclosureState.prepare(
-            hasSecret: !session.parseSecret.isEmpty,
-            hasPresentation: session.localCheckPresentation != nil,
-            issueID: localCheckAttentionID
-        )
-    }
-
     private func localCheckNeedsAttention(
         _ status: JWTWorkspaceSession.LocalCheckPresentation.Axis.Status
     ) -> Bool {
@@ -585,75 +177,352 @@ private struct IndexJWTWorkspaceContent: View {
         status == .warning || status == .failed
     }
 
-    /// JWT 三处同形状态枚举（本地检查轴/验签项/注册声明洞察）共享的状态
-    /// chrome：统一折算到这一个枚举再取符号/颜色；仅注册声明洞察的
-    /// informational 沿用次级色空心图标的历史形态（muted）。
-    private enum JWTStatusChrome {
-        case informational
-        case informationalMuted
-        case passed
-        case warning
-        case failed
+}
 
-        init(_ status: JWTWorkspaceSession.LocalCheckPresentation.Axis.Status) {
-            switch status {
-            case .informational: self = .informational
-            case .passed: self = .passed
-            case .warning: self = .warning
-            case .failed: self = .failed
-            }
+/// 当前模式独占编辑器和密钥框，切换时只保留工作区中的草稿。
+private final class JWTForm: ToolSurface {
+    let mode: JWTWorkspaceSession.Mode
+    let input: ToolTextEditor
+    private let config: JWTSecretSection
+    private let header = ToolTextOutput(placeholder: "Header 将显示在这里", semantic: .structuredOutputReading, json: true)
+    private let result: ToolTextOutput
+    private let inputBox: JWTField
+    private let headerBox: JWTField
+    private let copyHeader: ToolActionButton
+    private let copyResult: ToolActionButton
+    private let transfer: ToolActionButton
+    private let configPanel: ToolPanelView
+    private let headerPanel: NSView
+    private let inputPanel: ToolPanelView
+    private let resultPanel: NSView
+    private var decodedPanel: ToolPanelView?
+    private var presentation: NumberConversionOptions?
+    private var claims: JWTResultDetails?
+    private var disclaimer: NSTextField?
+    private var disclosure: ToolActionButton?
+    private var summary: NSTextField?
+    private var checks: JWTResultDetails?
+    private var live = false
+    private var expanded = false
+    private var usingClaims = false
+
+    init(mode: JWTWorkspaceSession.Mode, workspace: JWTToolWorkspaceModel, owner: JWTPageController) {
+        self.mode = mode
+        let generating = mode == .generate
+        config = JWTSecretSection(generating: generating, workspace: workspace)
+        configPanel = ToolPanelView("签名配置", content: config)
+        input = ToolTextEditor(placeholder: generating ? #"例如 {"sub":"1234567890"}"# : "粘贴 JWT（eyJ...）",
+                               semantic: .longTextNaturalInput) { value in
+            if generating { workspace.session.generatePayload = value }
+            else { workspace.session.parseInput = value }
         }
-
-        init(_ status: JWTVerifier.VerificationItem.Status) {
-            switch status {
-            case .informational: self = .informational
-            case .passed: self = .passed
-            case .warning: self = .warning
-            case .failed: self = .failed
+        inputBox = JWTField(input)
+        inputPanel = ToolPanelView(generating ? "Payload" : "JWT", content: inputBox)
+        result = ToolTextOutput(placeholder: generating ? "填写有效 Payload 和 Secret 后自动生成" : IndexEmptyStateCopy.notAvailable,
+                                semantic: .structuredOutputReading, json: !generating)
+        headerBox = JWTField(header)
+        func copy(_ output: ToolTextOutput, label: String) -> ToolActionButton {
+            weak var reference: ToolActionButton?
+            let button = ToolActionButton("复制", symbol: IndexActionSymbol.copy, style: generating ? .secondary : .icon) {
+                [weak owner, weak output] in
+                guard let output, let button = reference else { return }
+                owner?.copyText(output.textView.string, from: button)
             }
+            button.setActionLabel(label)
+            reference = button
+            return button
         }
-
-        init(_ status: JWTRegisteredClaimInsight.Status) {
-            switch status {
-            case .informational: self = .informationalMuted
-            case .passed: self = .passed
-            case .warning: self = .warning
-            case .failed: self = .failed
+        copyHeader = copy(header, label: "复制 Header")
+        copyResult = copy(result, label: generating ? "复制 JWT" : "复制 Payload")
+        transfer = ToolActionButton(generating ? "在解析中检查" : "用于生成",
+                                    symbol: generating ? "arrow.right.circle" : "arrow.left.circle",
+                                    style: .secondary) { [weak owner] in owner?.transfer() }
+        if generating {
+            headerPanel = ToolPanelView("Header", content: headerBox, accessory: copyHeader)
+            let actions = ToolButtonStrip()
+            actions.addSubview(transfer)
+            actions.addSubview(copyResult)
+            resultPanel = ToolPanelView("JWT", content: result, accessory: actions)
+        } else {
+            let selector = NumberConversionOptions(items: [("json", "JSON"), ("claims", "声明（Claims）")], compact: true) {
+                [weak owner] in owner?.selectClaims($0 == "claims")
             }
+            presentation = selector
+            headerPanel = JWTDecodedField("Header", content: headerBox, copy: copyHeader)
+            resultPanel = JWTDecodedField("Payload", content: result, copy: copyResult, selector: selector)
         }
-
-        var symbol: String {
-            switch self {
-            case .informational: return "info.circle.fill"
-            case .informationalMuted: return "info.circle"
-            case .passed: return "checkmark.circle.fill"
-            case .warning: return "exclamationmark.triangle.fill"
-            case .failed: return "xmark.circle.fill"
+        super.init(frame: .zero)
+        addSubview(inputPanel)
+        if generating {
+            addSubview(configPanel)
+            addSubview(headerPanel)
+            addSubview(resultPanel)
+        } else {
+            header.setPlaceholder(IndexEmptyStateCopy.notAvailable)
+            let decoded = ToolSurface()
+            let panel = ToolPanelView("解码结果", content: decoded)
+            decodedPanel = panel
+            addSubview(panel)
+            decoded.addSubview(headerPanel)
+            decoded.addSubview(resultPanel)
+            let insights = JWTResultDetails(frame: .zero)
+            claims = insights
+            resultPanel.addSubview(insights)
+            let warning = JWTSecretSection.caption("Header 和 Payload 仅为解码内容，不代表可信输入或具体应用会接受此 Token。")
+            disclaimer = warning
+            addSubview(warning)
+            let toggle = ToolActionButton("本地检查（可选）", symbol: "chevron.right", style: .quiet) {
+                [weak owner] in owner?.toggleDisclosure()
             }
-        }
-
-        var color: Color {
-            switch self {
-            case .informational: return ToolTheme.info
-            case .informationalMuted: return ToolTheme.textSecondary
-            case .passed: return ToolTheme.success
-            case .warning: return ToolTheme.warning
-            case .failed: return ToolTheme.error
-            }
+            let hint = JWTSecretSection.caption("")
+            let details = JWTResultDetails(frame: .zero)
+            disclosure = toggle
+            summary = hint
+            checks = details
+            for item in [toggle, hint, transfer, config, details] as [NSView] { addSubview(item) }
         }
     }
 
-    // MARK: - Shared controls and state transitions
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    private var modeBinding: Binding<IndexGenerateParseMode> {
-        Binding(
-            get: {
-                IndexGenerateParseMode(rawValue: session.mode.rawValue) ?? .parse
-            },
-            set: {
-                session.mode = JWTWorkspaceSession.Mode(rawValue: $0.rawValue) ?? .parse
+    func setLive(_ value: Bool) {
+        live = value
+        config.secret.setLive(live && (mode == .generate || expanded))
+        input.textView.isEditable = live
+        input.textView.isSelectable = live
+        header.setLive(live)
+        result.setLive(live && !usingClaims)
+    }
+
+    func clear() {
+        config.secret.clear()
+        input.clear()
+    }
+
+    func display(_ session: JWTWorkspaceSession, reduceMotion: Bool) {
+        let generating = mode == .generate
+        config.display(session, reduceMotion: reduceMotion)
+        input.display(generating ? session.generatePayload : session.parseInput)
+        inputBox.showError(generating ? session.generationPayloadError : session.parseError)
+        header.display(generating ? session.generatedHeader : session.parsedHeader)
+        headerBox.showError(generating ? session.generationHeaderError : nil)
+        result.display(generating ? session.generatedToken : session.parsedPayload)
+        copyHeader.isEnabled = !header.textView.string.isEmpty
+        copyResult.isEnabled = !result.textView.string.isEmpty
+        transfer.isEnabled = copyResult.isEnabled && (generating || copyHeader.isEnabled)
+        needsLayout = true
+    }
+
+    func displayCheck(_ session: JWTWorkspaceSession, summary hint: String, expanded: Bool,
+                      claims showClaims: Bool, reduceMotion: Bool) {
+        self.expanded = expanded
+        usingClaims = showClaims
+        presentation?.select(showClaims ? "claims" : "json", reduceMotion: reduceMotion)
+        result.isHidden = showClaims
+        result.setLive(live && !showClaims)
+        claims?.isHidden = !showClaims
+        claims?.displayClaims(showClaims ? session.registeredClaimInsights : [], waiting: session.parsedPayload.isEmpty)
+        disclosure?.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        disclosure?.setAccessibilityExpanded(expanded)
+        summary?.stringValue = hint
+        summary?.isHidden = expanded
+        config.isHidden = !expanded
+        config.secret.setLive(live && expanded)
+        checks?.isHidden = !expanded
+        checks?.displayCheck(expanded ? session.localCheckPresentation : nil)
+    }
+
+    override func layout() {
+        super.layout()
+        _ = arrange(width: bounds.width, place: true)
+    }
+
+    func height(for width: CGFloat) -> CGFloat { arrange(width: width, place: false) }
+
+    private func arrange(width: CGFloat, place: Bool) -> CGFloat {
+        let inset = IndexPanelMetrics.contentPadding
+        let inner = max(0, width - 2 * inset)
+        let gap: CGFloat = 12
+        var y: CGFloat = 0
+        func row(_ view: NSView, _ height: CGFloat) {
+            if place { view.frame = NSRect(x: 0, y: y, width: width, height: height) }
+            y += height + gap
+        }
+        func panelHeight(_ height: CGFloat) -> CGFloat { ToolPanelView.height(forContent: height) }
+        let minHeight: CGFloat = 84
+        if mode == .generate {
+            row(configPanel, panelHeight(config.height(for: inner)))
+            let half = max(0, (width - gap) / 2)
+            let column = max(0, half - 2 * inset)
+            let height = panelHeight(max(header.naturalHeight(width: column, minimum: minHeight) + headerBox.diagnosticHeight,
+                                         input.naturalHeight(width: column, minimum: minHeight) + inputBox.diagnosticHeight))
+            if place {
+                headerPanel.frame = NSRect(x: 0, y: y, width: half, height: height)
+                inputPanel.frame = NSRect(x: half + gap, y: y, width: half, height: height)
             }
-        )
+            y += height + gap
+            row(resultPanel, panelHeight(result.naturalHeight(width: inner, minimum: minHeight)))
+        } else if let decodedPanel, let disclaimer, let disclosure, let summary, let checks {
+            row(inputPanel, panelHeight(input.naturalHeight(width: inner, minimum: minHeight) + inputBox.diagnosticHeight))
+            let half = max(0, (inner - gap) / 2)
+            let right = usingClaims ? claims?.height(for: half) ?? 0 : result.naturalHeight(width: half, minimum: minHeight)
+            let height = JWTDecodedField.top + max(header.naturalHeight(width: half, minimum: minHeight), right)
+            row(decodedPanel, panelHeight(height))
+            if place {
+                headerPanel.frame = NSRect(x: 0, y: 0, width: half, height: height)
+                resultPanel.frame = NSRect(x: half + gap, y: 0, width: half, height: height)
+                claims?.frame = NSRect(x: 0, y: JWTDecodedField.top, width: half,
+                                       height: max(0, height - JWTDecodedField.top))
+            }
+            row(disclaimer, JWTSecretSection.textHeight(disclaimer, width))
+            let toggle = disclosure.intrinsicContentSize
+            let size = transfer.intrinsicContentSize
+            if place {
+                disclosure.frame = NSRect(origin: NSPoint(x: 0, y: y), size: toggle)
+                transfer.frame = NSRect(origin: NSPoint(x: max(0, width - size.width), y: y), size: size)
+            }
+            y += max(toggle.height, size.height) + 8
+            if expanded {
+                row(config, config.height(for: width))
+                row(checks, checks.height(for: width))
+            } else {
+                row(summary, JWTSecretSection.textHeight(summary, width))
+            }
+        }
+        return max(0, y - gap)
+    }
+}
+
+private final class JWTDecodedField: ToolSurface {
+    static let top: CGFloat = 38
+    private let label: NSTextField
+    private let content: NSView
+    private let copy: ToolActionButton
+    private let selector: NumberConversionOptions?
+
+    init(_ name: String, content: NSView, copy: ToolActionButton, selector: NumberConversionOptions? = nil) {
+        self.content = content
+        self.copy = copy
+        self.selector = selector
+        label = .toolLabel(name, font: ToolFonts.bodyMedium(), color: ToolPalette.textSecondary)
+        super.init(frame: .zero)
+        addSubview(label)
+        addSubview(content)
+        addSubview(copy)
+        if let selector { addSubview(selector) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        copy.frame = NSRect(x: bounds.width - 24, y: 3, width: 24, height: 24)
+        var end = copy.frame.minX - 6
+        if let selector {
+            end -= selector.intrinsicContentSize.width
+            selector.frame = NSRect(origin: NSPoint(x: end, y: 0), size: selector.intrinsicContentSize)
+        }
+        label.frame = NSRect(x: 0, y: 7, width: max(0, end - 6), height: label.intrinsicContentSize.height)
+        content.frame = NSRect(x: 0, y: Self.top, width: bounds.width, height: max(0, bounds.height - Self.top))
+    }
+}
+
+private final class JWTField: ToolDiagnosticPanelContent {
+    let field: NSView
+
+    init(_ field: NSView) {
+        self.field = field
+        super.init(frame: .zero)
+        addSubview(field)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        field.frame = NSRect(x: 0, y: diagnosticHeight, width: bounds.width, height: max(0, bounds.height - diagnosticHeight))
+    }
+}
+
+private final class JWTSecretSection: ToolDiagnosticPanelContent {
+    let secret: ToolSecureInput
+    private let algorithm: NumberConversionOptions?
+    private let encoding: NumberConversionOptions
+    private let help = JWTSecretSection.caption("")
+
+    init(generating: Bool, workspace: JWTToolWorkspaceModel) {
+        let modes = [(JWTSecretEncoding.utf8.rawValue, "普通文本"), (JWTSecretEncoding.base64.rawValue, "Base64")]
+        encoding = NumberConversionOptions(label: "密钥格式", items: modes) { value in
+            guard let next = JWTSecretEncoding(rawValue: value) else { return }
+            if generating { workspace.session.generateSecretEncoding = next }
+            else { workspace.session.parseSecretEncoding = next }
+        }
+        if generating {
+            algorithm = NumberConversionOptions(label: "算法", items: JWTAlgorithm.allCases.map { ($0.rawValue, $0.rawValue) }) {
+                if let value = JWTAlgorithm(rawValue: $0) { workspace.session.generateAlgorithm = value }
+            }
+        } else { algorithm = nil }
+        secret = ToolSecureInput(generating ? "输入 HMAC Secret" : "输入 HMAC Secret（用于 HS256/HS384/HS512）",
+                                 secretNoun: "Secret") { value in
+            if generating { workspace.session.generateSecret = value }
+            else { workspace.session.parseSecret = value }
+        }
+        super.init(frame: .zero)
+        if let algorithm { addSubview(algorithm) }
+        addSubview(encoding)
+        addSubview(secret)
+        addSubview(help)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    static func caption(_ text: String) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = ToolFonts.caption()
+        label.textColor = ToolPalette.textSecondary
+        return label
+    }
+
+    static func textHeight(_ label: NSTextField, _ width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 0 }
+        return ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10000)).height ?? 0)
+    }
+
+    func display(_ session: JWTWorkspaceSession, reduceMotion: Bool) {
+        let generating = algorithm != nil
+        let format = generating ? session.generateSecretEncoding : session.parseSecretEncoding
+        algorithm?.select(session.generateAlgorithm.rawValue, reduceMotion: reduceMotion)
+        encoding.select(format.rawValue, reduceMotion: reduceMotion)
+        secret.display(generating ? session.generateSecret : session.parseSecret)
+        help.stringValue = secretEncodingHelp(format)
+        showError(generating ? session.generationSecretError : session.transferError)
+        needsLayout = true
+    }
+
+    private func encodingFrame(for width: CGFloat) -> NSRect {
+        let size = encoding.intrinsicContentSize
+        let first = algorithm?.intrinsicContentSize ?? .zero
+        let x = first.width > 0 ? first.width + 8 : 0
+        let wrap = x > 0 && x + size.width > width
+        return NSRect(origin: NSPoint(x: wrap ? 0 : x, y: diagnosticHeight + (wrap ? first.height + 8 : 0)), size: size)
+    }
+
+    func height(for width: CGFloat) -> CGFloat {
+        encodingFrame(for: width).maxY + 24 + secret.intrinsicContentSize.height + Self.textHeight(help, width)
+    }
+
+    override func layout() {
+        super.layout()
+        if let algorithm {
+            algorithm.frame = NSRect(origin: NSPoint(x: 0, y: diagnosticHeight), size: algorithm.intrinsicContentSize)
+        }
+        encoding.frame = encodingFrame(for: bounds.width)
+        secret.frame = NSRect(x: 0, y: encoding.frame.maxY + 12, width: bounds.width, height: secret.intrinsicContentSize.height)
+        help.frame = NSRect(x: 0, y: secret.frame.maxY + 12, width: bounds.width, height: Self.textHeight(help, bounds.width))
     }
 
     private func secretEncodingHelp(_ encoding: JWTSecretEncoding) -> String {
@@ -665,29 +534,4 @@ private struct IndexJWTWorkspaceContent: View {
         }
     }
 
-    private func clearAll() {
-        session.clearAll()
-        showsGenerateSecret = false
-        showsParseSecret = false
-        payloadPresentation = "json"
-        localCheckDisclosureState.reset()
-    }
-
-    private func transferGeneratedToParse() {
-        // Match pre-extraction: only mutate visibility after a real transfer starts.
-        guard !session.generatedToken.isEmpty else { return }
-        session.transferGeneratedToParse()
-        showsParseSecret = false
-        localCheckDisclosureState.revealForExplicitTransfer(issueID: localCheckAttentionID)
-    }
-
-    private func transferParsedToGenerate() {
-        session.transferParsedToGenerate()
-        // Match pre-extraction behavior: only hide Secret after a successful transfer.
-        if session.mode == .generate {
-            showsGenerateSecret = false
-        } else if session.transferError != nil {
-            localCheckDisclosureState.reveal()
-        }
-    }
 }
