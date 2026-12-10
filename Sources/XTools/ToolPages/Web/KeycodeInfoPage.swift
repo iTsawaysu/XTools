@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class KeycodeToolWorkspaceModel: ObservableObject {
@@ -12,230 +13,68 @@ final class KeycodeToolWorkspaceModel: ObservableObject {
     @Published var snapshot: KeyboardEventSnapshot?
 }
 
-struct IndexKeycodePage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: KeycodeToolWorkspaceModel.key) { workspace, _ in
-            IndexKeycodeWorkspaceContent(workspace: workspace)
-        }
-    }
-}
+final class KeycodePageController: ToolPageController {
+    private let workspace: KeycodeToolWorkspaceModel
+    private let capture = KeyCaptureNSView(frame: .zero)
 
-private struct IndexKeycodeWorkspaceContent: View {
-    @ObservedObject var workspace: KeycodeToolWorkspaceModel
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration: Int
-    @State private var isListening = false
-    @State private var focusRequestToken = 0
-
-    private let captureCardHeight: CGFloat = 152
-
-    private func resultRows(for snapshot: KeyboardEventSnapshot) -> [(String, String, Color?)] {
-        [
-            ("事件类型", eventTypeDisplay(snapshot.kind), nil),
-            ("event.key", webKeyDisplay(snapshot.webKey), nil),
-            ("event.code", snapshot.webCode, nil),
-            ("event.location", snapshot.location.displayText, nil),
-            ("修饰键", snapshot.modifiers.displayText, nil),
-            ("重复事件", snapshot.isRepeat ? "是" : "否", nil),
-            ("macOS keyCode", "\(snapshot.keyCode)", nil)
-        ]
+    init(workspace: KeycodeToolWorkspaceModel) {
+        self.workspace = workspace
+        super.init(nibName: nil, bundle: nil)
     }
 
-    private var captureAccessibilitySummary: String {
-        guard let snapshot = workspace.snapshot else {
-            return "暂无按键结果"
-        }
-        return "最近事件：\(eventTypeDisplay(snapshot.kind))，\(snapshot.displayKey)，event.code \(snapshot.webCode)"
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    private var latestEventResult: some View {
-        IndexWorkspaceResultSurface(workspaceSemantic: .naturalHeightShortResultPanel) {
-            IndexResultPresence(
-                value: workspace.snapshot,
-                updateID: workspace.snapshot
-            ) { snapshot in
-                IndexKVSurface {
-                    VStack(spacing: 1) {
-                        ForEach(Array(resultRows(for: snapshot).enumerated()), id: \.offset) { _, row in
-                            resultRow(row)
-                        }
-                    }
-                }
-            } empty: {
-                IndexEmptyState(
-                    title: "等待按键",
-                    systemImage: "keyboard",
-                    message: "在此区域按下按键后显示事件字段。",
-                    density: .list
-                )
-                .frame(minHeight: 96)
-            }
-        }
-    }
-
-    private func resultRow(_ row: (String, String, Color?)) -> some View {
-        IndexKVRow(
-            key: row.0,
-            value: row.1,
-            color: row.2,
-            copyable: true,
-            valueLineBreakMode: .byCharWrapping,
-            valueMotion: .immediate
+    override func loadView() {
+        let page = ToolPageView(
+            "键盘事件", subtitle: "根据本机按键事件推导对应的 Web KeyboardEvent 字段。",
+            semantic: .fixedInputWorkspace
         )
-    }
-
-    private func eventTypeDisplay(_ kind: KeyboardEventKind) -> String {
-        "\(kind.rawValue) · \(kind.displayName)"
-    }
-
-    var body: some View {
-        IndexPage(
-            "键盘事件",
-            subtitle: "根据本机按键事件推导对应的 Web KeyboardEvent 字段。",
-            workspaceSemantic: .fixedInputWorkspace
-        ) {
-            captureCard
-
-            IndexPanel("最近事件") {
-                latestEventResult
+        page.addSection(capture, height: 152)
+        let scroll = ToolKeyValueScroll(layout: .detailedTable, controller: self)
+        let results = scroll.values
+        page.addSection(ToolPanelView("最近事件", content: scroll))
+        view = page
+        capture.onEvent = { [weak workspace] in workspace?.snapshot = KeycodeMapper.snapshot(for: $0) }
+        workspace.$snapshot.sink { [weak capture, weak results] event in
+            capture?.display(event)
+            guard let event else {
+                results?.display([], empty: "等待按键", explanation: "在此区域按下按键后显示事件字段。", symbol: "keyboard")
+                return
             }
-        }
-        .onAppear {
-            guard entryGeneration > 0 else { return }
-            focusRequestToken &+= 1
-        }
-        .onChange(of: entryGeneration) { _, generation in
-            guard generation > 0 else { return }
-            focusRequestToken &+= 1
-        }
+            results?.display([
+                ("事件类型", event.kindDescription),
+                ("event.key", event.webKey == " " ? "\" \"（空格）" : event.webKey),
+                ("event.code", event.webCode),
+                ("event.location", event.location.displayText),
+                ("修饰键", event.modifiers.displayText),
+                ("重复事件", event.isRepeat ? "是" : "否"),
+                ("macOS keyCode", String(event.keyCode))
+            ])
+        }.store(in: &observations)
     }
 
-    private var captureCard: some View {
-        ZStack {
-            KeyCaptureRepresentable(
-                isListening: $isListening,
-                isActive: entryGeneration > 0,
-                focusRequestToken: focusRequestToken,
-                accessibilitySummary: captureAccessibilitySummary,
-                onEvent: handleEvent
-            )
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 10) {
-                    Circle()
-                        .fill(isListening ? ToolTheme.success : ToolTheme.textSecondary)
-                        .frame(width: 8, height: 8)
-                        .padding(.top, 4)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(isListening ? "正在监听" : "监听已暂停")
-                            .font(ToolTypography.bodyMedium)
-                            .foregroundStyle(ToolTheme.textPrimary)
-                        Text(isListening ? "按下任意键；Esc 结束监听" : "点击此区域继续监听")
-                            .font(ToolTypography.caption)
-                            .foregroundStyle(ToolTheme.textSecondary)
-                    }
-
-                    Spacer(minLength: 12)
-
-                    if isListening {
-                        IndexBadge("Esc 停止", tone: .neutral)
-                    }
-                }
-
-                Text(workspace.snapshot?.displayKey ?? "按下任意键")
-                    .font(ToolTypography.heroValue)
-                    .foregroundStyle(workspace.snapshot == nil ? ToolTheme.textSecondary : ToolTheme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .frame(maxWidth: .infinity, alignment: .center)
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        IndexBadge("Control", tone: workspace.snapshot?.modifiers.control == true ? .accent : .neutral)
-                        IndexBadge("Shift", tone: workspace.snapshot?.modifiers.shift == true ? .accent : .neutral)
-                        IndexBadge("Option", tone: workspace.snapshot?.modifiers.option == true ? .accent : .neutral)
-                        IndexBadge("Command", tone: workspace.snapshot?.modifiers.command == true ? .accent : .neutral)
-                        IndexBadge("Caps Lock", tone: workspace.snapshot?.modifiers.capsLock == true ? .accent : .neutral)
-                        IndexBadge("Fn", tone: workspace.snapshot?.modifiers.function == true ? .accent : .neutral)
-                    }
-
-                    IndexFlowLayout(spacing: 6, lineSpacing: 6) {
-                        IndexBadge("Control", tone: workspace.snapshot?.modifiers.control == true ? .accent : .neutral)
-                        IndexBadge("Shift", tone: workspace.snapshot?.modifiers.shift == true ? .accent : .neutral)
-                        IndexBadge("Option", tone: workspace.snapshot?.modifiers.option == true ? .accent : .neutral)
-                        IndexBadge("Command", tone: workspace.snapshot?.modifiers.command == true ? .accent : .neutral)
-                        IndexBadge("Caps Lock", tone: workspace.snapshot?.modifiers.capsLock == true ? .accent : .neutral)
-                        IndexBadge("Fn", tone: workspace.snapshot?.modifiers.function == true ? .accent : .neutral)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
-            }
-            .padding(ToolMetrics.Spacing.base)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: captureCardHeight)
-        .background(ToolTheme.editorBackground, in: RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: ToolMetrics.CornerRadius.field, style: .continuous)
-                .strokeBorder(isListening ? ToolTheme.focusRing : ToolTheme.strongBorder, lineWidth: isListening ? 1.5 : 0.5)
-        }
-        .toolAnimation(ToolMotion.Preset.controlFeedback, value: isListening)
-    }
-
-    
-
-    private func handleEvent(_ input: KeyboardEventInput) {
-        workspace.snapshot = KeycodeMapper.snapshot(for: input)
-    }
-
-    private func webKeyDisplay(_ key: String) -> String {
-        key == " " ? "\" \"（空格）" : key
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        capture.setActive(generation > 0)
+        capture.requestInitialFocus(token: generation)
     }
 }
 
-fileprivate struct KeyCaptureRepresentable: NSViewRepresentable {
-    @Binding var isListening: Bool
-    let isActive: Bool
-    let focusRequestToken: Int
-    let accessibilitySummary: String
-    let onEvent: (KeyboardEventInput) -> Void
-
-    func makeNSView(context: Context) -> KeyCaptureNSView {
-        let view = KeyCaptureNSView()
-        view.isListening = $isListening
-        view.setActive(isActive)
-        view.onEvent = onEvent
-        view.accessibilitySummary = accessibilitySummary
-        view.configureAccessibility()
-        return view
-    }
-
-    func updateNSView(_ nsView: KeyCaptureNSView, context: Context) {
-        nsView.isListening = $isListening
-        nsView.setActive(isActive)
-        nsView.onEvent = onEvent
-        nsView.accessibilitySummary = accessibilitySummary
-        nsView.configureAccessibility()
-        nsView.requestInitialFocus(token: focusRequestToken)
-    }
-
-    static func dismantleNSView(_ nsView: KeyCaptureNSView, coordinator: ()) {
-        nsView.setActive(false)
-    }
+private extension KeyboardEventSnapshot {
+    var kindDescription: String { "\(kind.rawValue) · \(kind.displayName)" }
 }
 
-final class KeyCaptureNSView: NSView {
+final class KeyCaptureNSView: ToolSurface {
     private enum InitialFocusAttempt {
         case focused
         case deferredUntilWindowIsKey
         case blockedByActiveTextInput
     }
 
-    var isListening: Binding<Bool>?
+    private(set) var isListening = false
+    private var snapshot: KeyboardEventSnapshot?
     var onEvent: ((KeyboardEventInput) -> Void)?
-    var accessibilitySummary = "暂无按键结果"
     private var isActive = false
 
     private let initialFocusRetryDelays: [TimeInterval] = [0.05, ToolMotion.Duration.fast + 0.05]
@@ -249,6 +88,7 @@ final class KeyCaptureNSView: NSView {
         guard isActive != active else { return }
         isActive = active
         if !active {
+            processedInitialFocusToken = 0
             cancelInitialFocusRequests()
             if window?.firstResponder === self {
                 window?.makeFirstResponder(nil)
@@ -367,21 +207,93 @@ final class KeyCaptureNSView: NSView {
         }
     }
 
-    func configureAccessibility() {
+    func display(_ event: KeyboardEventSnapshot?) {
+        snapshot = event
+        configureAccessibility()
+        needsDisplay = true
+    }
+
+    private func configureAccessibility() {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("键盘事件捕获")
         setAccessibilityHelp("按下按键查看事件；按 Escape 停止监听，点击此区域恢复监听。")
-        let state = isListening?.wrappedValue == true ? "正在监听" : "未监听"
-        let accessibilityValue = "\(state)。\(accessibilitySummary)"
-        setAccessibilityValue(accessibilityValue)
+        let state = isListening ? "正在监听" : "未监听"
+        let summary = snapshot.map {
+            "最近事件：\($0.kindDescription)，\($0.displayKey)，event.code \($0.webCode)"
+        } ?? "暂无按键结果"
+        setAccessibilityValue("\(state)。\(summary)")
     }
 
     private func updateListening(_ value: Bool) {
-        if isListening?.wrappedValue != value {
-            isListening?.wrappedValue = value
-        }
+        guard isListening != value else { return }
+        isListening = value
         configureAccessibility()
+        if !ToolMotion.systemReduceMotionEnabled, window != nil {
+            let fade = CATransition()
+            fade.duration = ToolMotion.Duration.quick
+            layer?.add(fade, forKey: "focus")
+        }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let border: CGFloat = isListening ? 1.5 : 0.5
+        let radius = ToolMetrics.CornerRadius.field
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: border / 2, dy: border / 2),
+                                xRadius: radius, yRadius: radius)
+        ToolPalette.editorBackground.setFill()
+        card.fill()
+        (isListening ? ToolPalette.focusRing : ToolPalette.strongBorder).setStroke()
+        card.lineWidth = border
+        card.stroke()
+        let inset = ToolMetrics.Spacing.base
+        (isListening ? ToolPalette.success : ToolPalette.textSecondary).setFill()
+        NSBezierPath(ovalIn: NSRect(x: inset, y: inset + 4, width: 8, height: 8)).fill()
+        let title = isListening ? "正在监听" : "监听已暂停"
+        let help = isListening ? "按下任意键；Esc 结束监听" : "点击此区域继续监听"
+        title.draw(at: NSPoint(x: inset + 18, y: inset), withAttributes: [
+            .font: ToolFonts.bodyMedium(), .foregroundColor: ToolPalette.textPrimary
+        ])
+        help.draw(at: NSPoint(x: inset + 18, y: inset + 19), withAttributes: [
+            .font: ToolFonts.caption(), .foregroundColor: ToolPalette.textSecondary
+        ])
+        if isListening {
+            let stop = "Esc 停止"
+            drawBadge(stop, active: false, x: bounds.width - inset - badgeWidth(stop), y: inset)
+        }
+        let key = snapshot?.displayKey ?? "按下任意键"
+        let width = key.size(withAttributes: [.font: ToolFonts.heroValue]).width
+        let scale = min(1, max(0.65, (bounds.width - 2 * inset) / max(1, width)))
+        let font = NSFont.monospacedSystemFont(ofSize: ToolFonts.heroValue.pointSize * scale, weight: .semibold)
+        let size = key.size(withAttributes: [.font: font])
+        key.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2 + 5),
+                 withAttributes: [.font: font, .foregroundColor: snapshot == nil ? ToolPalette.textSecondary : ToolPalette.textPrimary])
+        let flags = snapshot?.modifiers ?? KeyboardModifierState()
+        let badges = [("Control", flags.control), ("Shift", flags.shift), ("Option", flags.option),
+                      ("Command", flags.command), ("Caps Lock", flags.capsLock), ("Fn", flags.function)]
+        let total = badges.reduce(CGFloat.zero) { $0 + badgeWidth($1.0) + 6 } - 6
+        var x = bounds.midX - total / 2
+        for (name, active) in badges {
+            drawBadge(name, active: active, x: x, y: bounds.height - inset - 21)
+            x += badgeWidth(name) + 6
+        }
+    }
+
+    private func badgeWidth(_ name: String) -> CGFloat {
+        ceil(name.size(withAttributes: [.font: ToolFonts.monoValueSmall]).width) + 16
+    }
+
+    private func drawBadge(_ name: String, active: Bool, x: CGFloat, y: CGFloat) {
+        let rect = NSRect(x: x, y: y, width: badgeWidth(name), height: 21)
+        let radius = ToolMetrics.CornerRadius.control
+        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        let color = active ? ToolPalette.accentHover : ToolPalette.textSecondary
+        (active ? ToolPalette.accentSoft : ToolPalette.editorBackground).setFill()
+        path.fill()
+        (active ? color.withAlphaComponent(0.26) : ToolPalette.border).setStroke()
+        path.stroke()
+        name.draw(at: NSPoint(x: x + 8, y: y + 3), withAttributes: [.font: ToolFonts.monoValueSmall, .foregroundColor: color])
     }
 
     private func cancelInitialFocusRequests() {
@@ -394,6 +306,7 @@ final class KeyCaptureNSView: NSView {
             return .deferredUntilWindowIsKey
         }
 
+        guard window.attachedSheet == nil, NSApp.modalWindow == nil else { return .blockedByActiveTextInput }
         if let responderView = window.firstResponder as? NSView,
            responderView !== self,
            responderView.window === window,
@@ -408,8 +321,8 @@ final class KeyCaptureNSView: NSView {
         KeyboardEventInput(
             kind: kind,
             keyCode: event.keyCode,
-            characters: event.characters,
-            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            characters: kind == .keyDown ? event.characters : nil,
+            charactersIgnoringModifiers: kind == .keyDown ? event.charactersIgnoringModifiers : nil,
             modifiers: KeyboardModifierState(
                 control: event.modifierFlags.contains(.control),
                 shift: event.modifierFlags.contains(.shift),
@@ -418,7 +331,7 @@ final class KeyCaptureNSView: NSView {
                 capsLock: event.modifierFlags.contains(.capsLock),
                 function: event.modifierFlags.contains(.function)
             ),
-            isRepeat: event.isARepeat
+            isRepeat: kind == .keyDown && event.isARepeat
         )
     }
 }

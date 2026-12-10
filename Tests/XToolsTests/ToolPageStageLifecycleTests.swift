@@ -89,6 +89,43 @@ struct ToolPageStageLifecycleTests {
         #expect(recorder.creationCount["b"] == 1)
     }
 
+    @Test func windowAccessibilityOnlyExposesTheCurrentStageDuringRapidSwitches() async throws {
+        let stage = ToolPageStageController(repository: nil)
+        let frame = NSRect(x: 0, y: 0, width: 740, height: 588)
+        stage.view.frame = frame
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = stage
+        window.makeKeyAndOrderFront(nil)
+        defer { stage.dismantle(); window.close() }
+        let first = KeycodePageController(workspace: KeycodeToolWorkspaceModel())
+        let second = MathPageController(workspace: MathToolWorkspaceModel())
+        func show(_ id: ToolID, _ page: ToolPageController) {
+            stage.show(.tool(id), reduceMotion: false, make: { _ in page }) { controller, generation in
+                (controller as? ToolPageController)?.setEntryGeneration(generation)
+            }
+            window.layoutIfNeeded()
+        }
+        func labels(_ node: NSObject) -> [String] {
+            let object = node as AnyObject
+            let children = object.accessibilityChildren?() ?? []
+            let descendants = children.compactMap { $0 as? NSObject }.flatMap { labels($0) }
+            return [object.accessibilityLabel?() ?? ""] + descendants
+        }
+
+        show(KeycodeToolWorkspaceModel.toolID, first)
+        #expect(labels(window).contains("键盘事件捕获"))
+        show(MathToolWorkspaceModel.toolID, second)
+        #expect(!labels(window).contains("键盘事件捕获"))
+        #expect(labels(window).contains("插入 sqrt("))
+        show(KeycodeToolWorkspaceModel.toolID, first)
+        #expect(!labels(window).contains("插入 sqrt("))
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(labels(window).contains("键盘事件捕获"))
+        #expect(!labels(window).contains("插入 sqrt("))
+        #expect(first.view.window === window && second.view.window === window)
+    }
+
     @Test func parkedKeyCaptureReleasesFocusAndRejectsLateRequests() async throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
@@ -98,9 +135,7 @@ struct ToolPageStageLifecycleTests {
         let container = NSView(frame: window.contentLayoutRect)
         let capture = KeyCaptureNSView(frame: NSRect(x: 0, y: 0, width: 160, height: 152))
         let other = StageTestResponder(frame: NSRect(x: 170, y: 0, width: 100, height: 30))
-        var listening = false
         var events = 0
-        capture.isListening = Binding(get: { listening }, set: { listening = $0 })
         capture.onEvent = { _ in events += 1 }
         container.addSubview(capture)
         container.addSubview(other)
@@ -110,10 +145,10 @@ struct ToolPageStageLifecycleTests {
 
         capture.setActive(true)
         try #require(window.makeFirstResponder(capture))
-        #expect(listening)
+        #expect(capture.isListening)
         capture.requestInitialFocus(token: 1)
         capture.setActive(false)
-        #expect(!listening)
+        #expect(!capture.isListening)
         #expect(window.firstResponder !== capture)
         #expect(!capture.acceptsFirstResponder)
         #expect(!capture.accessibilityPerformPress())
@@ -132,7 +167,7 @@ struct ToolPageStageLifecycleTests {
         #expect(events == 0)
         capture.setActive(true)
         #expect(capture.accessibilityPerformPress())
-        #expect(listening)
+        #expect(capture.isListening)
         capture.keyDown(with: event)
         #expect(events == 1)
     }

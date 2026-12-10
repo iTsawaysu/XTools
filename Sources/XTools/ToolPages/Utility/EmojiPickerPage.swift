@@ -1,6 +1,6 @@
 import AppKit
 import XToolsCore
-import SwiftUI
+import Combine
 
 @MainActor
 final class EmojiToolWorkspaceModel: ObservableObject {
@@ -24,14 +24,6 @@ final class EmojiToolWorkspaceModel: ObservableObject {
 
     func clearSearch() {
         query = ""
-    }
-}
-
-struct IndexEmojiPage: View {
-    var body: some View {
-        ToolWorkspaceHost(key: EmojiToolWorkspaceModel.key) { workspace, _ in
-            IndexEmojiWorkspaceContent(workspace: workspace)
-        }
     }
 }
 
@@ -84,95 +76,63 @@ final class EmojiDisplayCache {
     }
 }
 
-private struct IndexEmojiWorkspaceContent: View {
-    @ObservedObject var workspace: EmojiToolWorkspaceModel
-    @Environment(\.toolToastCenter) private var toastCenter
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.toolInteractionIsLive) private var isLive
+final class EmojiPageController: ToolPageController {
+    private let workspace: EmojiToolWorkspaceModel
+    private let cache = EmojiDisplayCache()
+    private let filters: EmojiFilters
+    private let options: EmojiOptions
+    private lazy var collection = IndexEmojiCollectionView.Coordinator(onCopy: { [weak self] glyph in
+        self?.copyGlyph(glyph)
+    })
+    private lazy var results = EmojiResults(grid: collection.makeScrollView())
+    private lazy var panel = ToolPanelView("", content: results, accessory: options)
 
-    private static let skinToneItems = EmojiCatalog.skinTones.enumerated().map { (String($0.offset), $0.element.label) }
-    @State private var cache = EmojiDisplayCache()
-
-    private var skinToneControl: some View {
-        IndexSegmentedControl(
-            items: Self.skinToneItems,
-            selection: Binding(
-                get: { String(workspace.toneIndex) },
-                set: { workspace.toneIndex = Int($0) ?? 0 }
-            ),
-            density: .compact
-        )
-        .accessibilityLabel("Emoji 肤色")
+    init(workspace: EmojiToolWorkspaceModel) {
+        self.workspace = workspace
+        filters = EmojiFilters(workspace: workspace)
+        options = EmojiOptions(workspace: workspace)
+        super.init(nibName: nil, bundle: nil)
     }
 
-    var body: some View {
-        let display = cache.display(query: workspace.query, category: workspace.category, toneIndex: workspace.toneIndex)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-        IndexPage(
+    override func loadView() {
+        let page = ToolPageView(
             "Emoji 与符号",
             subtitle: "\(EmojiCatalog.totalProducible) 个 Emoji（含肤色变体） · \(EmojiCatalog.specialSymbolCount) 个特殊符号。搜索关键词或选择分类，点击即复制。",
-            workspaceSemantic: .queryListWorkspace
-        ) {
-            IndexActionBar {
-                IndexSearchInput(
-                    placeholder: "搜索 Emoji 或符号（如 right / 右 / 播放）…",
-                    text: $workspace.query,
-                    clearTitle: "清空 Emoji 搜索",
-                    onClear: workspace.clearSearch
-                )
-                .frame(maxWidth: 360)
-            }
-
-            if !display.isSearching {
-                IndexEmojiCategoryBar(selection: $workspace.category)
-            }
-
-            // SPEC §P6：emoji 网格在面板内部滚动，整页不滚。
-            IndexPanel(display.panelTitle) {
-                if display.isEmpty {
-                    IndexEmptyState(
-                        title: IndexEmptyStateCopy.noResults,
-                        systemImage: "magnifyingglass",
-                        message: "没有匹配的 Emoji 或符号"
-                    )
-                    .frame(maxWidth: .infinity, minHeight: 90)
-                } else {
-                    IndexEmojiCollectionView(
-                        snapshot: display.snapshot,
-                        scrollResetIdentity: workspace.category,
-                        reduceMotion: reduceMotion,
-                        onCopy: copyGlyph,
-                        isLive: isLive
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } accessory: {
-                panelAccessory(for: display)
-            }
-            .verticallyFilling()
-        }
+            semantic: .queryListWorkspace
+        )
+        page.addSection(filters, heightForWidth: filters.height(for:))
+        page.addSection(panel)
+        view = page
+        workspace.$query.combineLatest(workspace.$category, workspace.$toneIndex)
+            .sink { [weak self] query, category, tone in
+                self?.display(query: query, category: category, tone: tone)
+            }.store(in: &observations)
     }
 
-    @ViewBuilder
-    private func panelAccessory(for display: EmojiDisplayCache.Display) -> some View {
-        HStack(spacing: 10) {
-            if display.isTruncated {
-                Text("仅展示前 200 个结果")
-                    .font(ToolTypography.caption)
-                    .foregroundStyle(ToolTheme.textSecondary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-
-            if display.showsSkinToneControl {
-                skinToneControl
-            }
-        }
+    override func setEntryGeneration(_ generation: Int) {
+        super.setEntryGeneration(generation)
+        guard isViewLoaded else { return }
+        collection.setInteraction(in: results.grid, isLive: generation > 0, reduceMotion: reduceMotion)
     }
 
-    @MainActor
+    private func display(query: String, category: String, tone: Int) {
+        let display = cache.display(query: query, category: category, toneIndex: tone)
+        filters.display(query: query, category: category, searching: display.isSearching)
+        panel.titleLabel.stringValue = display.panelTitle
+        options.display(display, tone: tone, reduceMotion: reduceMotion || entryGeneration == 0)
+        panel.needsLayout = true
+        results.grid.isHidden = display.isEmpty
+        results.empty.isHidden = !display.isEmpty
+        collection.update(scrollView: results.grid, snapshot: display.snapshot, scrollResetIdentity: category,
+                          reduceMotion: reduceMotion, isLive: entryGeneration > 0)
+    }
+
     private func copyGlyph(_ glyph: String) {
-        guard IndexPasteboard.copyString(glyph) else {
+        guard entryGeneration > 0, !glyph.isEmpty, results.grid.window != nil else { return }
+        guard IndexPasteboard.copyString(glyph, to: pasteboard) else {
             toastCenter?.show(ToolFeedbackCopy.clipboardWriteFailure, tone: .error)
             return
         }
@@ -180,18 +140,112 @@ private struct IndexEmojiWorkspaceContent: View {
     }
 }
 
-private struct IndexEmojiCategoryBar: View {
-    @Binding var selection: String
+private final class EmojiFilters: ToolSurface {
+    private let search: ToolSearchView
+    private let categories: [ToolActionButton]
+    private var searching = false
 
-    var body: some View {
-        IndexFlowLayout(spacing: 6, lineSpacing: 6) {
-            ForEach(EmojiCatalog.groups) { group in
-                let active = group.name == selection
-                IndexBadge(group.name, isSelected: active) {
-                    selection = group.name
-                }
-            }
+    init(workspace: EmojiToolWorkspaceModel) {
+        search = ToolSearchView("搜索 Emoji 或符号（如 right / 右 / 播放）…",
+                                clearTitle: "清空 Emoji 搜索", maxWidth: 360) { workspace.query = $0 }
+        categories = EmojiCatalog.groups.map { group in
+            let name = group.name
+            return ToolActionButton(name, style: .badge) { workspace.category = name }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        super.init(frame: .zero)
+        addSubview(search)
+        for category in categories { addSubview(category) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(query: String, category: String, searching: Bool) {
+        search.display(query)
+        if self.searching != searching {
+            self.searching = searching
+            superview?.needsLayout = true
+        }
+        for button in categories {
+            button.isHidden = searching
+            let selected = button.title == category
+            button.state = selected ? .on : .off
+            button.setAccessibilitySelected(selected)
+        }
+    }
+
+    func height(for width: CGFloat) -> CGFloat {
+        let fieldHeight = ToolMetrics.ControlHeight.field38 + 2
+        search.frame = CGRect(x: 0, y: 0, width: width, height: fieldHeight)
+        guard !searching else { return fieldHeight }
+        var x: CGFloat = 0
+        var y = fieldHeight + IndexPageChrome.standard.sectionSpacing
+        for button in categories {
+            let size = button.intrinsicContentSize
+            if x > 0, x + size.width > width {
+                x = 0
+                y += size.height + 6
+            }
+            button.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+            x += size.width + 6
+        }
+        return y + ToolMetrics.ControlHeight.icon24
+    }
+}
+
+private final class EmojiOptions: ToolSurface {
+    private let limit = NSTextField.toolLabel("仅展示前 200 个结果", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+    private let tones: NumberConversionOptions
+
+    init(workspace: EmojiToolWorkspaceModel) {
+        let items = EmojiCatalog.skinTones.enumerated().map { (String($0.offset), $0.element.label) }
+        tones = NumberConversionOptions(items: items, compact: true, accessibilityLabel: "Emoji 肤色") { id in
+            if let tone = Int(id) { workspace.toneIndex = tone }
+        }
+        super.init(frame: .zero)
+        addSubview(limit)
+        addSubview(tones)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func display(_ display: EmojiDisplayCache.Display, tone: Int, reduceMotion: Bool) {
+        limit.isHidden = !display.isTruncated
+        tones.isHidden = !display.showsSkinToneControl
+        tones.select(String(tone), reduceMotion: reduceMotion)
+        let size = limit.intrinsicContentSize
+        let tray = tones.intrinsicContentSize
+        limit.frame = NSRect(x: 0, y: (tray.height - size.height) / 2, width: size.width, height: size.height)
+        tones.frame = NSRect(origin: NSPoint(x: limit.isHidden ? 0 : size.width + 10, y: 0), size: tray)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        if !tones.isHidden { return NSSize(width: tones.frame.maxX, height: tones.frame.height) }
+        return NSSize(width: limit.isHidden ? 0 : limit.frame.width, height: tones.frame.height)
+    }
+}
+
+private final class EmojiResults: ToolSurface {
+    let grid: NSScrollView
+    let empty = ToolResultStatus()
+
+    init(grid: NSScrollView) {
+        self.grid = grid
+        super.init(frame: .zero)
+        grid.setAccessibilityLabel("Emoji 与符号")
+        empty.display("没有匹配的 Emoji 或符号", title: IndexEmptyStateCopy.noResults, icon: "magnifyingglass")
+        addSubview(grid)
+        addSubview(empty)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        grid.frame = bounds
+        let height = empty.intrinsicContentSize.height
+        empty.frame = NSRect(x: 0, y: max(0, bounds.midY - height / 2), width: bounds.width, height: height)
     }
 }

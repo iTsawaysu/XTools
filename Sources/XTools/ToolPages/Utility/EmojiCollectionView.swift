@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 import QuartzCore
-import SwiftUI
 
 struct IndexEmojiCollectionSnapshot: Equatable {
     struct Item: Equatable, Identifiable {
@@ -69,31 +68,23 @@ struct IndexEmojiCollectionSnapshot: Equatable {
     }
 }
 
-struct IndexEmojiCollectionView: NSViewRepresentable {
-    let snapshot: IndexEmojiCollectionSnapshot
-    let scrollResetIdentity: String
-    let reduceMotion: Bool
-    let onCopy: @MainActor (String) -> Void
-    /// 停靠页不注册 tooltip：透明页的气泡会串到当前页面。
-    var isLive: Bool = true
+@MainActor
+final class IndexEmojiCollectionView: NSScrollView {
+    private var onViewportSizeChange: (() -> Void)?
+    private var onViewportBoundsChange: (() -> Void)?
+    private var previousViewportSize = NSSize.zero
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onCopy: onCopy)
+    override func layout() {
+        super.layout()
+        let viewportSize = contentSize
+        guard viewportSize != previousViewportSize else { return }
+        previousViewportSize = viewportSize
+        onViewportSizeChange?()
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        context.coordinator.makeScrollView()
-    }
-
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        context.coordinator.update(
-            scrollView: scrollView,
-            snapshot: snapshot,
-            scrollResetIdentity: scrollResetIdentity,
-            reduceMotion: reduceMotion,
-            isLive: isLive,
-            onCopy: onCopy
-        )
+    override func reflectScrolledClipView(_ cView: NSClipView) {
+        super.reflectScrolledClipView(cView)
+        onViewportBoundsChange?()
     }
 
     @MainActor
@@ -105,11 +96,12 @@ struct IndexEmojiCollectionView: NSViewRepresentable {
         private var currentSnapshot: IndexEmojiCollectionSnapshot?
         private var lastScrollResetIdentity: String?
         private var hoveredIndexPath: IndexPath?
+        private let buttons = NSHashTable<IndexEmojiCollectionButton>.weakObjects()
         private var reduceMotion = false
         private var isLive = true
         private var onCopy: @MainActor (String) -> Void
         // Collection layout is coordinated by the scroll view's layout pass. Keep
-        // the invalidation state here so repeated SwiftUI updates and clip-view
+        // the invalidation state here so repeated snapshot updates and clip-view
         // callbacks do not synchronously re-enter the same layout tree.
         private var needsLayoutRefresh = true
         private var lastViewportWidth: CGFloat = 0
@@ -152,7 +144,7 @@ struct IndexEmojiCollectionView: NSViewRepresentable {
                 withIdentifier: IndexEmojiCollectionHeader.identifier
             )
 
-            let scrollView = IndexEmojiCollectionScrollView()
+            let scrollView = IndexEmojiCollectionView()
             scrollView.drawsBackground = false
             scrollView.contentView.drawsBackground = false
             scrollView.hasHorizontalScroller = false
@@ -181,23 +173,27 @@ struct IndexEmojiCollectionView: NSViewRepresentable {
             scrollResetIdentity: String,
             reduceMotion: Bool,
             isLive: Bool = true,
-            onCopy: @escaping @MainActor (String) -> Void
+            onCopy: (@MainActor (String) -> Void)? = nil
         ) {
             let motionChanged = self.reduceMotion != reduceMotion
             self.reduceMotion = reduceMotion
             let liveChanged = self.isLive != isLive
             self.isLive = isLive
-            self.onCopy = onCopy
+            if let onCopy { self.onCopy = onCopy }
             let changed = currentSnapshot != snapshot
             let shouldResetScroll = lastScrollResetIdentity != nil
                 && lastScrollResetIdentity != scrollResetIdentity
-            if changed {
+            if changed || !isLive {
                 setHoveredIndexPath(nil, animated: false)
             }
             currentSnapshot = snapshot
             lastScrollResetIdentity = scrollResetIdentity
             configureLayout(for: snapshot)
 
+            if liveChanged && !isLive {
+                // reloadData 可能让正在退场的按钮留到下一帧，停靠时同步停用它们。
+                for button in buttons.allObjects { button.park() }
+            }
             if changed || motionChanged || liveChanged {
                 collectionView.reloadData()
                 collectionView.collectionViewLayout?.invalidateLayout()
@@ -209,6 +205,13 @@ struct IndexEmojiCollectionView: NSViewRepresentable {
             }
             reconcilePointerLocation(animated: false)
             scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
+
+        func setInteraction(in scrollView: NSScrollView, isLive: Bool, reduceMotion: Bool) {
+            guard self.isLive != isLive || self.reduceMotion != reduceMotion,
+                  let currentSnapshot, let lastScrollResetIdentity else { return }
+            update(scrollView: scrollView, snapshot: currentSnapshot, scrollResetIdentity: lastScrollResetIdentity,
+                   reduceMotion: reduceMotion, isLive: isLive)
         }
 
         private func configureLayout(for snapshot: IndexEmojiCollectionSnapshot) {
@@ -269,7 +272,7 @@ struct IndexEmojiCollectionView: NSViewRepresentable {
         }
 
         private func updatePointerLocation(_ point: NSPoint?, animated: Bool) {
-            let nextIndexPath = point.flatMap { collectionView.indexPathForItem(at: $0) }
+            let nextIndexPath = isLive ? point.flatMap { collectionView.indexPathForItem(at: $0) } : nil
             setHoveredIndexPath(nextIndexPath, animated: animated)
         }
 
@@ -310,6 +313,7 @@ struct IndexEmojiCollectionView: NSViewRepresentable {
                 withIdentifier: IndexEmojiCollectionItem.identifier,
                 for: indexPath
             ) as! IndexEmojiCollectionItem
+            buttons.add(item.emojiButton)
             if let model = currentSnapshot?.sections[safe: indexPath.section]?.items[safe: indexPath.item] {
                 item.configure(
                     model: model,
@@ -454,29 +458,9 @@ private enum IndexEmojiCollectionMetrics {
 }
 
 @MainActor
-private final class IndexEmojiCollectionScrollView: NSScrollView {
-    var onViewportSizeChange: (() -> Void)?
-    var onViewportBoundsChange: (() -> Void)?
-    private var previousViewportSize = NSSize.zero
-
-    override func layout() {
-        super.layout()
-        let viewportSize = contentSize
-        guard viewportSize != previousViewportSize else { return }
-        previousViewportSize = viewportSize
-        onViewportSizeChange?()
-    }
-
-    override func reflectScrolledClipView(_ cView: NSClipView) {
-        super.reflectScrolledClipView(cView)
-        onViewportBoundsChange?()
-    }
-}
-
-@MainActor
 private final class IndexEmojiCollectionItem: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("IndexEmojiCollectionItem")
-    private let emojiButton = IndexEmojiCollectionButton()
+    fileprivate let emojiButton = IndexEmojiCollectionButton()
 
     override func loadView() {
         let container = NSView()
@@ -576,17 +560,23 @@ private final class IndexEmojiCollectionButton: NSButton {
         setAccessibilityHelp("按下以复制字符")
         self.isHovering = isHovering
         self.reduceMotion = reduceMotion
-        self.onCopy = onCopy
+        self.onCopy = isLive ? onCopy : nil
+        refusesFirstResponder = !isLive
         updateAppearance(animated: false)
     }
 
-    func reset() {
-        title = ""
+    func park() {
         toolTip = nil
+        refusesFirstResponder = true
+        onCopy = nil
+        setHovering(false, animated: false)
+    }
+
+    func reset() {
+        park()
+        title = ""
         setAccessibilityLabel(nil)
         setAccessibilityHelp(nil)
-        onCopy = nil
-        isHovering = false
         isHighlighted = false
         updateAppearance(animated: false)
     }
@@ -602,7 +592,13 @@ private final class IndexEmojiCollectionButton: NSButton {
         updateAppearance(animated: false)
     }
 
+    override func accessibilityPerformPress() -> Bool {
+        guard onCopy != nil, window != nil, !isHiddenOrHasHiddenAncestor else { return false }
+        return sendAction(action, to: target)
+    }
+
     @objc private func handlePress() {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else { return }
         onCopy?(title)
     }
 
@@ -617,12 +613,12 @@ private final class IndexEmojiCollectionButton: NSButton {
                 controlPoints: Float(smooth.x1), Float(smooth.y1), Float(smooth.x2), Float(smooth.y2)
             )
         )
-        let fillColor: NSColor = isHighlighted ? NSColor(ToolTheme.activeFill) : (
-            isHovering ? NSColor(ToolTheme.hoverFill) : .clear
+        let fillColor: NSColor = isHighlighted ? ToolPalette.activeFill : (
+            isHovering ? ToolPalette.hoverFill : .clear
         )
         layer?.backgroundColor = fillColor.cgColor
         layer?.borderColor = (
-            isHovering ? NSColor(ToolTheme.strongBorder) : .clear
+            isHovering ? ToolPalette.strongBorder : .clear
         ).cgColor
         layer?.borderWidth = 0.5
         layer?.setAffineTransform(
@@ -649,8 +645,8 @@ private final class IndexEmojiCollectionHeader: NSView {
         super.init(frame: frameRect)
         groupLabel.font = ToolTypography.AppKitMirror.bodyMedium()
         subsectionLabel.font = ToolTypography.AppKitMirror.caption()
-        groupLabel.textColor = NSColor(ToolTheme.textPrimary)
-        subsectionLabel.textColor = NSColor(ToolTheme.textSecondary)
+        groupLabel.textColor = ToolPalette.textPrimary
+        subsectionLabel.textColor = ToolPalette.textSecondary
         addSubview(groupLabel)
         addSubview(subsectionLabel)
     }

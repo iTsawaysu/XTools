@@ -445,10 +445,11 @@ extension ToolRegistry {
                 title: "键盘事件",
                 categoryID: .web,
                 systemImage: "keyboard",
-                keywords: ["keycode", "keyboard", "key", "event", "按键", "键盘事件"]
-            ) {
-                IndexKeycodePage()
-            },
+                keywords: ["keycode", "keyboard", "key", "event", "按键", "键盘事件"],
+                pageFactory: .native { repository in
+                    KeycodePageController(workspace: repository.model(for: KeycodeToolWorkspaceModel.key))
+                }
+            ),
 
             // MARK: - 图像与颜色
             RegisteredTool(
@@ -537,10 +538,11 @@ extension ToolRegistry {
                 title: "设备信息",
                 categoryID: .utility,
                 systemImage: "desktopcomputer",
-                keywords: ["device", "system", "info", "hardware", "设备", "系统"]
-            ) {
-                IndexDeviceInfoPage()
-            },
+                keywords: ["device", "system", "info", "hardware", "设备", "系统"],
+                pageFactory: .native { _ in
+                    DeviceInfoPageController()
+                }
+            ),
             RegisteredTool(
                 id: FileTypeDetectorSession.toolID,
                 title: "文件类型探测器",
@@ -575,10 +577,11 @@ extension ToolRegistry {
                 title: "Emoji 与符号",
                 categoryID: .utility,
                 systemImage: "face.smiling",
-                keywords: ["emoji", "icon", "smiley", "symbol", "symbols", "表情", "符号", "特殊符号"]
-            ) {
-                IndexEmojiPage()
-            }
+                keywords: ["emoji", "icon", "smiley", "symbol", "symbols", "表情", "符号", "特殊符号"],
+                pageFactory: .native { repository in
+                    EmojiPageController(workspace: repository.model(for: EmojiToolWorkspaceModel.key))
+                }
+            )
         ]
     )
 }
