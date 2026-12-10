@@ -25,43 +25,98 @@ extension RegisteredTool {
     }
 
     @MainActor
-    func makePage() -> AnyView {
+    func makePage(in repository: ToolWorkspaceRepository, hint: HubSegmentEntryHint) -> NSViewController {
+        ToolPageEntryTrace.makePageStarted(self)
+        defer { ToolPageEntryTrace.makePageFinished(self) }
+        let trace = ToolPageEntryTraceContext(toolID: id, title: title)
         switch pageFactory {
-        case .hosted(let make): return make()
-        case .native(let make): return AnyView(ToolPageBridge(make: make))
+        case .native(let make):
+            let page = make(repository)
+            page.traceContext = trace
+            return page
+        case .hosted(let make):
+            return HostedToolPage.controller(
+                AnyView(make().environmentObject(repository).environmentObject(hint)), trace: trace
+            )
         }
     }
 }
 
-private struct ToolPageBridge: NSViewControllerRepresentable {
-    let make: @MainActor (ToolWorkspaceRepository) -> ToolPageController
+/// 所有页面共用 AppKit 容器。仅尚未转换的工具通过此宿主获得窗口服务和进入代际。
+struct HostedToolPage: View {
+    let content: AnyView
+    let trace: ToolPageEntryTraceContext?
+    var generation = 0
+    var services = EnvironmentValues()
 
-    @EnvironmentObject private var repository: ToolWorkspaceRepository
-    @Environment(\.toolPageEntryGeneration) private var generation
-    @Environment(\.toolInteractionIsLive) private var live
-    #if DEBUG
-    @Environment(\.toolPageEntryTraceContext) private var traceContext
-    #endif
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.toolToastCenter) private var toastCenter
-    @Environment(\.toolPasteboard) private var pasteboard
-
-    func makeNSViewController(context: Context) -> ToolPageController {
-        make(repository)
+    @MainActor
+    static func controller(_ content: AnyView, trace: ToolPageEntryTraceContext? = nil) -> NSHostingController<Self> {
+        let host = NSHostingController(rootView: Self(content: content, trace: trace))
+        host.sizingOptions = []
+        return host
     }
 
-    func updateNSViewController(_ controller: ToolPageController, context: Context) {
-        controller.toastCenter = toastCenter
-        controller.pasteboard = pasteboard
-        controller.reduceMotion = reduceMotion
-        #if DEBUG
-        controller.traceContext = traceContext
-        #endif
-        controller.setEntryGeneration(live ? generation : 0)
+    var body: some View {
+        content
+            .environment(\.toolPageEntryGeneration, generation)
+            .environment(\.toolInteractionIsLive, generation > 0)
+            .environment(\.toolToastCenter, services.toolToastCenter)
+            .environment(\.toolPasteboard, services.toolPasteboard)
+            .environment(\.fileInputPanelClient, services.fileInputPanelClient)
+            .environment(\.fileOutputPanelClient, services.fileOutputPanelClient)
+            .environment(\.colorScheme, services.colorScheme)
+            .environment(\._accessibilityReduceMotion, services.accessibilityReduceMotion)
+            .tint(ToolTheme.accent)
+            .allowsHitTesting(generation > 0)
+            .accessibilityHidden(generation == 0)
+            #if DEBUG
+            .environment(\.toolPageEntryTraceContext, trace)
+            .background {
+                if let trace { ToolPageEntryTraceProbe(context: trace).environment(\.toolPageEntryGeneration, generation) }
+            }
+            #endif
+    }
+}
+
+struct ToolPageStage: NSViewControllerRepresentable {
+    let target: ToolPageKey
+    let workspaceRepository: ToolWorkspaceRepository?
+    var memoryPressureEvents: AsyncStream<Void>?
+    let makePage: (ToolPageKey) -> NSViewController
+    var updateDashboard: ((DashboardContentView, Bool, Bool) -> Void)?
+
+    func makeNSViewController(context: Context) -> ToolPageStageController {
+        ToolPageStageController(repository: workspaceRepository, memoryPressureEvents: memoryPressureEvents)
     }
 
-    static func dismantleNSViewController(_ controller: ToolPageController, coordinator: ()) {
-        controller.setEntryGeneration(0)
+    func updateNSViewController(_ stage: ToolPageStageController, context: Context) {
+        let environment = context.environment
+        let reduced = environment.accessibilityReduceMotion
+        stage.show(target, reduceMotion: reduced, make: makePage) { controller, generation in
+            if let page = controller as? ToolPageController {
+                page.toastCenter = environment.toolToastCenter
+                page.pasteboard = environment.toolPasteboard
+                page.reduceMotion = reduced
+                let changed = page.entryGeneration != generation
+                page.setEntryGeneration(generation)
+                if changed, generation > 0, let trace = page.traceContext { ToolPageEntryTrace.pageActivated(trace) }
+            } else if let host = controller as? NSHostingController<HostedToolPage> {
+                var page = host.rootView
+                guard page.generation != generation || page.services.colorScheme != environment.colorScheme
+                    || page.services.accessibilityReduceMotion != reduced
+                    || page.services.toolPasteboard !== environment.toolPasteboard
+                    || page.services.toolToastCenter !== environment.toolToastCenter else { return }
+                page.generation = generation
+                page.services = environment
+                host.rootView = page
+            } else if let dashboard = controller.view as? DashboardContentView {
+                updateDashboard?(dashboard, generation > 0, reduced)
+            }
+        }
+    }
+
+    static func dismantleNSViewController(_ stage: ToolPageStageController, coordinator: ()) {
+        stage.dismantle()
     }
 }
 

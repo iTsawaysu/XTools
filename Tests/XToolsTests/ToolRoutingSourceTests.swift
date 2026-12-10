@@ -157,7 +157,11 @@ struct ToolRoutingSourceTests {
         let registry = ToolRegistry.default
 
         for tool in registry.categoryGroups().flatMap(\.tools) {
-            _ = tool.makePage()
+            let page = tool.makePage(in: ToolWorkspaceRepository(), hint: HubSegmentEntryHint())
+            switch tool.pageFactory {
+            case .native: #expect(page is ToolPageController)
+            case .hosted: #expect(page is NSHostingController<HostedToolPage>)
+            }
         }
     }
 

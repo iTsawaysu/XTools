@@ -21,27 +21,18 @@ struct ToolDetailHostView: View {
     let routing: any DetailActionRouting
     let smartPaste: SmartPasteMonitor
     let onOpenClipboardSuggestion: (SmartPasteMonitor.Suggestion) -> Void
+    var entryHint = HubSegmentEntryHint()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let suggestion = smartPaste.suggestion
-        VStack(spacing: 0) {
-            ToolPageStage(target: pageKey, workspaceRepository: workspaceRepository) { key in
-                ToolPageHostedItem(
-                    key: key,
-                    registry: registry,
-                    launchHistory: launchHistory,
-                    favorites: favorites,
-                    routing: routing,
-                    clipboardSuggestion: suggestion,
-                    onOpenClipboardSuggestion: onOpenClipboardSuggestion,
-                    onDismissClipboardSuggestion: smartPaste.dismiss
-                )
-                .equatable()
+        ToolPageStage(
+            target: pageKey, workspaceRepository: workspaceRepository, makePage: makePage,
+            updateDashboard: { dashboard, live, reduced in
+                dashboard.update(suggestion: suggestion, onOpen: onOpenClipboardSuggestion, onDismiss: smartPaste.dismiss,
+                                 live: live, reduceMotion: reduced)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(ToolTheme.workspaceBackground)
-        }
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ToolTheme.workspaceBackground)
         .toolAnimation(ToolMotion.Preset.pageEnter, value: selectedToolID)
@@ -69,65 +60,22 @@ struct ToolDetailHostView: View {
         return launchHistory != nil ? .dashboard : .emptySelection
     }
 
-    #if DEBUG
-    fileprivate static func tracedPage(for tool: RegisteredTool) -> AnyView {
-        ToolPageEntryTrace.makePageStarted(tool)
-        let page = tool.makePage()
-        ToolPageEntryTrace.makePageFinished(tool)
-        return page
-    }
-    #endif
-}
-
-private struct ToolPageHostedItem: View, Equatable {
-    let key: ToolPageKey
-    let registry: ToolRegistry
-    let launchHistory: ToolLaunchHistoryStore?
-    let favorites: FavoritesStore
-    let routing: any DetailActionRouting
-    let clipboardSuggestion: SmartPasteMonitor.Suggestion?
-    let onOpenClipboardSuggestion: ((SmartPasteMonitor.Suggestion) -> Void)?
-    let onDismissClipboardSuggestion: (() -> Void)?
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        guard lhs.key == rhs.key else { return false }
-        guard lhs.key == .dashboard else { return true }
-        return lhs.launchHistory === rhs.launchHistory
-            && lhs.favorites === rhs.favorites
-            && lhs.clipboardSuggestion == rhs.clipboardSuggestion
-            && lhs.routing === rhs.routing
-    }
-
-    var body: some View {
+    private func makePage(_ key: ToolPageKey) -> NSViewController {
         switch key.payload {
-        case .tool(let toolID):
-            if let tool = registry.tool(for: toolID) {
-                #if DEBUG
-                let traceContext = ToolPageEntryTraceContext(toolID: tool.id, title: tool.title)
-                ToolDetailHostView.tracedPage(for: tool)
-                    .environment(\.toolPageEntryTraceContext, traceContext)
-                    .background {
-                        ToolPageEntryTraceProbe(context: traceContext)
-                    }
-                #else
-                tool.makePage()
-                #endif
+        case .tool(let id):
+            if let tool = registry.tool(for: id) {
+                return tool.makePage(in: workspaceRepository, hint: entryHint)
             }
         case .dashboard:
             if let launchHistory {
-                DashboardView(
-                    store: launchHistory,
-                    registry: registry,
-                    favorites: favorites,
-                    routing: routing,
-                    clipboardSuggestion: clipboardSuggestion,
-                    onOpenClipboardSuggestion: onOpenClipboardSuggestion,
-                    onDismissClipboardSuggestion: onDismissClipboardSuggestion
-                )
+                let dashboard = NSViewController()
+                dashboard.view = DashboardContentView(store: launchHistory, registry: registry,
+                                                      favorites: favorites, routing: routing)
+                return dashboard
             }
-        case .emptySelection:
-            EmptyToolSelectionView()
+        case .emptySelection: break
         }
+        return HostedToolPage.controller(AnyView(EmptyToolSelectionView()))
     }
 }
 

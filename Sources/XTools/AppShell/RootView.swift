@@ -153,7 +153,8 @@ struct RootView: View {
             favorites: favorites,
             routing: detailRouting,
             smartPaste: smartPaste,
-            onOpenClipboardSuggestion: openClipboardSuggestion
+            onOpenClipboardSuggestion: openClipboardSuggestion,
+            entryHint: hubSegmentEntryHint
         )
     }
 

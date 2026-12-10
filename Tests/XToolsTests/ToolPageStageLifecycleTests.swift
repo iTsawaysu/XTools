@@ -322,3 +322,13 @@ private struct StageTestPage: View {
         recorder.activeKey = key
     }
 }
+
+// 用相同的 AppKit 容器承载带状态、快捷键和原生滚动探针的测试视图。
+extension ToolPageStage {
+    init<Page: View>(target: ToolPageKey, workspaceRepository: ToolWorkspaceRepository? = nil,
+                     memoryPressureEvents: AsyncStream<Void>? = nil,
+                     @ViewBuilder page: @escaping (ToolPageKey) -> Page) {
+        self.init(target: target, workspaceRepository: workspaceRepository, memoryPressureEvents: memoryPressureEvents,
+                  makePage: { HostedToolPage.controller(AnyView(page($0))) })
+    }
+}

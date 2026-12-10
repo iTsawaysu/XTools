@@ -1,153 +1,194 @@
 import AppKit
-import SwiftUI
 
-/// 01 景深沉降 stage (PAGE-TRANSITIONS t-1): the incoming page fades in while
-/// rising 10pt and settling from 99.5% scale (300ms smoothOut); the outgoing
-/// page sinks to 99.2% while fading (220ms productiveExit). Both arcs run at
-/// once with the incoming layer on top.
-///
-/// Pages keep the same modifier structure while only pose values change.
-/// The arrival start is installed before the page's generation task makes it
-/// visible; a stale task cannot complete a newer navigation. Each page chooses
-/// its own arrival/departure timing. Reduce Motion swaps directly without parked
-/// pages, and the first mount never animates.
+/// 每个窗口只有一个容器。切换页面时先断开上一页的交互，再激活新页。
+/// 工作区保留在窗口内，LRU 只管理视图和控制器。
 @MainActor
-struct ToolPageStage<Page: View>: View {
-    let target: ToolPageKey
-    var workspaceRepository: ToolWorkspaceRepository? = nil
-    var memoryPressureEvents: AsyncStream<Void>? = nil
-    @ViewBuilder let page: (ToolPageKey) -> Page
+final class ToolPageStageController: NSViewController {
+    private let model = ToolPageStageModel()
+    private var slots: [ToolPageKey: PageSlot] = [:]
+    private var pressureTask: Task<Void, Never>?
+    private var reducedMotion = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var model = ToolPageStageModel()
-
-    private var displayed: ToolPageKey? { model.displayed }
-
-    var body: some View {
-        ZStack {
-            ForEach(model.mounted, id: \.self) { key in
-                stagedPageView(for: key)
-            }
-        }
-        .onAppear {
-            guard displayed == nil else { return }
-            swapImmediately(to: target)
-        }
-        .onChange(of: target) { _, newKey in
-            navigate(to: newKey)
-        }
-        .onChange(of: reduceMotion) { _, enabled in
-            if enabled { swapImmediately(to: target) }
-        }
-        .task {
-            guard let workspaceRepository else { return }
+    init(repository: ToolWorkspaceRepository?, memoryPressureEvents: AsyncStream<Void>? = nil) {
+        super.init(nibName: nil, bundle: nil)
+        guard let repository else { return }
+        pressureTask = Task { @MainActor [weak self] in
+            let events: AsyncStream<Void>
+            let source: DispatchSourceMemoryPressure?
             if let memoryPressureEvents {
-                await handleMemoryPressure(memoryPressureEvents, repository: workspaceRepository)
-                return
+                events = memoryPressureEvents
+                source = nil
+            } else {
+                let stream = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+                events = stream.stream
+                let watcher = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+                watcher.setEventHandler { stream.continuation.yield(()) }
+                watcher.activate()
+                source = watcher
             }
-            let (events, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-            source.setEventHandler { continuation.yield(()) }
-            source.activate()
-            defer { source.cancel() }
-            await handleMemoryPressure(events, repository: workspaceRepository)
-        }
-    }
-
-    private func handleMemoryPressure(_ events: AsyncStream<Void>, repository: ToolWorkspaceRepository) async {
-        for await _ in events {
-            guard !Task.isCancelled else { return }
-            guard model.displayed != nil else { continue }
-            repository.evictHeavyPayloads { !model.mounted.contains(.tool($0)) }
-        }
-    }
-
-    @ViewBuilder
-    private func stagedPageView(for key: ToolPageKey) -> some View {
-        let isCurrent = (key == displayed)
-        let pagePose = pose(for: key)
-        let gen = isCurrent ? model.generation : 0
-        let zIndexValue: Double = isCurrent ? 1 : 0
-
-        page(key)
-            .modifier(ToolPageParkingModifier(pose: pagePose, reduceMotion: reduceMotion))
-            .zIndex(zIndexValue)
-            .allowsHitTesting(isCurrent)
-            .accessibilityHidden(!isCurrent)
-            .environment(\.toolPageEntryGeneration, gen)
-            // 停靠页不进 AppKit 的 tooltip 跟踪：透明页若继续注册 tooltip，
-            // 鼠标扫过当前位置会弹出上一个页面的提示。
-            .environment(\.toolInteractionIsLive, isCurrent)
-            .task(id: gen) {
-                guard gen > 0, !Task.isCancelled else { return }
-                model.finishArrival(key, generation: gen)
+            defer { source?.cancel() }
+            for await _ in events {
+                guard let self, !Task.isCancelled else { return }
+                guard self.model.displayed != nil else { continue }
+                repository.evictHeavyPayloads { !self.model.mounted.contains(.tool($0)) }
             }
+        }
     }
 
-    private func pose(for key: ToolPageKey) -> ToolPageParkingPose {
-        if model.pendingArrivals.contains(key) {
-            return .arrivalStart
-        }
-        if model.parked.contains(key) {
-            return .parked
-        }
-        return .visible
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    deinit { pressureTask?.cancel() }
+
+    override func loadView() {
+        let canvas = StageCanvas()
+        canvas.setAccessibilityElement(true)
+        canvas.setAccessibilityRole(.group)
+        canvas.fill = ToolPalette.workspaceBackground
+        canvas.strokeWidth = 0
+        canvas.wantsLayer = true
+        canvas.layer?.masksToBounds = true
+        view = canvas
     }
 
-    private func navigate(to newKey: ToolPageKey) {
-        guard newKey != displayed else { return }
-        // A parked page can swallow its hover-exit event while hidden; clear
-        // the beam before the new page mounts so chrome/dashboard never inherit
-        // the previous editor's cursor.
-        NSCursor.arrow.set()
+    func controller(for key: ToolPageKey) -> NSViewController? { slots[key]?.controller }
 
-        if reduceMotion {
-            swapImmediately(to: newKey)
+    func show(
+        _ key: ToolPageKey, reduceMotion: Bool,
+        make: (ToolPageKey) -> NSViewController,
+        configure: (NSViewController, Int) -> Void
+    ) {
+        let previous = model.displayed
+        let immediate = previous == nil || reduceMotion
+        let changed = previous != key || (reduceMotion && !reducedMotion)
+        reducedMotion = reduceMotion
+        if changed {
+            if immediate {
+                NSCursor.arrow.set()
+                model.swapImmediately(to: key)
+            } else {
+                NSCursor.arrow.set()
+                if let previous { model.depart(previous) }
+                model.arrive(key)
+                model.evictOverflow()
+            }
+            if let previous, previous != key, let outgoing = slots[previous] {
+                outgoing.setLive(false)
+                configure(outgoing.controller, 0)
+                if !immediate { outgoing.depart() }
+            }
+            for victim in slots.keys.filter({ !model.mounted.contains($0) }) {
+                slots.removeValue(forKey: victim)?.unmount()
+            }
+        }
+        let current: PageSlot
+        if let retained = slots[key] {
+            current = retained
+            if changed, view.subviews.last !== retained {
+                view.subviews = view.subviews.filter { $0 !== retained } + [retained]
+            }
+        } else {
+            let controller = make(key)
+            addChild(controller)
+            current = PageSlot(controller: controller, frame: view.bounds)
+            slots[key] = current
+            view.addSubview(current)
+        }
+        current.setLive(true)
+        configure(current.controller, model.generation)
+        if changed {
+            current.arrive(animated: !immediate)
+            model.finishArrival(key, generation: model.generation)
+        }
+    }
+
+    func dismantle() {
+        pressureTask?.cancel()
+        pressureTask = nil
+        for slot in slots.values { slot.unmount() }
+        slots.removeAll()
+    }
+}
+
+/// AppKit 展平无障碍树时，透明容器的隐藏标记不会自动屏蔽所有后代。
+/// 只从当前槽位解析子节点，每次查询仍能看见活动页的动态内容。
+private final class StageCanvas: ToolSurface {
+    override func accessibilityChildren() -> [Any]? {
+        guard let current = subviews.last as? PageSlot, current.live else { return [] }
+        return NSAccessibility.unignoredChildren(from: [current])
+    }
+}
+
+/// 隐藏的页面在退场期间仍然要绘制，但不能抢走鼠标、焦点、快捷键或读屏。
+private final class PageSlot: NSView {
+    let controller: NSViewController
+    private(set) var live = false
+
+    init(controller: NSViewController, frame: NSRect) {
+        self.controller = controller
+        super.init(frame: frame)
+        autoresizingMask = [.width, .height]
+        wantsLayer = true
+        let content = controller.view
+        content.frame = bounds
+        content.autoresizingMask = [.width, .height]
+        addSubview(content)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func setLive(_ enabled: Bool) {
+        guard live != enabled else { return }
+        live = enabled
+        if enabled { isHidden = false }
+        setAccessibilityHidden(!enabled)
+        if !enabled, let window, let responder = window.firstResponder as? NSView {
+            let field = (responder as? NSTextView)?.delegate as? NSTextField
+            if responder.isDescendant(of: self) || field?.isDescendant(of: self) == true {
+                window.makeFirstResponder(nil)
+            }
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { live ? super.hitTest(point) : nil }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        live && super.performKeyEquivalent(with: event)
+    }
+
+    func arrive(animated: Bool) {
+        layer?.removeAnimation(forKey: "pageRise")
+        guard animated else {
+            layer?.removeAllAnimations()
+            alphaValue = 1
             return
         }
+        let motion = ToolMotion.AppKitPreset.pageEnter
+        let rise = CABasicAnimation(keyPath: "transform.translation.y")
+        rise.fromValue = layer?.isGeometryFlipped == true ? ToolMotion.Distance.pageRise : -ToolMotion.Distance.pageRise
+        rise.toValue = 0
+        rise.timingFunction = motion.timingFunction
+        rise.duration = motion.duration
+        layer?.add(rise, forKey: "pageRise")
+        alphaValue = 0
+        motion.animate { animator().alphaValue = 1 }
+    }
 
-        if let oldKey = displayed {
-            model.depart(oldKey)
+    func depart() {
+        ToolMotion.AppKitPreset.pageExit.animate {
+            animator().alphaValue = 0
+        } completion: { [weak self] in
+            guard let self, !self.live else { return }
+            self.isHidden = true
         }
-        model.arrive(newKey)
-        withoutAnimations { model.evictOverflow() }
     }
 
-    /// Direct swap with animations disabled: first mount and Reduce Motion.
-    private func swapImmediately(to newKey: ToolPageKey) {
-        NSCursor.arrow.set()
-        withoutAnimations { model.swapImmediately(to: newKey) }
-    }
-
-    private func withoutAnimations(_ action: () -> Void) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction, action)
-    }
-}
-
-private enum ToolPageParkingPose: Equatable {
-    case visible
-    case arrivalStart
-    case parked
-}
-
-private struct ToolPageParkingModifier: ViewModifier {
-    let pose: ToolPageParkingPose
-    let reduceMotion: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(pose == .visible ? 1 : 0)
-            .offset(y: pose == .arrivalStart ? ToolMotion.Distance.pageRise : 0)
-            .toolAnimation(animation, reduceMotion: reduceMotion, value: pose)
-    }
-
-    private var animation: Animation? {
-        switch pose {
-        case .visible: ToolMotion.Preset.pageEnter
-        case .arrivalStart: nil
-        case .parked: ToolMotion.Preset.pageExit
-        }
+    func unmount() {
+        setLive(false)
+        (controller as? ToolPageController)?.setEntryGeneration(0)
+        layer?.removeAllAnimations()
+        controller.view.removeFromSuperview()
+        controller.removeFromParent()
+        removeFromSuperview()
     }
 }
