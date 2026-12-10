@@ -104,5 +104,5 @@ final class WindowToolbarController: NSObject, NSToolbarDelegate {
         toastCenter.show(added ? "已加入收藏" : "已取消收藏", tone: .success)
     }
 
-    @objc private func toggleCommand() { navigation.viewModel.togglePaletteWithMotion() }
+    @objc private func toggleCommand() { navigation.viewModel.toggleCommandPalette() }
 }

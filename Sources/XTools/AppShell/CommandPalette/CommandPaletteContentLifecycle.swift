@@ -35,12 +35,11 @@ final class CommandPaletteContentLifecycle: CommandPalettePresentationLifecycle 
     func commandPaletteDidOpen(session: Int) {
         sessionModel?.beginSession(session, actions: baseActions)
         resume(session: session)
-        // 重用编辑器时先清理查询和撤销历史。字段尚未挂到窗口时由挂接回调补焦点。
+        // 重用编辑器时先清理查询和撤销历史。新会话的行就绪后再接管焦点。
         if let field = searchField {
             AppKitSearchFieldLifecycle.replaceText(in: field, with: "")
             searchCoordinator?.rearmFocusRequests()
             field.isEnabled = true
-            field.window?.makeFirstResponder(field)
         }
         sessionRevealRequest = makeRevealRequest(
             source: .openReset,

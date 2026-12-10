@@ -25,9 +25,10 @@ final class SmartPasteMonitor {
         let hubSegment: String?
     }
 
-    /// 每次突变都包在 applyToolMotion（panelReveal 事务）里，横幅的进出场
-    /// 因此落在动画事务内（ToastCenter 同构）；Reduce Motion 时自动直执行。
-    private(set) var suggestion: Suggestion?
+    @ObservationIgnored var onChange: (() -> Void)?
+    private(set) var suggestion: Suggestion? {
+        didSet { if oldValue != suggestion { onChange?() } }
+    }
 
     @ObservationIgnored private var inspectedChangeCount = -1
     @ObservationIgnored private var dismissedChangeCount = -1
@@ -60,7 +61,7 @@ final class SmartPasteMonitor {
 
         let next = suggestion(for: changeCount, registry: registry, pasteboard: pasteboard)
         if next != suggestion {
-            applyToolMotion { suggestion = next }
+            suggestion = next
         }
     }
 
@@ -88,13 +89,13 @@ final class SmartPasteMonitor {
 
     func dismiss() {
         dismissedChangeCount = inspectedChangeCount
-        applyToolMotion { suggestion = nil }
+        suggestion = nil
     }
 
     func noteSelectedTool(_ toolID: ToolID?) {
         currentToolID = toolID
         if suggestion?.toolID == toolID {
-            applyToolMotion { suggestion = nil }
+            suggestion = nil
         }
     }
 }

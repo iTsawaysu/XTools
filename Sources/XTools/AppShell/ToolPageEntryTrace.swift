@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 #if DEBUG
 import AppKit
@@ -10,56 +9,6 @@ struct ToolPageEntryTraceContext: Equatable, Sendable {
     let toolID: ToolID
     let title: String
 }
-
-#if DEBUG
-private struct ToolPageEntryTraceContextKey: EnvironmentKey {
-    static let defaultValue: ToolPageEntryTraceContext? = nil
-}
-#endif
-
-/// 页面进入代际：每次到达（含停靠页唤回）由 ToolPageStage 递增并注入
-/// 显示页环境（停靠页恒为 0）。页面内「每次进入都要发生」的行为（页头
-/// 逐字动画、自动聚焦、onAppear 同步类逻辑）用它以 onChange 驱动，使
-/// 停靠保活与整页重建时代的进入语义完全一致。
-private struct ToolPageEntryGenerationKey: EnvironmentKey {
-    // 独立控件默认活动；仅 Stage 显式注入的 0 表示停靠。
-    static let defaultValue = 1
-}
-
-extension EnvironmentValues {
-    #if DEBUG
-    var toolPageEntryTraceContext: ToolPageEntryTraceContext? {
-        get { self[ToolPageEntryTraceContextKey.self] }
-        set { self[ToolPageEntryTraceContextKey.self] = newValue }
-    }
-    #endif
-
-    var toolPageEntryGeneration: Int {
-        get { self[ToolPageEntryGenerationKey.self] }
-        set { self[ToolPageEntryGenerationKey.self] = newValue }
-    }
-}
-
-/// A view-tree activation boundary, not a displayed frame or animation completion.
-/// Retained pages do not appear again, so warm entries observe the generation.
-#if DEBUG
-struct ToolPageEntryTraceProbe: View {
-    let context: ToolPageEntryTraceContext
-    @Environment(\.toolPageEntryGeneration) private var generation
-
-    var body: some View {
-        Color.clear
-            .frame(width: 0, height: 0)
-            .onAppear { recordActivation(generation: generation) }
-            .onChange(of: generation) { _, generation in recordActivation(generation: generation) }
-    }
-
-    private func recordActivation(generation: Int) {
-        guard generation > 0 else { return }
-        ToolPageEntryTrace.pageActivated(context)
-    }
-}
-#endif
 
 @MainActor
 enum ToolPageEntryTrace {

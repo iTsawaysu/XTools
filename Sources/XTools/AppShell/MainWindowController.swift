@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 @MainActor
 final class MainWindowController: NSWindowController, NSWindowDelegate {
@@ -35,17 +34,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.toolbarStyle = .unifiedCompact
         window.toolbar = titlebar.toolbar
-        let root = RootView(defaults: defaults, navigation: navigation, toastCenter: toastCenter)
-        let host = NSHostingController(rootView: root.environment(\.toolPasteboard, pasteboard))
-        host.sizingOptions = []
-        // 由 AppKit 持有尺寸约束。让过渡宿主直接充当窗口内容控制器时，
-        // 它会在布局时重新计算最小尺寸，还会把工具栏高度算入内容下限。
         let container = NSViewController()
-        container.view = NSView(frame: window.contentView?.bounds ?? .zero)
-        container.addChild(host)
-        host.view.frame = container.view.bounds
-        host.view.autoresizingMask = [.width, .height]
-        container.view.addSubview(host.view)
+        let root = RootView(defaults: defaults, navigation: navigation, toastCenter: toastCenter, pasteboard: pasteboard)
+        root.frame = window.contentView?.bounds ?? .zero
+        container.view = root
+        container.addChild(root.detail.stage)
         let toasts = ToolToastHost(center: toastCenter)
         toasts.frame = container.view.bounds
         container.view.addSubview(toasts)
@@ -71,7 +64,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func showPreferences(_ notification: Notification) {
         guard let window, window.attachedSheet == nil else { return }
-        if model.showsCommandPalette { model.togglePaletteWithMotion() }
+        if model.showsCommandPalette { model.toggleCommandPalette() }
         RootPreferencesSheet(defaults: defaults, model: model).present(in: window)
     }
 

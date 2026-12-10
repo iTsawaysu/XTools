@@ -1,5 +1,4 @@
 import AppKit
-import struct SwiftUI.Binding
 
 /// 原生搜索框跨会话复用。首开时在挂窗当帧尝试聚焦，重开时由生命周期同步接管。
 final class CommandPaletteTextField: IndexPaddedTextField {
@@ -32,9 +31,9 @@ final class CommandPaletteTextField: IndexPaddedTextField {
         palette.contentLifecycle.attachSearchField(self, coordinator: coordinator, session: palette.session)
     }
 
-    // 共享搜索框协调器仍使用 Binding 传递读写。先同步更新快照再处理后续 Return。
-    private var query: Binding<String> {
-        Binding(get: { [weak self] in self?.palette?.sessionModel.query ?? "" },
+    // 先同步更新快照再处理后续 Return。
+    private var query: SearchTextBinding {
+        SearchTextBinding(get: { [weak self] in self?.palette?.sessionModel.query ?? "" },
                 set: { [weak self] in self?.palette?.updateQuery($0) })
     }
 

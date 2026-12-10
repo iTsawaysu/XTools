@@ -1,10 +1,5 @@
-import SwiftUI
+import AppKit
 
-/// 工具页列的动作出口。动作经一个生命周期与视图一致的对象转发，而不是
-/// 每次 body 重估都生成新闭包：SwiftUI 按值比较子视图输入，新闭包必然
-/// 判定不等，会让 detail 列（含当前工具页整棵树）在每次 shell 抖动（侧栏
-/// 键入、toast、建议横幅）时整链重估并重跑 makePage()。引用类型的路由盒
-/// 让输入退化为可指针比较的稳定值。
 @MainActor
 protocol DetailActionRouting: AnyObject, Sendable {
     func selectTool(_ toolID: ToolID)
@@ -12,52 +7,106 @@ protocol DetailActionRouting: AnyObject, Sendable {
     func openCommandPalette()
 }
 
-struct ToolDetailHostView: View {
-    let registry: ToolRegistry
-    let selectedToolID: ToolID?
-    let launchHistory: ToolLaunchHistoryStore?
-    let workspaceRepository: ToolWorkspaceRepository
-    let favorites: FavoritesStore
-    let routing: any DetailActionRouting
-    let smartPaste: SmartPasteMonitor
-    let onOpenClipboardSuggestion: (SmartPasteMonitor.Suggestion) -> Void
-    var entryHint = HubSegmentEntryHint()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+final class ToolDetailHostView: ToolSurface {
+    let stage: ToolPageStageController
+    private let registry: ToolRegistry
+    private let launchHistory: ToolLaunchHistoryStore?
+    private let workspaceRepository: ToolWorkspaceRepository
+    private let favorites: FavoritesStore
+    private let routing: any DetailActionRouting
+    private let smartPaste: SmartPasteMonitor
+    private let entryHint: HubSegmentEntryHint
+    private let banner = SmartPasteSuggestionView(floating: true)
+    private var selectedToolID: ToolID?
+    private var isActive = false
+    private var reduceMotion = false
+    var onOpenClipboardSuggestion: (SmartPasteMonitor.Suggestion) -> Void = { _ in }
+    var toastCenter: ToolToastCenter?
+    var pasteboard: NSPasteboard?
+    var fileInputPanelClient: FileInputPanelClient = .unavailable
+    var fileOutputPanelClient: FileOutputPanelClient = .unavailable
 
-    var body: some View {
-        let suggestion = smartPaste.suggestion
-        ToolPageStage(
-            target: pageKey, workspaceRepository: workspaceRepository, makePage: makePage,
-            updateDashboard: { dashboard, live, reduced in
-                dashboard.update(suggestion: suggestion, onOpen: onOpenClipboardSuggestion, onDismiss: smartPaste.dismiss,
-                                 live: live, reduceMotion: reduced)
-            }
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ToolTheme.workspaceBackground)
-        .toolAnimation(ToolMotion.Preset.pageEnter, value: selectedToolID)
-        .overlay(alignment: .top) {
-            if selectedToolID != nil, let suggestion {
-                SmartPasteSuggestionBanner(
-                    suggestion: suggestion,
-                    onOpen: { onOpenClipboardSuggestion(suggestion) },
-                    onDismiss: smartPaste.dismiss
-                )
-                .id(suggestion)
-                .padding(.top, ToolMetrics.Spacing.md)
-                .padding(.horizontal, ToolMetrics.Spacing.lg)
-                .toolTransition(ToolMotion.Transition.toastPanel, reduceMotion: reduceMotion)
-            }
-        }
-        .toolAnimation(ToolMotion.Preset.panelReveal, reduceMotion: reduceMotion, value: suggestion)
+    init(registry: ToolRegistry, launchHistory: ToolLaunchHistoryStore?,
+         workspaceRepository: ToolWorkspaceRepository, favorites: FavoritesStore,
+         routing: any DetailActionRouting, smartPaste: SmartPasteMonitor,
+         entryHint: HubSegmentEntryHint = HubSegmentEntryHint()) {
+        self.registry = registry
+        self.launchHistory = launchHistory
+        self.workspaceRepository = workspaceRepository
+        self.favorites = favorites
+        self.routing = routing
+        self.smartPaste = smartPaste
+        self.entryHint = entryHint
+        stage = ToolPageStageController(repository: workspaceRepository)
+        super.init(frame: .zero)
+        fill = ToolPalette.workspaceBackground
+        strokeWidth = 0
+        addSubview(stage.view)
+        banner.isHidden = true
+        addSubview(banner)
+        smartPaste.onChange = { [weak self] in self?.refresh() }
     }
 
-    private var pageKey: ToolPageKey {
-        if let selectedToolID,
-           let tool = registry.tool(for: selectedToolID) {
-            return .tool(tool.id)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        stage.view.frame = bounds
+        let size = banner.intrinsicContentSize
+        let width = min(size.width, max(0, bounds.width - 2 * ToolMetrics.Spacing.lg))
+        banner.frame = NSRect(x: (bounds.width - width) / 2, y: ToolMetrics.Spacing.md, width: width, height: size.height)
+    }
+
+    func suspend() {
+        isActive = false
+        banner.setLive(false)
+        banner.isHidden = true
+        stage.suspend()
+    }
+
+    func show(_ id: ToolID?, reduceMotion: Bool) {
+        isActive = true
+        selectedToolID = id
+        self.reduceMotion = reduceMotion
+        refresh()
+    }
+
+    private func refresh() {
+        guard isActive else { return }
+        let suggestion = smartPaste.suggestion
+        let target = selectedToolID.flatMap { registry.tool(for: $0) }.map { ToolPageKey.tool($0.id) }
+            ?? (launchHistory == nil ? .emptySelection : .dashboard)
+        stage.show(target, reduceMotion: reduceMotion, make: makePage) { controller, generation in
+            if let page = controller as? ToolPageController {
+                page.toastCenter = toastCenter
+                page.pasteboard = pasteboard
+                page.fileInputPanelClient = fileInputPanelClient
+                page.fileOutputPanelClient = fileOutputPanelClient
+                page.reduceMotion = reduceMotion
+                let changed = page.entryGeneration != generation
+                page.setEntryGeneration(generation)
+                if changed, generation > 0, let trace = page.traceContext { ToolPageEntryTrace.pageActivated(trace) }
+            } else if let dashboard = controller.view as? DashboardContentView {
+                dashboard.update(suggestion: suggestion, onOpen: onOpenClipboardSuggestion, onDismiss: smartPaste.dismiss,
+                                 live: generation > 0, reduceMotion: reduceMotion)
+            }
         }
-        return launchHistory != nil ? .dashboard : .emptySelection
+        if selectedToolID != nil, let suggestion {
+            banner.update(suggestion, onOpen: { [weak self] in self?.onOpenClipboardSuggestion(suggestion) },
+                          onDismiss: smartPaste.dismiss)
+            if banner.isHidden && !reduceMotion {
+                banner.alphaValue = 0
+                ToolMotion.AppKitPreset.toastEnter.animate { banner.animator().alphaValue = 1 }
+            } else if reduceMotion {
+                banner.alphaValue = 1
+            }
+            banner.isHidden = false
+            needsLayout = true
+        } else {
+            banner.setLive(false)
+            banner.isHidden = true
+        }
     }
 
     private func makePage(_ key: ToolPageKey) -> NSViewController {

@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import os
-import SwiftUI
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -16,7 +15,7 @@ struct PageNavigationRetentionRegressionTests {
         let model = RootViewModel()
         model.autoResumeLastTool = true
         model.selectedToolID = "diff"
-        let host = NSHostingView(rootView: RootView(viewModel: model, defaults: defaults, workspaceRepository: repository))
+        let host = RootView(viewModel: model, defaults: defaults, workspaceRepository: repository)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -80,14 +79,19 @@ struct PageNavigationRetentionRegressionTests {
         try await waitUntil { !diff.diffRows.isEmpty && regex.execution.state.result?.report != nil }
 
         let (events, continuation) = AsyncStream<Void>.makeStream()
-        let host = NSHostingView(rootView: ToolPageStage(target: .tool("diff"), workspaceRepository: repository,
-                                                        memoryPressureEvents: events) { _ in Color.clear })
+        let stage = ToolPageStageController(repository: repository, memoryPressureEvents: events)
+        let host = stage.view
+        stage.show(.tool("diff"), reduceMotion: true, make: { _ in
+            DiffHubPageController(repository: repository)
+        }, configure: { controller, generation in
+            (controller as? DiffHubPageController)?.setEntryGeneration(generation)
+        })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.orderFront(nil)
-        defer { continuation.finish(); window.close() }
+        defer { continuation.finish(); stage.dismantle(); window.close() }
         try await settle(host)
 
         let displayedRows = diff.diffRows
@@ -103,7 +107,7 @@ struct PageNavigationRetentionRegressionTests {
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = RootViewModel()
         model.selectedToolID = "image-tools"
-        let host = NSHostingView(rootView: RootView(viewModel: model, defaults: defaults, workspaceRepository: repository))
+        let host = RootView(viewModel: model, defaults: defaults, workspaceRepository: repository)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host

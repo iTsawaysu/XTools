@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import SwiftUI
 
 /// 文件 sheet 面板（NSOpenPanel / NSSavePanel）共用的失败枚举与请求管线骨架。
 ///
@@ -163,25 +162,6 @@ final class FilePanelSheetRequestCore<Payload: Sendable> {
 protocol FilePanelWindowAttaching: AnyObject {
     func attach(to window: NSWindow)
     func detach(from window: NSWindow)
-}
-
-struct FilePanelWindowBinder<PanelCoordinator: FilePanelWindowAttaching>: NSViewRepresentable {
-    let coordinator: PanelCoordinator
-
-    func makeNSView(context _: Context) -> FilePanelWindowView<PanelCoordinator> {
-        FilePanelWindowView(coordinator: coordinator)
-    }
-
-    func updateNSView(_ nsView: FilePanelWindowView<PanelCoordinator>, context _: Context) {
-        nsView.updateCoordinator(coordinator)
-    }
-
-    static func dismantleNSView(
-        _ nsView: FilePanelWindowView<PanelCoordinator>,
-        coordinator _: ()
-    ) {
-        nsView.detach()
-    }
 }
 
 @MainActor

@@ -1,29 +1,4 @@
 import AppKit
-import SwiftUI
-
-/// 过渡期由工具容器提供定位和进出场动画，横幅不参与工具页的布局。
-struct SmartPasteSuggestionBanner: NSViewRepresentable {
-    let suggestion: SmartPasteMonitor.Suggestion
-    let onOpen: () -> Void
-    let onDismiss: () -> Void
-
-    func makeNSView(context: Context) -> SmartPasteSuggestionView {
-        SmartPasteSuggestionView(floating: true)
-    }
-
-    func updateNSView(_ view: SmartPasteSuggestionView, context: Context) {
-        view.update(suggestion, onOpen: onOpen, onDismiss: onDismiss)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SmartPasteSuggestionView, context: Context) -> CGSize? {
-        let size = nsView.intrinsicContentSize
-        return CGSize(width: min(proposal.width ?? size.width, size.width), height: size.height)
-    }
-
-    static func dismantleNSView(_ view: SmartPasteSuggestionView, coordinator: ()) {
-        view.setLive(false)
-    }
-}
 
 /// 工作台使用常驻内嵌建议，工具页使用悬浮建议。内容仅来自已经识别的路由。
 final class SmartPasteSuggestionView: ToolSurface {

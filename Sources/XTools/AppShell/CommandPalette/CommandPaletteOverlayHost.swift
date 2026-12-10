@@ -1,41 +1,4 @@
 import AppKit
-import SwiftUI
-
-/// 过渡宿主只转发窗口会话，输入和选择不经过根视图。
-struct CommandPaletteOverlayHost: NSViewRepresentable {
-    @ObservedObject var presentation: CommandPalettePresentationModel
-    let registry: ToolRegistry
-    let baseActions: [CommandActionEntry]
-    let reduceMotion: Bool
-    let usage: any PaletteUsageScoring
-    let onSelectTool: (ToolID, String?) -> Void
-    let onRunCommand: (CommandActionID) -> Void
-    let onRequestFocus: () -> Void
-    let onDismiss: () -> Void
-
-    func makeNSView(context: Context) -> CommandPaletteOverlayView {
-        CommandPaletteOverlayView()
-    }
-
-    func updateNSView(_ view: CommandPaletteOverlayView, context: Context) {
-        view.update(
-            presentation: presentation, registry: registry, actions: baseActions,
-            usage: usage, reduceMotion: reduceMotion,
-            callbacks: .init(selectTool: onSelectTool, runCommand: onRunCommand,
-                             requestFocus: onRequestFocus, dismiss: onDismiss)
-        )
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: CommandPaletteOverlayView, context: Context) -> CGSize? {
-        guard let width = proposal.width, let height = proposal.height,
-              width.isFinite, height.isFinite else { return nil }
-        return CGSize(width: width, height: height)
-    }
-
-    static func dismantleNSView(_ view: CommandPaletteOverlayView, coordinator: ()) {
-        view.detach()
-    }
-}
 
 /// 遮罩与内容共用一个透明度，反复切换时由 AppKit 从当前值继续。
 final class CommandPaletteOverlayView: NSView {

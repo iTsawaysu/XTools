@@ -1,13 +1,11 @@
 import AppKit
-import SwiftUI
 
-struct SidebarView: View {
-    static let idealWidth: CGFloat = 220
-
+@MainActor
+struct SidebarPresentation {
     let projection: ToolNavigationProjection
     let selectedToolID: ToolID?
     let favoriteOrder: [ToolID]
-    @Binding var searchText: String
+    let searchText: SearchTextBinding
     let searchFocusToken: Int
     let onSelectTool: (ToolID) -> Void
     let onOpenDashboard: () -> Void
@@ -20,29 +18,14 @@ struct SidebarView: View {
     let themePreference: AppThemePreference
     let onSelectTheme: (AppThemePreference) -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
+    var reduceMotion = false
+    var colorScheme: ToolColorScheme = .light
 
     private var isSearchActive: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !searchText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    var body: some View {
-        SidebarNavigationList(
-            configuration: configuration,
-            searchText: $searchText,
-            focusToken: searchFocusToken,
-            themePreference: themePreference,
-            onDashboard: onOpenDashboard,
-            onPreferences: onPreferences,
-            onSelectTheme: onSelectTheme
-        )
-        .frame(width: Self.idealWidth, alignment: .top)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .toolSurface(.sidebar, fallback: ToolTheme.sidebarBackground, in: Rectangle())
-    }
-
-    private var configuration: SidebarNavigationListConfiguration {
+    var configuration: SidebarNavigationListConfiguration {
         SidebarNavigationListConfiguration(
             entries: sidebarEntries,
             selectedToolID: selectedToolID,
@@ -72,5 +55,4 @@ struct SidebarView: View {
             isSectionExpanded: { isSectionExpanded($0) }
         )
     }
-
 }

@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 @testable import XTools
 import Testing
 
@@ -516,8 +515,8 @@ private final class TestState {
         self.text = text
     }
 
-    var binding: Binding<String> {
-        Binding(
+    var binding: SearchTextBinding {
+        SearchTextBinding(
             get: { self.text },
             set: { self.text = $0 }
         )

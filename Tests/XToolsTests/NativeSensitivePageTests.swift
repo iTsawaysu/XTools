@@ -43,6 +43,44 @@ struct NativeSensitivePageTests {
         return try #require(field.currentEditor() as? NSTextView)
     }
 
+    @Test func closingOrDetachingTheWindowConcealsCredentialsAndReactivatesSafely() async throws {
+        let suite = "XTools.WindowCredentials.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let board = NSPasteboard.withUniqueName()
+        let controller = MainWindowController(defaults: defaults, autosave: false, pasteboard: board)
+        let window = try #require(controller.window)
+        let root = try #require(window.contentView as? RootView)
+        controller.showWindow(nil)
+        defer {
+            if window.isVisible { window.close() }
+            defaults.removePersistentDomain(forName: suite)
+            board.releaseGlobally()
+        }
+        let id = BasicAuthToolWorkspaceModel.toolID
+        try #require(controller.navigation.selectTool(id))
+        try await waitUntil(timeout: .seconds(5)) { root.detail.stage.controller(for: .tool(id)) != nil }
+        let page = try #require(root.detail.stage.controller(for: .tool(id)) as? BasicAuthPageController)
+        let field = try #require(all(ToolSecureInput.self, in: page.view).first)
+        let eye = try action("显示密码", in: field)
+        let generation = page.entryGeneration
+        try #require(eye.accessibilityPerformPress())
+        try #require(field.showsSecret)
+        let container = try #require(window.contentViewController)
+        window.contentViewController = nil
+        #expect(!field.showsSecret && page.entryGeneration == 0)
+        #expect(!eye.accessibilityPerformPress())
+        window.contentViewController = container
+        window.layoutIfNeeded()
+        try #require(page.entryGeneration > generation)
+        #expect(!field.showsSecret)
+        try #require(eye.accessibilityPerformPress())
+        #expect(field.showsSecret)
+        window.close()
+        #expect(page.entryGeneration == 0)
+        #expect(!field.showsSecret && !field.field.isEditable)
+        #expect(!eye.accessibilityPerformPress())
+    }
+
     @Test func eyeToggleAndClearDropOldEditorsAndUndoHistory() throws {
         let repository = ToolWorkspaceRepository()
         let model = repository.model(for: BasicAuthToolWorkspaceModel.key)

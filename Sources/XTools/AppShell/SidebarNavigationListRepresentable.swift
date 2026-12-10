@@ -1,55 +1,52 @@
 import AppKit
-import SwiftUI
 
-/// 过渡宿主传入导航快照和输入绑定。按钮、列表和焦点由同一侧栏持有。
-struct SidebarNavigationList: NSViewRepresentable {
-    let configuration: SidebarNavigationListConfiguration
-    @Binding var searchText: String
-    let focusToken: Int
-    let themePreference: AppThemePreference
-    let onDashboard: () -> Void
-    let onPreferences: () -> Void
-    let onSelectTheme: (AppThemePreference) -> Void
-    @Environment(\.isEnabled) private var isEnabled
+final class SidebarView: ToolSurface {
+    static let idealWidth: CGFloat = 220
+    private let sidebar = SidebarContentView()
+    private let coordinator: AppKitSearchFieldCoordinator
 
-    func makeCoordinator() -> AppKitSearchFieldCoordinator {
-        AppKitSearchFieldCoordinator(text: $searchText, processedFocusToken: 0, focusRetryDelays: [0.05])
-    }
-
-    func makeNSView(context: Context) -> SidebarContentView {
-        let sidebar = SidebarContentView()
+    init(text: SearchTextBinding) {
+        coordinator = AppKitSearchFieldCoordinator(text: text, processedFocusToken: 0, focusRetryDelays: [0.05])
+        super.init(frame: .zero)
+        installSidebarBackground()
+        sidebar.frame = bounds
+        sidebar.autoresizingMask = [.width, .height]
+        addSubview(sidebar)
         let search = sidebar.search
         AppKitSearchFieldLifecycle.attach(
             search.field, configuration: SidebarSearchTextField.configuration,
-            text: $searchText, focusToken: focusToken, coordinator: context.coordinator,
+            text: text, focusToken: 0, coordinator: coordinator,
             onFocusChange: { [weak search] in search?.setFocused($0) }
         )
-        AppKitSearchFieldCoordinator.registerSidebarSearch(field: search.field, coordinator: context.coordinator)
-        return sidebar
     }
 
-    func updateNSView(_ sidebar: SidebarContentView, context: Context) {
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            coordinator.invalidateFocusRequests()
+            AppKitSearchFieldCoordinator.unregisterSidebarSearch(coordinator)
+        } else {
+            AppKitSearchFieldCoordinator.registerSidebarSearch(field: sidebar.search.field, coordinator: coordinator)
+        }
+    }
+
+    func update(_ state: SidebarPresentation, enabled: Bool) {
         let search = sidebar.search
-        sidebar.onDashboard = onDashboard
-        sidebar.onPreferences = onPreferences
-        sidebar.onSelectTheme = onSelectTheme
-        sidebar.update(configuration, theme: themePreference, enabled: isEnabled)
-        search.clearSearch = { searchText = "" }
-        search.updateClearButton(hasText: !searchText.isEmpty, reduceMotion: configuration.reduceMotion)
+        let configuration = state.configuration
+        sidebar.onDashboard = state.onOpenDashboard
+        sidebar.onPreferences = state.onPreferences
+        sidebar.onSelectTheme = state.onSelectTheme
+        sidebar.update(configuration, theme: state.themePreference, enabled: enabled)
+        setAccessibilityHidden(!enabled)
+        search.clearSearch = { [text = state.searchText] in text.wrappedValue = "" }
+        search.updateClearButton(hasText: !state.searchText.wrappedValue.isEmpty, reduceMotion: configuration.reduceMotion)
         AppKitSearchFieldLifecycle.update(
             search.field, configuration: SidebarSearchTextField.configuration,
-            text: $searchText, focusToken: focusToken, coordinator: context.coordinator,
+            text: state.searchText, focusToken: state.searchFocusToken, coordinator: coordinator,
             onFocusChange: { [weak search] in search?.setFocused($0) }
         )
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SidebarContentView, context: Context) -> CGSize? {
-        guard let height = proposal.height, height.isFinite else { return nil }
-        return CGSize(width: SidebarView.idealWidth, height: height)
-    }
-
-    static func dismantleNSView(_ sidebar: SidebarContentView, coordinator: AppKitSearchFieldCoordinator) {
-        coordinator.invalidateFocusRequests()
-        AppKitSearchFieldCoordinator.unregisterSidebarSearch()
     }
 }

@@ -1,10 +1,123 @@
 import AppKit
+import UniformTypeIdentifiers
 import Testing
 @testable import XTools
 
 @MainActor
 @Suite(.serialized)
 struct MainWindowControllerTests {
+    @Test func everyToolMountsInsideTheNativeWindowAndReleasesItsPredecessor() async throws {
+        let domain = "XTools.NativeWindow.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let board = NSPasteboard.withUniqueName()
+        let controller = MainWindowController(defaults: defaults, autosave: false, pasteboard: board)
+        let window = try #require(controller.window)
+        let root = try #require(window.contentView as? RootView)
+        controller.showWindow(nil)
+        defer {
+            window.close()
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: domain)
+        }
+        let tools = ToolRegistry.default.categoryGroups().flatMap(\.tools)
+        try #require(tools.count == 33)
+        var previous: ToolPageController?
+        var times: [Double] = []
+        for size in [NSSize(width: 960, height: 640), NSSize(width: 1200, height: 800)] {
+            window.setContentSize(size)
+            window.layoutIfNeeded()
+            let sidebar = try #require(root.subviews.compactMap { $0 as? SidebarView }.first)
+            #expect(sidebar.frame.width == 220)
+            #expect(root.detail.frame.minX == sidebar.frame.maxX)
+            #expect(root.detail.frame.maxX == root.bounds.width)
+            #expect(root.detail.frame == root.convert(window.contentLayoutRect, from: nil)
+                .intersection(NSRect(x: 220, y: 0, width: size.width - 220, height: size.height)))
+            for tool in tools {
+                let start = ContinuousClock.now
+                try #require(controller.navigation.selectTool(tool.id))
+                let stage = root.detail.stage
+                let key = ToolPageKey.tool(tool.id)
+                try await waitUntil(timeout: .seconds(5), interval: .milliseconds(1)) {
+                    (stage.controller(for: key) as? ToolPageController)?.entryGeneration ?? 0 > 0
+                }
+                window.layoutIfNeeded()
+                let elapsed = start.duration(to: .now).components
+                times.append(Double(elapsed.seconds) * 1_000 + Double(elapsed.attoseconds) / 1e15)
+                let current = try #require(stage.controller(for: key) as? ToolPageController)
+                let page = try #require(current.view as? ToolPageView)
+                #expect(page.accessibilityLabel() == tool.title)
+                #expect(page.window === window && page.isLive)
+                #expect(page.bounds.size == root.detail.bounds.size)
+                #expect(!page.isHiddenOrHasHiddenAncestor)
+                #expect(current.pasteboard === board && current.toastCenter != nil)
+                if let previous { #expect(previous.entryGeneration == 0) }
+                #expect(stage.children.count <= 4)
+                previous = current
+            }
+        }
+        times.sort()
+        print("Native window, selection to active layout (ms), n=\(times.count), p50=\(times[32]), p95=\(times[62])")
+    }
+
+    @Test func nativePageCanCancelRealOpenAndSaveSheets() async throws {
+        let domain = "XTools.NativePanel.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let board = NSPasteboard.withUniqueName()
+        let controller = MainWindowController(defaults: defaults, autosave: false, pasteboard: board)
+        let window = try #require(controller.window)
+        let root = try #require(window.contentView as? RootView)
+        controller.showWindow(nil)
+        defer {
+            window.close()
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: domain)
+        }
+        let key = ToolPageKey.tool(Base64FileWorkflowSession.toolID)
+        try #require(controller.navigation.selectTool(Base64FileWorkflowSession.toolID))
+        try await waitUntil(timeout: .seconds(5)) { root.detail.stage.controller(for: key) != nil }
+        let page = try #require(root.detail.stage.controller(for: key) as? ToolPageController)
+        for saving in [false, true] {
+            var finished = false
+            let task = Task { @MainActor () throws -> URL? in
+                defer { finished = true }
+                if saving {
+                    return try await page.fileOutputPanelClient.selectFile(
+                        .init(defaultFilename: "xtools-fixture.txt", allowedContentTypes: [.plainText])
+                    )
+                }
+                return try await page.fileInputPanelClient.selectFile(.init(allowedContentTypes: [.plainText]))
+            }
+            defer {
+                task.cancel()
+                if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            }
+            try await waitUntil(timeout: .seconds(10)) { window.attachedSheet != nil }
+            let sheet = try #require(window.attachedSheet as? NSSavePanel)
+            #expect((sheet is NSOpenPanel) == !saving)
+            try cancelPanel(sheet)
+            try await waitUntil(timeout: .seconds(10)) { window.attachedSheet == nil && finished }
+            let result = try await task.value
+            #expect(result == nil)
+        }
+    }
+
+    // AppKit 在取消面板时可能停止当前事件循环。让取消动作在自己的循环中完成，
+    // 防止 Swift Testing 主循环在核对结果和打开下一个面板前结束。
+    private func cancelPanel(_ sheet: NSSavePanel) throws {
+        var cancelled = false
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                sheet.cancel(nil)
+                cancelled = true
+            }
+        }
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while !cancelled && Date() < deadline {
+            _ = RunLoop.main.run(mode: .default, before: deadline)
+        }
+        try #require(cancelled)
+    }
+
     @Test func windowRoutesNumberShortcutsAndHonorsAttachedSheets() async throws {
         let domain = "XTools.WindowKeys.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))

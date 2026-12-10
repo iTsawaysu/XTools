@@ -1,5 +1,18 @@
 import AppKit
-import SwiftUI
+
+@MainActor
+struct SearchTextBinding {
+    let get: () -> String
+    let set: (String) -> Void
+    var wrappedValue: String {
+        get { self.get() }
+        nonmutating set { self.set(newValue) }
+    }
+
+    static func constant(_ value: String) -> Self {
+        Self(get: { value }, set: { _ in })
+    }
+}
 
 struct AppKitSearchFieldConfiguration {
     let placeholder: String
@@ -43,7 +56,7 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
         @escaping FocusRequestValidity
     ) -> Void
 
-    private var text: Binding<String>
+    private var text: SearchTextBinding
     private var onFocusChange: ((Bool) -> Void)?
     private var commandHandler: CommandHandler?
     private var canRequestFocus: FocusRequestValidity = { true }
@@ -60,7 +73,7 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
     private let focusRequester: FocusRequester
 
     /// ⌘F 的同步入口：路由在按键事件里先调用 `armSidebarSearchKeystrokeHandoff`，
-    /// 再递增 focusToken。SwiftUI 的字段更新落下一拍，只靠 focusToken 装缓冲
+    /// 再递增 focusToken。字段更新落下一拍，只靠 focusToken 装缓冲
     /// 会晚于用户紧随其后敲下的第一个字符。
     private static weak var sidebarSearchField: NSTextField?
     private static weak var sidebarSearchCoordinator: AppKitSearchFieldCoordinator?
@@ -77,7 +90,8 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
         sidebarSearchField?.currentEditor() === editor
     }
 
-    static func unregisterSidebarSearch() {
+    static func unregisterSidebarSearch(_ coordinator: AppKitSearchFieldCoordinator? = nil) {
+        if let coordinator, sidebarSearchCoordinator !== coordinator { return }
         sidebarSearchField = nil
         sidebarSearchCoordinator = nil
     }
@@ -94,7 +108,7 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
     }
 
     init(
-        text: Binding<String>,
+        text: SearchTextBinding,
         processedFocusToken: Int?,
         focusRetryDelays: [TimeInterval],
         requestFocus: @escaping FocusRequester = AppKitSearchFieldLifecycle.requestFocus
@@ -106,7 +120,7 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
     }
 
     func update(
-        text: Binding<String>,
+        text: SearchTextBinding,
         onFocusChange: ((Bool) -> Void)?,
         commandHandler: CommandHandler?,
         canRequestFocus: @escaping FocusRequestValidity = { true }
@@ -344,7 +358,7 @@ enum AppKitSearchFieldLifecycle {
 
     static func makeTextField(
         configuration: AppKitSearchFieldConfiguration,
-        text: Binding<String>,
+        text: SearchTextBinding,
         focusToken: Int,
         coordinator: AppKitSearchFieldCoordinator,
         onFocusChange: ((Bool) -> Void)? = nil,
@@ -373,7 +387,7 @@ enum AppKitSearchFieldLifecycle {
     static func attach(
         _ textField: NSTextField,
         configuration: AppKitSearchFieldConfiguration,
-        text: Binding<String>,
+        text: SearchTextBinding,
         focusToken: Int,
         coordinator: AppKitSearchFieldCoordinator,
         onFocusChange: ((Bool) -> Void)? = nil,
@@ -395,7 +409,7 @@ enum AppKitSearchFieldLifecycle {
     static func update(
         _ textField: NSTextField,
         configuration: AppKitSearchFieldConfiguration,
-        text: Binding<String>,
+        text: SearchTextBinding,
         focusToken: Int,
         coordinator: AppKitSearchFieldCoordinator,
         onFocusChange: ((Bool) -> Void)? = nil,

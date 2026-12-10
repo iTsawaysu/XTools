@@ -93,7 +93,7 @@ final class ApplicationMenu: NSObject, NSMenuItemValidation {
     @objc private func undo() { AppKitUndoCommandRouter.perform(.undo) }
     @objc private func redo() { AppKitUndoCommandRouter.perform(.redo) }
     @objc private func sidebar() { mainController?.model.toggleSidebar(reduceMotion: ToolMotion.systemReduceMotionEnabled) }
-    @objc private func palette() { mainController?.model.togglePaletteWithMotion() }
+    @objc private func palette() { mainController?.model.toggleCommandPalette() }
     @objc private func find() {
         guard let model = mainController?.model else { return }
         if model.showsCommandPalette || !AppKitFindCommandRouter.perform(.showFindInterface) { model.focusSearch() }

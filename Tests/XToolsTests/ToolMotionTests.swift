@@ -1,6 +1,17 @@
-import SwiftUI
+import AppKit
 @testable import XTools
 import Testing
+
+func expectMotion(_ motion: ToolMotion.AppKitMotion, duration: TimeInterval,
+                  curve: (x1: Double, y1: Double, x2: Double, y2: Double)) {
+    var start = [Float](repeating: 0, count: 2)
+    var end = start
+    motion.timingFunction.getControlPoint(at: 1, values: &start)
+    motion.timingFunction.getControlPoint(at: 2, values: &end)
+    #expect(motion.duration == duration)
+    #expect(start == [Float(curve.x1), Float(curve.y1)])
+    #expect(end == [Float(curve.x2), Float(curve.y2)])
+}
 
 struct ToolMotionTests {
     @Test func motionDurationTokensStayInWorkingUiRange() {
@@ -37,21 +48,31 @@ struct ToolMotionTests {
         #expect(exit.x2 == 1.0)
         #expect(exit.y2 == 1.0)
 
-        #expect(ToolMotion.Preset.pageEnter == ToolMotion.Curve.enter(duration: ToolMotion.Duration.enter))
-        #expect(ToolMotion.Preset.pageExit == ToolMotion.Curve.exit(duration: ToolMotion.Duration.exit))
+        expectMotion(ToolMotion.AppKitPreset.pageEnter, duration: ToolMotion.Duration.enter,
+                     curve: ToolMotion.Curve.enterControlPoints)
+        expectMotion(ToolMotion.AppKitPreset.pageExit, duration: ToolMotion.Duration.exit,
+                     curve: ToolMotion.Curve.exitControlPoints)
         #expect(ToolMotion.Distance.pageRise == 4)
-        #expect(ToolMotion.Preset.toastEnter == ToolMotion.Curve.enter(duration: ToolMotion.Duration.base))
-        #expect(ToolMotion.Preset.toastExit == ToolMotion.Curve.exit(duration: ToolMotion.Duration.exit))
+        expectMotion(ToolMotion.AppKitPreset.toastEnter, duration: ToolMotion.Duration.base,
+                     curve: ToolMotion.Curve.enterControlPoints)
+        expectMotion(ToolMotion.AppKitPreset.toastExit, duration: ToolMotion.Duration.exit,
+                     curve: ToolMotion.Curve.exitControlPoints)
         #expect(ToolMotion.CopyTick.out == 0.200)
         #expect(ToolMotion.CopyTick.draw == 0.200)
         #expect(ToolMotion.CopyTick.back == 0.140)
-        #expect(ToolMotion.Preset.delight == ToolMotion.Curve.delight())
-        #expect(ToolMotion.Preset.reducedMotionFade == ToolMotion.Curve.standard(duration: ToolMotion.Duration.micro))
+        let confirmation = ToolMotion.AppKitPreset.confirmation()
+        let frequency = 2 * Double.pi / 0.34
+        #expect(abs(confirmation.stiffness - frequency * frequency) < 0.0001)
+        #expect(abs(confirmation.damping - 2 * 0.72 * frequency) < 0.0001)
+        expectMotion(ToolMotion.AppKitPreset.favoriteReducedMotion, duration: ToolMotion.Duration.micro,
+                     curve: ToolMotion.Curve.standardControlPoints)
     }
 
     @Test func pageArrivalStaysAHostOwnedWhitelistedPreset() {
-        #expect(ToolMotion.Preset.pageArrival == ToolMotion.Curve.enter(duration: ToolMotion.Duration.pageSinkEnter))
-        #expect(ToolMotion.Preset.pageDeparture == ToolMotion.Curve.exit(duration: ToolMotion.Duration.pageSinkExit))
+        expectMotion(ToolMotion.AppKitPreset.pageEnter, duration: ToolMotion.Duration.pageSinkEnter,
+                     curve: ToolMotion.Curve.enterControlPoints)
+        expectMotion(ToolMotion.AppKitPreset.pageExit, duration: ToolMotion.Duration.pageSinkExit,
+                     curve: ToolMotion.Curve.exitControlPoints)
         #expect(ToolMotion.Scale.pageArrivalSink == 0.995)
         #expect(ToolMotion.Scale.pageDepartureSink == 0.992)
         #expect(ToolMotion.Distance.pageSinkRise == 10)
@@ -82,26 +103,16 @@ struct ToolMotionTests {
         #expect(exit.y2 == 1.0)
     }
 
-    @Test func reduceMotionGateRemovesSwiftUIAnimations() {
-        switch ToolMotion.animation(.easeInOut(duration: 1), reduceMotion: true) {
-        case nil:
-            break
-        case .some:
-            Issue.record("Reduce Motion must disable SwiftUI animations")
-        }
-
-        switch ToolMotion.animation(.easeInOut(duration: 1), reduceMotion: false) {
-        case nil:
-            Issue.record("Animations should remain available when Reduce Motion is off")
-        case .some:
-            break
-        }
+    @Test func reduceMotionGateDisablesAnimatedLayout() {
+        let motion = ToolMotion.AppKitPreset.shellResize
+        #expect(ToolMotion.animation(motion, reduceMotion: true) == nil)
+        #expect(ToolMotion.animation(motion, reduceMotion: false)?.duration == ToolMotion.Duration.base)
     }
 
     @Test func emptyStateArrivalIsOneTimeline() {
         #expect(ToolMotion.EmptyArrival.riseDistance == 4)
-        #expect(ToolMotion.EmptyArrival.elementArrival == ToolMotion.EmptyArrival.arrive)
-        #expect(ToolMotion.EmptyArrival.arrive == ToolMotion.Curve.enter(duration: ToolMotion.Duration.enter))
+        expectMotion(ToolMotion.AppKitPreset.pageEnter, duration: ToolMotion.Duration.enter,
+                     curve: ToolMotion.Curve.enterControlPoints)
     }
 
     @Test func legacyToolMetricsAnimationDurationsForwardToToolMotion() {

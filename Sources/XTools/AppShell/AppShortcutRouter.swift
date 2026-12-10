@@ -52,7 +52,7 @@ final class AppShortcutRouter {
             // 组合输入与编辑器自己的查找栏优先使用 Escape。
             if editor?.hasMarkedText() == true { return false }
             if viewModel.showsCommandPalette {
-                viewModel.togglePaletteWithMotion()
+                viewModel.toggleCommandPalette()
                 return true
             }
             // 键盘事件工具需要记录首次 Escape 并停止监听。
@@ -69,7 +69,7 @@ final class AppShortcutRouter {
 
         switch characters {
         case "k":
-            viewModel.togglePaletteWithMotion()
+            viewModel.toggleCommandPalette()
         case "f":
             // An editor with its native find bar keeps ⌘F for incremental
             // search; the Edit menu routes it there.

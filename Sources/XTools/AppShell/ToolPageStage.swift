@@ -102,7 +102,20 @@ final class ToolPageStageController: NSViewController {
         }
     }
 
+    /// 临时脱窗时停用当前页。回挂复用其工作区与控件，但需要新一轮进入代际。
+    func suspend() {
+        guard let key = model.displayed, let slot = slots[key] else { return }
+        model.depart(key)
+        slot.setLive(false)
+        if let page = slot.controller as? ToolPageController {
+            page.setEntryGeneration(0)
+        } else if let dashboard = slot.controller.view as? DashboardContentView {
+            dashboard.setLive(false)
+        }
+    }
+
     func dismantle() {
+        suspend()
         pressureTask?.cancel()
         pressureTask = nil
         for slot in slots.values { slot.unmount() }

@@ -87,12 +87,6 @@ final class RootViewModel: ObservableObject {
         }
     }
 
-    func togglePaletteWithMotion() {
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: ToolMotion.systemReduceMotionEnabled) {
-            toggleCommandPalette()
-        }
-    }
-
     func closeCommandPalette() {
         commandPalettePresentation.close()
     }
@@ -101,13 +95,14 @@ final class RootViewModel: ObservableObject {
         sidebarVisibility == .visible ? .hide : .show
     }
 
+    private(set) var reduceSidebarMotion = false
+
     func toggleSidebar(reduceMotion: Bool) {
         let nextVisibility: SidebarVisibility = sidebarVisibility == .visible ? .hidden : .visible
         if nextVisibility == .hidden {
             AppKitSearchFieldCoordinator.invalidateSidebarSearchFocus()
         }
-        withToolAnimation(ToolMotion.Preset.shellResize, reduceMotion: reduceMotion) {
-            sidebarVisibility = nextVisibility
-        }
+        reduceSidebarMotion = reduceMotion
+        sidebarVisibility = nextVisibility
     }
 }

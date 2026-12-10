@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import SwiftUI
 @testable import XTools
 import Testing
 
@@ -52,7 +51,7 @@ struct CommandPalettePresentationTests {
 
     @Test @MainActor
     func nativeOverlayTracksWindowSizeAndClosesOnlyFromTheBackdrop() async throws {
-        let fixture = try Fixture(reduceMotion: true, inspectAccessibility: true)
+        let fixture = try Fixture(reduceMotion: true)
         defer { fixture.dispose() }
         fixture.viewModel.openCommandPalette()
         let field = try await Self.waitForReadyField(in: fixture)
@@ -95,14 +94,10 @@ struct CommandPalettePresentationTests {
         let fixture = try Fixture()
         defer { fixture.dispose() }
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         let field = try await Self.waitForReadyField(in: fixture)
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.closeCommandPalette()
-        }
+        fixture.viewModel.closeCommandPalette()
         try await Self.waitForCondition(label: "real palette field suspension") {
             fixture.flush()
             let ownsEditor = field.currentEditor().map {
@@ -118,9 +113,7 @@ struct CommandPalettePresentationTests {
         defer { fixture.dispose() }
 
         fixture.activateWindow()
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         let field = try await Self.waitForReadyField(in: fixture)
         let editor = try #require(field.currentEditor() as? NSTextView)
         let delegate = try #require(field.delegate)
@@ -139,9 +132,7 @@ struct CommandPalettePresentationTests {
         #expect(fixture.viewModel.commandPalettePresentationSession == 1)
         #expect(field.stringValue == "jwt")
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.closeCommandPalette()
-        }
+        fixture.viewModel.closeCommandPalette()
         // The persistent field retains its text across close, but the close
         // path suspends it: disabled, no field editor, rows retained.
         #expect(field.stringValue == "jwt")
@@ -177,19 +168,20 @@ struct CommandPalettePresentationTests {
         // Reopening reuses the SAME persistent field: it is re-enabled,
         // synchronously cleared for the new session, and refocused.
         fixture.activateWindow()
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         let reopenedField = try await Self.waitForReadyField(in: fixture)
         #expect(reopenedField === field)
         #expect(reopenedField.isEnabled)
         #expect(reopenedField.stringValue.isEmpty)
+        let panel = try #require(reopenedField.superview as? CommandPaletteView)
+        #expect(panel.isLive)
 
         // The reused field is fully live in the new session: typing filters
         // and Return activates through the same shared activation path.
         let reopenedDelegate = try #require(reopenedField.delegate)
         let reopenedEditor = try #require(reopenedField.currentEditor() as? NSTextView)
         Self.replaceText("jwt", in: reopenedField, delegate: reopenedDelegate)
+        #expect(panel.sessionModel.query == "jwt")
         let expectedToolID = try #require(ToolRegistry.default.matchingTools(query: "jwt").first?.id)
         #expect(Self.sendCommand(
             #selector(NSResponder.insertNewline(_:)),
@@ -206,9 +198,7 @@ struct CommandPalettePresentationTests {
         let fixture = try Fixture()
         defer { fixture.dispose() }
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         let oldField = try await Self.waitForReadyField(in: fixture)
         let oldEditor = try #require(oldField.currentEditor() as? NSTextView)
         let oldDelegate = try #require(oldField.delegate)
@@ -239,9 +229,7 @@ struct CommandPalettePresentationTests {
             return abs(scrollView.contentView.bounds.origin.y - initialScrollOrigin.y) > 100
         }
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.closeCommandPalette()
-        }
+        fixture.viewModel.closeCommandPalette()
         try await Self.waitForCondition(label: "closed palette native row retention") {
             fixture.flush()
             let retainedRows = Self.commandPaletteRevealViews(in: fixture.hostingView)
@@ -250,9 +238,7 @@ struct CommandPalettePresentationTests {
         }
 
         fixture.activateWindow()
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         _ = try await Self.waitForReadyField(in: fixture)
         var newRows: [CommandPaletteRevealView] = []
         try await Self.waitForCondition(label: "reopened palette native rows") {
@@ -498,9 +484,7 @@ struct CommandPalettePresentationTests {
         let fixture = try Fixture()
         defer { fixture.dispose() }
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         let field = try await Self.waitForReadyField(in: fixture)
         let editor = try #require(field.currentEditor() as? NSTextView)
         let delegate = try #require(field.delegate)
@@ -524,9 +508,7 @@ struct CommandPalettePresentationTests {
         let fixture = try Fixture()
         defer { fixture.dispose() }
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         let field = try await Self.waitForReadyField(in: fixture)
         let editor = try #require(field.currentEditor() as? NSTextView)
         let delegate = try #require(field.delegate)
@@ -574,9 +556,7 @@ struct CommandPalettePresentationTests {
         let fixture = try Fixture()
         defer { fixture.dispose() }
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         let field = try await Self.waitForReadyField(in: fixture)
         let delegate = try #require(field.delegate)
         let session = fixture.viewModel.commandPalettePresentationSession
@@ -618,9 +598,7 @@ struct CommandPalettePresentationTests {
         #expect(after.counters[.sidebarProjection, default: 0] == before.counters[.sidebarProjection, default: 0])
         #expect(after.counters[.rowSnapshot, default: 0] == before.counters[.rowSnapshot, default: 0] + 1)
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.closeCommandPalette()
-        }
+        fixture.viewModel.closeCommandPalette()
         try await Self.waitForCondition(label: "isolated palette close") {
             fixture.flush()
             let ownsEditor = field.currentEditor().map {
@@ -682,9 +660,7 @@ struct CommandPalettePresentationTests {
     ) async throws -> PresentationSample {
         fixture.activateWindow()
         let startedAt = ContinuousClock.now
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.openCommandPalette()
-        }
+        fixture.viewModel.openCommandPalette()
         let session = fixture.viewModel.commandPalettePresentationSession
         var layoutMilliseconds: Double?
         var focusMilliseconds: Double?
@@ -761,9 +737,7 @@ struct CommandPalettePresentationTests {
             layout, focus, ready
         ).utf8))
 
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: false) {
-            fixture.viewModel.closeCommandPalette()
-        }
+        fixture.viewModel.closeCommandPalette()
         try await waitForCondition(label: "palette session \(session) suspension") {
             fixture.flush()
             guard let field = searchField(in: fixture.hostingView),
@@ -937,10 +911,10 @@ final class CommandPaletteWindowFixture {
     let defaults: UserDefaults
     let viewModel: RootViewModel
     let pasteboard: NSPasteboard
-    let hostingView: NSHostingView<AnyView>
+    let hostingView: RootView
     let window: NSWindow
 
-    init(reduceMotion: Bool = false, initialFavorites: [ToolID] = [], inspectAccessibility: Bool = false) throws {
+    init(reduceMotion: Bool = false, initialFavorites: [ToolID] = []) throws {
         suiteName = "CommandPalettePresentationTests.\(UUID().uuidString)"
         defaults = try #require(UserDefaults(suiteName: suiteName))
         if !initialFavorites.isEmpty {
@@ -949,12 +923,7 @@ final class CommandPaletteWindowFixture {
         viewModel = RootViewModel()
         viewModel.selectedToolID = ToolID(rawValue: "base64-file-converter")
         pasteboard = NSPasteboard.withUniqueName()
-        let content = RootView(viewModel: viewModel, defaults: defaults)
-            .environment(\._accessibilityReduceMotion, reduceMotion)
-            .environment(\.toolPasteboard, pasteboard)
-        // 无辅助功能客户端时，SwiftUI 宿主默认不发布其内部的 AppKit 子树。
-        let root = inspectAccessibility ? AnyView(content.environment(\.accessibilityEnabled, true)) : AnyView(content)
-        hostingView = NSHostingView(rootView: root)
+        hostingView = RootView(viewModel: viewModel, defaults: defaults, pasteboard: pasteboard, reduceMotion: reduceMotion)
         hostingView.frame = NSRect(x: 0, y: 0, width: 1_200, height: 800)
         window = NSWindow(
             contentRect: hostingView.frame,

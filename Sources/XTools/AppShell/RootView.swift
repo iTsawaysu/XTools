@@ -1,28 +1,39 @@
 import AppKit
-import SwiftUI
+import Combine
 
-struct RootView: View {
-    @StateObject private var viewModel: RootViewModel
-    // 提示队列只由窗口内的 AppKit 提示层订阅，根视图只传递引用。
-    @State private var toastCenter: ToolToastCenter
-    @StateObject private var fileInputPanelCoordinator = FileInputPanelCoordinator()
-    @StateObject private var fileOutputPanelCoordinator = FileOutputPanelCoordinator()
-    @StateObject private var favorites: FavoritesStore
-    @StateObject private var sidebarSections: SidebarSectionExpansionStore
-    @StateObject private var workspaceRepository: ToolWorkspaceRepository
-    @StateObject private var launchHistory: ToolLaunchHistoryStore
-    @State private var smartPaste = SmartPasteMonitor()
-    @StateObject private var hubSegmentEntryHint = HubSegmentEntryHint()
-    @StateObject private var systemAppearanceSource: SystemAppearanceSource
-    // 查询、收藏、选择三者未变时复用导航投影。
-    @State private var sidebarProjectionCache = SidebarProjectionCache()
-    // detail 列的动作路由盒：见 DetailActionRouting 协议注释。
-    @State private var detailRouting = DetailActionRoutingBox()
-    @AppStorage(AppThemePreference.defaultsKey) private var themeName = AppThemePreference.system.preferenceValue
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.toolPasteboard) private var toolPasteboard
-
+/// 一个窗口一份工作区。搜索和导航共享模型，命令面板单独订阅自己的会话。
+final class RootView: ToolSurface {
+    private let viewModel: RootViewModel
+    private let toastCenter: ToolToastCenter
+    private let fileInputPanelCoordinator = FileInputPanelCoordinator()
+    private let fileOutputPanelCoordinator = FileOutputPanelCoordinator()
+    private let favorites: FavoritesStore
+    private let launchHistory: ToolLaunchHistoryStore
+    private let smartPaste = SmartPasteMonitor()
+    private let hubSegmentEntryHint = HubSegmentEntryHint()
+    private let systemAppearanceSource: SystemAppearanceSource
+    private let sidebarProjectionCache = SidebarProjectionCache()
+    private let defaults: UserDefaults
+    private let toolPasteboard: NSPasteboard?
     private let registry = ToolRegistry.default
+    private let navigationActions: ToolNavigationActions
+    private let sidebar: SidebarView
+    private let search: SearchTextBinding
+    private let palette = CommandPaletteOverlayView()
+    private let owner: WindowAppearanceOwnerView
+    let detail: ToolDetailHostView
+    private var subscriptions = Set<AnyCancellable>()
+    private var pendingUpdate = false
+    private var mounted = false
+    private var windowClose: AnyCancellable?
+    private var lastTool: ToolID?
+    private var sidebarVisible: Bool?
+    private var lastReduceMotion: Bool?
+    private let motionOverride: Bool?
+    private var reduceMotion: Bool { motionOverride ?? ToolMotion.systemReduceMotionEnabled }
+    private var themePreference: AppThemePreference {
+        AppThemePreference(preferenceValue: defaults.string(forKey: AppThemePreference.defaultsKey) ?? "")
+    }
 
     init(
         viewModel: RootViewModel? = nil,
@@ -30,131 +41,213 @@ struct RootView: View {
         workspaceRepository: ToolWorkspaceRepository? = nil,
         systemAppearanceSource: SystemAppearanceSource? = nil,
         navigation: ToolNavigationActions? = nil,
-        toastCenter: ToolToastCenter? = nil
+        toastCenter: ToolToastCenter? = nil,
+        pasteboard: NSPasteboard? = nil,
+        reduceMotion: Bool? = nil
     ) {
-        _themeName = AppStorage(
-            wrappedValue: defaults.string(forKey: AppThemePreference.defaultsKey) ?? AppThemePreference.system.preferenceValue,
-            AppThemePreference.defaultsKey,
-            store: defaults
-        )
+        motionOverride = reduceMotion
+        self.defaults = defaults
+        self.toolPasteboard = pasteboard
         let preferences = ToolPreferenceStore(defaults: defaults)
-        _viewModel = StateObject(wrappedValue: navigation?.viewModel ?? viewModel ?? RootViewModel(preferences: preferences))
-        _toastCenter = State(initialValue: toastCenter ?? ToolToastCenter())
-        let validToolIDs = Set(
-            ToolRegistry.default.categoryGroups().flatMap { $0.tools.map(\.id) }
+        let model = navigation?.viewModel ?? viewModel ?? RootViewModel(preferences: preferences)
+        self.viewModel = model
+        self.toastCenter = toastCenter ?? ToolToastCenter()
+        let validToolIDs = Set(registry.categoryGroups().flatMap { $0.tools.map(\.id) })
+        favorites = navigation?.favorites ?? FavoritesStore(defaults: defaults, validToolIDs: validToolIDs)
+        launchHistory = navigation?.launchHistory ?? ToolLaunchHistoryStore(defaults: defaults)
+        self.systemAppearanceSource = systemAppearanceSource ?? SystemAppearanceSource()
+        navigationActions = ToolNavigationActions(
+            registry: registry, viewModel: model, favorites: favorites,
+            sidebarSections: navigation?.sidebarSections ?? SidebarSectionExpansionStore(defaults: defaults),
+            launchHistory: launchHistory
         )
-        _favorites = StateObject(
-            wrappedValue: navigation?.favorites ?? FavoritesStore(defaults: defaults, validToolIDs: validToolIDs)
+        owner = WindowAppearanceOwnerView(preference: AppThemePreference(
+            preferenceValue: defaults.string(forKey: AppThemePreference.defaultsKey) ?? ""
+        ))
+        search = SearchTextBinding(get: { model.searchText }, set: { model.searchText = $0 })
+        sidebar = SidebarView(text: search)
+        detail = ToolDetailHostView(
+            registry: registry, launchHistory: launchHistory,
+            workspaceRepository: workspaceRepository ?? ToolWorkspaceRepository(preferences: preferences),
+            favorites: favorites, routing: DetailActionRoutingBox(navigationActions),
+            smartPaste: smartPaste, entryHint: hubSegmentEntryHint
         )
-        _sidebarSections = StateObject(wrappedValue: navigation?.sidebarSections ?? SidebarSectionExpansionStore(defaults: defaults))
-        _workspaceRepository = StateObject(
-            wrappedValue: workspaceRepository ?? ToolWorkspaceRepository(preferences: preferences)
-        )
-        _launchHistory = StateObject(wrappedValue: navigation?.launchHistory ?? ToolLaunchHistoryStore(defaults: defaults))
-        _systemAppearanceSource = StateObject(
-            wrappedValue: systemAppearanceSource ?? SystemAppearanceSource()
-        )
+        super.init(frame: .zero)
+        fill = ToolPalette.windowBackground
+        strokeWidth = 0
+        wantsLayer = true
+        detail.toastCenter = self.toastCenter
+        detail.pasteboard = pasteboard
+        detail.fileInputPanelClient = fileInputPanelCoordinator.client
+        detail.fileOutputPanelClient = fileOutputPanelCoordinator.client
+        detail.onOpenClipboardSuggestion = { [weak self] in self?.openClipboardSuggestion($0) }
+        addSubview(owner)
+        addSubview(WindowChromeConfigurator(navigation: navigationActions))
+        addSubview(FilePanelWindowView(coordinator: fileInputPanelCoordinator))
+        addSubview(FilePanelWindowView(coordinator: fileOutputPanelCoordinator))
+        addSubview(sidebar)
+        addSubview(detail)
+        addSubview(palette)
+        observeChanges()
     }
 
-    private var themePreference: AppThemePreference {
-        AppThemePreference(preferenceValue: themeName)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func observeChanges() {
+        for changes in [viewModel.objectWillChange, favorites.objectWillChange,
+                        navigationActions.sidebarSections.objectWillChange, systemAppearanceSource.objectWillChange] {
+            changes.sink { [weak self] in self?.scheduleUpdate() }.store(in: &subscriptions)
+        }
+        viewModel.commandPalettePresentation.objectWillChange.sink { [weak self] in
+            Task { @MainActor [weak self] in self?.updatePalette() }
+        }.store(in: &subscriptions)
+        let notifications = NotificationCenter.default
+        notifications.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.refreshPasteboard() }.store(in: &subscriptions)
+        notifications.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.mounted, let window = self.window else { return }
+                let next = self.themePreference
+                if self.owner.preference == next {
+                    // 偏好面板即时更新窗口。连续切换后，缓存可能与偏好相同而窗口仍是中间状态。
+                    next.apply(to: window)
+                } else {
+                    self.scheduleUpdate()
+                }
+            }.store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+            .sink { [weak self] _ in self?.scheduleUpdate() }.store(in: &subscriptions)
     }
 
-    var body: some View {
-        let _ = CommandPaletteTrace.count(.rootBody)
-        ZStack {
-            HStack(spacing: 0) {
-                SidebarView(
-                    projection: sidebarProjection,
-                    selectedToolID: viewModel.selectedToolID,
-                    favoriteOrder: favorites.favoriteIDs,
-                    searchText: $viewModel.searchText,
-                    searchFocusToken: viewModel.searchFocusToken,
-                    onSelectTool: { _ = navigationActions.selectTool($0) },
-                    onOpenDashboard: { navigationActions.openDashboard() },
-                    onToggleFavorite: { _ = navigationActions.toggleFavorite($0) },
-                    onMoveFavorite: { toolID, offset in
-                        _ = navigationActions.moveFavorite(toolID, by: offset)
-                    },
-                    isSectionExpanded: { navigationActions.isSectionExpanded($0) },
-                    onToggleSection: { navigationActions.toggleSection($0) },
-                    onToggleSectionExclusive: { navigationActions.toggleSection($0, exclusive: true) },
-                    onPreferences: showPreferences,
-                    themePreference: themePreference,
-                    onSelectTheme: setTheme
-                )
-                .frame(width: viewModel.sidebarVisibility == .visible ? SidebarView.idealWidth : 0)
-                .clipped()
-                .allowsHitTesting(viewModel.sidebarVisibility == .visible)
-                .disabled(viewModel.sidebarVisibility == .hidden)
-                .accessibilityHidden(viewModel.sidebarVisibility == .hidden)
+    private func scheduleUpdate() {
+        guard !pendingUpdate else { return }
+        pendingUpdate = true
+        Task { @MainActor [weak self] in
+            self?.pendingUpdate = false
+            self?.updateShell()
+        }
+    }
 
-                detailColumn
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if window !== newWindow { suspend() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    private func suspend() {
+        guard mounted else { return }
+        mounted = false
+        windowClose = nil
+        lastReduceMotion = nil
+        viewModel.closeCommandPalette()
+        palette.detach()
+        detail.suspend()
+        if let window {
+            fileInputPanelCoordinator.detach(from: window)
+            fileOutputPanelCoordinator.detach(from: window)
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        mounted = true
+        windowClose = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .sink { [weak self] _ in self?.suspend() }
+        navigationActions.selectDefaultToolIfNeeded(sidebarProjection.defaultToolID)
+        updateShell()
+        refreshPasteboard()
+        ToolPageEntryBenchmark.runIfRequested(registry: registry, navigationActions: navigationActions)
+    }
+
+    private func refreshPasteboard(force: Bool = false) {
+        guard mounted, window != nil else { return }
+        smartPaste.refresh(registry: registry, pasteboard: toolPasteboard ?? .general, force: force)
+    }
+
+    private func updateShell() {
+        guard mounted, window != nil else { return }
+        CommandPaletteTrace.count(.rootBody)
+        let theme = themePreference
+        let reduced = reduceMotion
+        if owner.preference != theme {
+            if !reduced {
+                let fade = CATransition()
+                fade.type = .fade
+                fade.duration = ToolMotion.Duration.themeCrossfade
+                layer?.add(fade, forKey: "theme")
             }
+            owner.preference = theme
+        }
+        let visible = viewModel.sidebarVisibility == .visible
+        let actions = navigationActions
+        let model = viewModel
+        sidebar.update(SidebarPresentation(
+            projection: sidebarProjection, selectedToolID: model.selectedToolID,
+            favoriteOrder: favorites.favoriteIDs, searchText: search, searchFocusToken: model.searchFocusToken,
+            onSelectTool: { _ = actions.selectTool($0) }, onOpenDashboard: actions.openDashboard,
+            onToggleFavorite: { _ = actions.toggleFavorite($0) },
+            onMoveFavorite: { _ = actions.moveFavorite($0, by: $1) },
+            isSectionExpanded: actions.isSectionExpanded, onToggleSection: { actions.toggleSection($0) },
+            onToggleSectionExclusive: { actions.toggleSection($0, exclusive: true) },
+            onPreferences: { [weak self] in self?.showPreferences() },
+            themePreference: theme, onSelectTheme: { [weak self] in self?.setTheme($0) },
+            reduceMotion: reduced, colorScheme: theme.colorScheme ?? systemAppearanceSource.colorScheme
+        ), enabled: visible)
+        if sidebarVisible != visible {
+            let animate = sidebarVisible != nil && !reduced && !model.reduceSidebarMotion
+            sidebarVisible = visible
+            layoutColumns(animated: animate)
+        }
+        let changed = lastTool != model.selectedToolID
+        if changed || lastReduceMotion != reduced {
+            lastTool = model.selectedToolID
+            lastReduceMotion = reduced
+            smartPaste.noteSelectedTool(lastTool)
+            detail.show(lastTool, reduceMotion: reduced)
+            if changed && lastTool == nil { refreshPasteboard(force: true) }
+        }
+        updatePalette()
+    }
 
-            CommandPaletteOverlayHost(
-                presentation: viewModel.commandPalettePresentation,
-                registry: registry,
-                baseActions: commandBaseActions,
-                reduceMotion: reduceMotion,
-                usage: launchHistory,
-                onSelectTool: launchFromPalette,
-                onRunCommand: runPaletteCommand,
-                onRequestFocus: viewModel.focusCommandPalette,
-                onDismiss: closeCommandPaletteAnimated
-            )
-            .zIndex(2)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ToolTheme.windowBackground)
-        .background(WindowAppearanceOwner(preference: themePreference))
-        .background(WindowEventBridge(navigation: navigationActions))
-        .background(FileInputPanelWindowBinder(coordinator: fileInputPanelCoordinator))
-        .background(FileOutputPanelWindowBinder(coordinator: fileOutputPanelCoordinator))
-        .tint(ToolTheme.accent)
-        .environment(\.toolToastCenter, toastCenter)
-        .environment(\.fileInputPanelClient, fileInputPanelCoordinator.client)
-        .environment(\.fileOutputPanelClient, fileOutputPanelCoordinator.client)
-        .environmentObject(workspaceRepository)
-        .environmentObject(hubSegmentEntryHint)
-        .appThemeEnvironment(preference: themePreference, source: systemAppearanceSource)
-        .onAppear {
-            smartPaste.noteSelectedTool(viewModel.selectedToolID)
-            smartPaste.refresh(registry: registry, pasteboard: toolPasteboard ?? .general)
-            navigationActions.selectDefaultToolIfNeeded(sidebarProjection.defaultToolID)
-            ToolPageEntryBenchmark.runIfRequested(
-                registry: registry,
-                navigationActions: navigationActions
-            )
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            smartPaste.refresh(registry: registry, pasteboard: toolPasteboard ?? .general)
-        }
-        .onChange(of: viewModel.selectedToolID) { _, newToolID in
-            smartPaste.noteSelectedTool(newToolID)
-            // Returning to the dashboard should resurface a suggestion that was
-            // suppressed because the previous tool already owned the clipboard.
-            if newToolID == nil {
-                smartPaste.refresh(registry: registry, pasteboard: toolPasteboard ?? .general, force: true)
+    override func layout() {
+        super.layout()
+        layoutColumns(animated: false)
+    }
+
+    private func layoutColumns(animated: Bool) {
+        let visible = sidebarVisible ?? true
+        let width = SidebarView.idealWidth
+        let leading = visible ? width : 0
+        let content = window.map { bounds.intersection(convert($0.contentLayoutRect, from: nil)) } ?? bounds
+        let area = content.isNull ? bounds : content
+        let side = NSRect(x: leading - width, y: area.minY, width: width, height: area.height)
+        let page = NSRect(x: leading, y: area.minY, width: max(0, area.width - leading), height: area.height)
+        palette.frame = area
+        if let motion = ToolMotion.animation(ToolMotion.AppKitPreset.shellResize, reduceMotion: !animated) {
+            sidebar.isHidden = false
+            motion.animate {
+                sidebar.animator().frame = side
+                detail.animator().frame = page
+            } completion: { [weak self] in
+                if self?.sidebarVisible == false { self?.sidebar.isHidden = true }
             }
+        } else {
+            sidebar.frame = side
+            detail.frame = page
+            sidebar.isHidden = !visible
         }
     }
 
-    private var detailColumn: some View {
-        detailRouting.update(
-            actions: navigationActions,
-            reduceMotion: reduceMotion
-        )
-        return ToolDetailHostView(
-            registry: registry,
-            selectedToolID: viewModel.selectedToolID,
-            launchHistory: launchHistory,
-            workspaceRepository: workspaceRepository,
-            favorites: favorites,
-            routing: detailRouting,
-            smartPaste: smartPaste,
-            onOpenClipboardSuggestion: openClipboardSuggestion,
-            entryHint: hubSegmentEntryHint
+    private func updatePalette() {
+        guard mounted, window != nil else { return }
+        palette.update(
+            presentation: viewModel.commandPalettePresentation, registry: registry, actions: commandBaseActions,
+            usage: launchHistory, reduceMotion: reduceMotion,
+            callbacks: .init(selectTool: { [weak self] in self?.launchFromPalette($0, segment: $1) },
+                             runCommand: { [weak self] in self?.runPaletteCommand($0) },
+                             requestFocus: viewModel.focusCommandPalette, dismiss: navigationActions.closeCommandPalette)
         )
     }
 
@@ -163,16 +256,6 @@ struct RootView: View {
             HubSegmentEntryHint.Request(toolID: suggestion.toolID, segment: $0)
         }
         _ = navigationActions.selectTool(suggestion.toolID)
-    }
-
-    private var navigationActions: ToolNavigationActions {
-        ToolNavigationActions(
-            registry: registry,
-            viewModel: viewModel,
-            favorites: favorites,
-            sidebarSections: sidebarSections,
-            launchHistory: launchHistory
-        )
     }
 
     private var sidebarProjection: ToolNavigationProjection {
@@ -199,17 +282,7 @@ struct RootView: View {
             )
         }
         _ = navigationActions.selectTool(toolID)
-        closeCommandPaletteAnimated()
-    }
-
-    // MARK: - Animated palette presentation (v3)
-
-    /// Palette open/close uses one explicit transaction shared by the stable
-    /// presentation shell; AppKit field/session replacement stays inside it.
-    private func closeCommandPaletteAnimated() {
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: reduceMotion) {
-            navigationActions.closeCommandPalette()
-        }
+        navigationActions.closeCommandPalette()
     }
 
     // MARK: - Command system
@@ -250,7 +323,7 @@ struct RootView: View {
     }
 
     private func runPaletteCommand(_ action: CommandActionID) {
-        closeCommandPaletteAnimated()
+        navigationActions.closeCommandPalette()
         switch action {
         case .toggleAppearance:
             toggleTheme()
@@ -279,34 +352,13 @@ struct RootView: View {
 
     private func setTheme(_ next: AppThemePreference) {
         guard next != themePreference else { return }
-        // Wave 2 theme crossfade: the colorScheme flip dissolves through one
-        // shared envelope instead of hard-cutting (AppKit sidebar chrome still
-        // flips natively via WindowAppearanceOwner).
-        withToolAnimation(ToolMotion.Preset.themeCrossfade, reduceMotion: reduceMotion) {
-            themeName = next.preferenceValue
-        }
+        defaults.set(next.preferenceValue, forKey: AppThemePreference.defaultsKey)
+        scheduleUpdate()
         toastCenter.show(next.toastMessage, tone: .success)
     }
 
     private func toggleSidebar() {
         viewModel.toggleSidebar(reduceMotion: reduceMotion)
-    }
-}
-
-/// 保留在过渡宿主内的窗口绑定，实际事件处理由 AppKit 拥有。
-private struct WindowEventBridge: NSViewRepresentable {
-    let navigation: ToolNavigationActions
-
-    func makeNSView(context: Context) -> WindowChromeConfigurator {
-        WindowChromeConfigurator(navigation: navigation)
-    }
-
-    func updateNSView(_ view: WindowChromeConfigurator, context: Context) {
-        view.navigation = navigation
-    }
-
-    static func dismantleNSView(_ view: WindowChromeConfigurator, coordinator: ()) {
-        view.detach()
     }
 }
 
@@ -347,34 +399,11 @@ private final class SidebarProjectionCache {
     }
 }
 
-/// DetailActionRouting 的 RootView 侧实现：持有的动作集在每次 body 重估时
-/// 刷新，但盒本体是与视图同生命周期的稳定引用，子视图的输入比较不再被
-/// 逐次重建的闭包身份击穿。
 @MainActor
 private final class DetailActionRoutingBox: DetailActionRouting {
-    private var actions: ToolNavigationActions?
-    private var reduceMotion = false
-
-    func update(
-        actions: ToolNavigationActions,
-        reduceMotion: Bool
-    ) {
-        self.actions = actions
-        self.reduceMotion = reduceMotion
-    }
-
-    func selectTool(_ toolID: ToolID) {
-        _ = actions?.selectTool(toolID)
-    }
-
-    func selectCategory(_ categoryID: ToolCategoryID) {
-        _ = actions?.selectCategory(categoryID)
-    }
-
-    func openCommandPalette() {
-        guard let actions else { return }
-        withToolAnimation(ToolMotion.Preset.modal, reduceMotion: reduceMotion) {
-            actions.openCommandPalette()
-        }
-    }
+    private let actions: ToolNavigationActions
+    init(_ actions: ToolNavigationActions) { self.actions = actions }
+    func selectTool(_ toolID: ToolID) { _ = actions.selectTool(toolID) }
+    func selectCategory(_ categoryID: ToolCategoryID) { _ = actions.selectCategory(categoryID) }
+    func openCommandPalette() { actions.openCommandPalette() }
 }

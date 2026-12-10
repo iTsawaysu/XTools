@@ -81,7 +81,7 @@ final class CommandPalettePresentationModel: ObservableObject {
         lifecycle?.commandPaletteDidClose(session: closingSession)
     }
 
-    // SwiftUI updates the field's binding after the open request, even when
+    // The overlay updates the search field after the open request, even when
     // the retained field can become first responder on that request's turn.
     func bufferOpeningKey(_ event: NSEvent) -> Bool {
         guard shows, let deadline = openingKeyDeadline else { return false }

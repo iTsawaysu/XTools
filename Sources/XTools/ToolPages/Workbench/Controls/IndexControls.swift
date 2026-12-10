@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 enum IndexActionSymbol {
     static let clear = "xmark.circle"
@@ -19,16 +18,5 @@ enum IndexPasteboard {
         let destination = pasteboard ?? .general
         destination.clearContents()
         return destination.setString(string, forType: .string)
-    }
-}
-
-private enum ToolPasteboardKey: EnvironmentKey {
-    static var defaultValue: NSPasteboard? { nil }
-}
-
-extension EnvironmentValues {
-    var toolPasteboard: NSPasteboard? {
-        get { self[ToolPasteboardKey.self] }
-        set { self[ToolPasteboardKey.self] = newValue }
     }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 @testable import XTools
 import Testing
 
@@ -50,8 +49,10 @@ struct CommandPaletteMotionTests {
     @Test
     func paletteMotionTokensMatchWave2Prototype() {
         #expect(ToolMotion.PaletteMotion.riseDistance == 0)
-        #expect(ToolMotion.PaletteMotion.open == ToolMotion.Curve.standard(duration: ToolMotion.Duration.quick))
-        #expect(ToolMotion.PaletteMotion.close == ToolMotion.Curve.standard(duration: ToolMotion.Duration.exit))
+        expectMotion(ToolMotion.AppKitPreset.paletteOpen, duration: ToolMotion.Duration.quick,
+                     curve: ToolMotion.Curve.standardControlPoints)
+        expectMotion(ToolMotion.AppKitPreset.paletteClose, duration: ToolMotion.Duration.exit,
+                     curve: ToolMotion.Curve.standardControlPoints)
         // Keyboard selection highlight is instant (no interpolation token).
     }
 

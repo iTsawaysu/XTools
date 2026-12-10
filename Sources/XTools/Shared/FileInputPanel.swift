@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import SwiftUI
+import Combine
 import UniformTypeIdentifiers
 
 struct FileInputPanelRequest: Sendable {
@@ -203,16 +203,3 @@ enum SingleFileDropResolver {
         }
     }
 }
-
-private struct FileInputPanelClientKey: EnvironmentKey {
-    static let defaultValue = FileInputPanelClient.unavailable
-}
-
-extension EnvironmentValues {
-    var fileInputPanelClient: FileInputPanelClient {
-        get { self[FileInputPanelClientKey.self] }
-        set { self[FileInputPanelClientKey.self] = newValue }
-    }
-}
-
-typealias FileInputPanelWindowBinder = FilePanelWindowBinder<FileInputPanelCoordinator>

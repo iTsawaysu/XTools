@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import ScreenCaptureKit
 import Combine
 import Testing
@@ -15,19 +14,15 @@ struct WorkbenchAccessibilityTests {
         var selected: [ToolID] = []
         var dashboardOpens = 0
         var settingsOpens = 0
-        let sidebar = SidebarView(
+        let sidebar = SidebarPresentation(
             projection: projection, selectedToolID: nil, favoriteOrder: [id], searchText: .constant(""),
             searchFocusToken: 0, onSelectTool: { selected.append($0) }, onOpenDashboard: { dashboardOpens += 1 },
             onToggleFavorite: { _ in }, onMoveFavorite: { _, _ in }, isSectionExpanded: { $0 == .favorites },
             onToggleSection: { _ in }, onPreferences: { settingsOpens += 1 }, themePreference: .system,
-            onSelectTheme: { _ in }
+            onSelectTheme: { _ in }, reduceMotion: true
         )
-        func content(enabled: Bool) -> some View {
-            sidebar.disabled(!enabled)
-                .environment(\.accessibilityEnabled, true)
-                .environment(\._accessibilityReduceMotion, true)
-        }
-        let host = NSHostingView(rootView: content(enabled: true))
+        let host = SidebarView(text: sidebar.searchText)
+        host.update(sidebar, enabled: true)
         host.frame = NSRect(x: 0, y: 0, width: SidebarView.idealWidth, height: 640)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -49,7 +44,7 @@ struct WorkbenchAccessibilityTests {
         #expect(dashboard.press())
         #expect(settings.press())
         #expect(selected == [id] && dashboardOpens == 1 && settingsOpens == 1)
-        host.rootView = content(enabled: false)
+        host.update(sidebar, enabled: false)
         try await waitUntil(host, stage: "收起侧栏拒绝旧的辅助功能操作", diagnostics: {
             "AX=\(accessibleText(in: window))"
         }) { !tool.isEnabled && !dashboard.isEnabled && !settings.isEnabled }
@@ -1058,12 +1053,8 @@ struct WorkbenchAccessibilityTests {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
-        let hosting = NSHostingView(rootView: RootView(
-            viewModel: viewModel, defaults: defaults, workspaceRepository: repository
-        )
-        .environment(\.accessibilityEnabled, true)
-        .environment(\._accessibilityReduceMotion, reduceMotion)
-        .environment(\.toolPasteboard, pasteboard))
+        let hosting = RootView(viewModel: viewModel, defaults: defaults, workspaceRepository: repository,
+                               pasteboard: pasteboard, reduceMotion: reduceMotion)
         hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -1145,10 +1136,8 @@ struct WorkbenchAccessibilityTests {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
-        let hosting = NSHostingView(rootView: RootView(viewModel: viewModel, defaults: defaults)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true)
-            .environment(\.toolPasteboard, pasteboard))
+        let hosting = RootView(viewModel: viewModel, defaults: defaults,
+                               pasteboard: pasteboard, reduceMotion: true)
         hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -1254,12 +1243,8 @@ struct WorkbenchAccessibilityTests {
         try #require(pasteboard.setString("<note><to>a</to></note>", forType: .string))
         #expect(workspace.segment == .json)
 
-        let hosting = NSHostingView(rootView: RootView(
-            viewModel: viewModel, defaults: defaults, workspaceRepository: repository
-        )
-        .environment(\.accessibilityEnabled, true)
-        .environment(\._accessibilityReduceMotion, true)
-        .environment(\.toolPasteboard, pasteboard))
+        let hosting = RootView(viewModel: viewModel, defaults: defaults, workspaceRepository: repository,
+                               pasteboard: pasteboard, reduceMotion: true)
         hosting.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -1307,13 +1292,13 @@ struct WorkbenchAccessibilityTests {
         let pasteboard = NSPasteboard(name: .init("DetailClipboardTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         var opened: SmartPasteMonitor.Suggestion?
-        let hosting = NSHostingView(rootView: ToolDetailHostView(
-            registry: registry, selectedToolID: "http-status-codes", launchHistory: nil,
-            workspaceRepository: repository, favorites: FavoritesStore(), routing: DetailClipboardTestRouting(),
-            smartPaste: monitor, onOpenClipboardSuggestion: { opened = $0 }
+        let hosting = ToolDetailHostView(
+            registry: registry, launchHistory: nil, workspaceRepository: repository,
+            favorites: FavoritesStore(), routing: DetailClipboardTestRouting(), smartPaste: monitor
         )
-        .environmentObject(repository)
-        .environment(\.accessibilityEnabled, true))
+        hosting.onOpenClipboardSuggestion = { opened = $0 }
+        hosting.pasteboard = pasteboard
+        hosting.show("http-status-codes", reduceMotion: false)
         hosting.frame = NSRect(x: 0, y: 0, width: 1100, height: 700)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

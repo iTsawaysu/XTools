@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import SwiftUI
+import Combine
 import UniformTypeIdentifiers
 
 struct FileOutputPanelRequest: Sendable {
@@ -151,16 +151,3 @@ final class AppKitSaveFilePanelBackend: FileOutputPanelBackend {
         panel.cancel(nil)
     }
 }
-
-private struct FileOutputPanelClientKey: EnvironmentKey {
-    static let defaultValue = FileOutputPanelClient.unavailable
-}
-
-extension EnvironmentValues {
-    var fileOutputPanelClient: FileOutputPanelClient {
-        get { self[FileOutputPanelClientKey.self] }
-        set { self[FileOutputPanelClientKey.self] = newValue }
-    }
-}
-
-typealias FileOutputPanelWindowBinder = FilePanelWindowBinder<FileOutputPanelCoordinator>

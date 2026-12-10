@@ -1052,7 +1052,7 @@ struct SidebarNavigationListTests {
         #expect(track.frame.width == initialViewportWidth - SidebarNavigationLayout.horizontalPadding * 2)
 
         container.setFrameSize(CGSize(width: 260, height: 600))
-        // NSViewRepresentable's parent assigns the native scroll view's frame
+        // The sidebar assigns the native scroll view's frame
         // during layout; make that production placement explicit in this
         // isolated AppKit fixture before flushing its subtree.
         scrollView.frame = container.bounds
@@ -1236,7 +1236,7 @@ struct SidebarNavigationListTests {
         let entries = Self.tallEntries()
         let selectedToolID = Self.tallToolID(Self.tallItemCount - 1)
 
-        // SwiftUI can install the representable before AppKit assigns its real
+        // The sidebar can mount the list before AppKit assigns its real
         // size. The first update then sees a zero-height viewport and cannot
         // reveal anything; the pending reveal must finish when layout arrives.
         scrollView.setFrameSize(CGSize(width: SidebarView.idealWidth, height: 0))

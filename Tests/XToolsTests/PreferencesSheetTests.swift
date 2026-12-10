@@ -42,7 +42,7 @@ struct PreferencesSheetTests {
             defaults.removePersistentDomain(forName: domain)
         }
         let request = { NotificationCenter.default.post(name: .presentXToolsPreferences, object: window) }
-        controller.model.togglePaletteWithMotion()
+        controller.model.toggleCommandPalette()
         request()
         let panel = try #require(window.attachedSheet as? RootPreferencesSheet)
         #expect(!controller.model.showsCommandPalette)

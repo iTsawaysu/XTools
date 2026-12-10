@@ -1,8 +1,10 @@
 import AppKit
-import SwiftUI
+import Combine
+
+enum ToolColorScheme { case light, dark }
 
 extension AppThemePreference {
-    var colorScheme: ColorScheme? {
+    var colorScheme: ToolColorScheme? {
         switch self {
         case .system: return nil
         case .light: return .light
@@ -13,7 +15,7 @@ extension AppThemePreference {
 
 @MainActor
 final class SystemAppearanceSource: ObservableObject {
-    @Published private(set) var colorScheme: ColorScheme
+    @Published private(set) var colorScheme: ToolColorScheme
 
     private let application: NSApplication
     private var appearanceObserver: NSKeyValueObservation?
@@ -48,65 +50,18 @@ final class SystemAppearanceSource: ObservableObject {
 
     static func resolvedColorScheme(
         preference: AppThemePreference,
-        systemColorScheme: ColorScheme
-    ) -> ColorScheme {
+        systemColorScheme: ToolColorScheme
+    ) -> ToolColorScheme {
         preference.colorScheme ?? systemColorScheme
     }
 
-    private static func colorScheme(for appearance: NSAppearance) -> ColorScheme {
+    private static func colorScheme(for appearance: NSAppearance) -> ToolColorScheme {
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
     }
 
-    private func update(_ newColorScheme: ColorScheme) {
+    private func update(_ newColorScheme: ToolColorScheme) {
         guard colorScheme != newColorScheme else { return }
         colorScheme = newColorScheme
-    }
-}
-
-/// Keeps SwiftUI's environment synchronized with the same preference that
-/// WindowAppearanceOwner applies to native controls. The explicit system
-/// value is necessary because a prior preferredColorScheme override can stay
-/// cached in a hosting view after the preference returns to system.
-struct AppThemeEnvironment: ViewModifier {
-    let preference: AppThemePreference
-    @ObservedObject var systemAppearanceSource: SystemAppearanceSource
-
-    func body(content: Content) -> some View {
-        content.environment(
-            \.colorScheme,
-            SystemAppearanceSource.resolvedColorScheme(
-                preference: preference,
-                systemColorScheme: systemAppearanceSource.colorScheme
-            )
-        )
-    }
-}
-
-extension View {
-    func appThemeEnvironment(
-        preference: AppThemePreference,
-        source: SystemAppearanceSource
-    ) -> some View {
-        modifier(AppThemeEnvironment(preference: preference, systemAppearanceSource: source))
-    }
-}
-
-/// Applies the app's appearance preference to the window that owns this view.
-///
-/// SwiftUI's `preferredColorScheme(nil)` changes the environment but does not
-/// reliably remove an appearance override that was already installed on an
-/// `NSWindow`. Keeping the ownership in one stable AppKit view makes the
-/// system case explicit and also covers windows created later (such as a
-/// settings sheet).
-struct WindowAppearanceOwner: NSViewRepresentable {
-    let preference: AppThemePreference
-
-    func makeNSView(context: Context) -> WindowAppearanceOwnerView {
-        WindowAppearanceOwnerView(preference: preference)
-    }
-
-    func updateNSView(_ nsView: WindowAppearanceOwnerView, context: Context) {
-        nsView.preference = preference
     }
 }
 

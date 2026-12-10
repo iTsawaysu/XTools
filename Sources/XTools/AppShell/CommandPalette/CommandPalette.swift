@@ -109,7 +109,8 @@ final class CommandPaletteView: ToolSurface {
         CommandPaletteTrace.count(.paletteBody, session: presentation.session)
         contentLifecycle.prepareSessionIfNeeded(session: presentation.session)
         if actionsChanged { sessionModel.replaceActions(actions) }
-        if renderedSession != session || actionsChanged {
+        let entering = renderedSession != session
+        if entering || actionsChanged {
             renderedSession = session
             keyboardDriven = false
             reloadRows()
@@ -118,6 +119,8 @@ final class CommandPaletteView: ToolSurface {
             }
         }
         field.refreshFocus()
+        // 重开时字段已在窗口里。等新行和按键交接都就绪，再允许立即输入并回车。
+        if entering { field.window?.makeFirstResponder(field) }
     }
 
     func tearDown() {

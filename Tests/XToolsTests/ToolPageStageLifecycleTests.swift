@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import Testing
 @testable import XTools
 import XToolsCore
@@ -303,14 +302,5 @@ private final class StageTestPage: ToolPageController {
         guard generation > 0 else { return }
         recorder.latestIdentity[key] = identity
         recorder.activeKey = key
-    }
-}
-
-extension ToolPageStage {
-    init<Page: View>(target: ToolPageKey, workspaceRepository: ToolWorkspaceRepository? = nil,
-                     memoryPressureEvents: AsyncStream<Void>? = nil,
-                     @ViewBuilder page: @escaping (ToolPageKey) -> Page) {
-        self.init(target: target, workspaceRepository: workspaceRepository, memoryPressureEvents: memoryPressureEvents,
-                  makePage: { HostedToolPage.controller(AnyView(page($0))) })
     }
 }
