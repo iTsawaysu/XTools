@@ -1,190 +1,200 @@
 import AppKit
-import SwiftUI
 
-/// One generated value slot (prototype v3 result rows).
-///
-/// `id` is the slot identity (`slot-\(offset)`) and never derives from the
-/// value, so regenerating keeps row order stable while values change.
-struct IndexGeneratedValueRow: Identifiable {
-    let id: String
-    let value: String
-    var copyHelp: String = "复制此项"
-}
+/// 槽位按序号复用，内容和辅助功能标签始终取当前值。仅新生成时播放入场动画。
+final class IndexGeneratedValueRowList: ToolSurface {
+    private weak var owner: ToolPageController?
+    private let wrapsValues: Bool
+    private let copyHelp: String
+    private let scroll = NSScrollView()
+    private let document = ToolSurface()
+    private let empty = NSTextField.toolLabel("", font: ToolFonts.bodyPlain, color: ToolPalette.textTertiary)
+    private var rows: [GeneratedValueRow] = []
 
-/// Flat generated-value row list (prototype v3 UUID results).
-///
-/// A bounded mono row list: per-row index, the value, and a hover-revealed
-/// copy action; clicking anywhere else in the row copies the value. Bumping
-/// `motionGeneration` remounts the rows so each one replays the staggered
-/// pop-in (30ms per row for the first rows, matching the generated-list
-/// motion cap) without changing slot identity. Reduce Motion skips both the
-/// stagger and the pop. A mount whose `motionGeneration` is still 0 (segment
-/// switch or tool re-entry with retained values — nothing was generated in
-/// this view session) shows the rows revealed immediately, so fast in-hub
-/// switching never pays the blank-plus-stagger sequence.
-struct IndexGeneratedValueRowList: View {
-    let rows: [IndexGeneratedValueRow]
-    var emptyText = IndexEmptyStateCopy.noResults
-    var motionGeneration = 0
-    /// Long values (tokens, passwords) wrap within the row instead of
-    /// truncating mid-value; rows grow and keep their 44pt minimum.
-    var wrapsValues = false
+    init(owner: ToolPageController, copyHelp: String, wrapsValues: Bool) {
+        self.owner = owner
+        self.copyHelp = copyHelp
+        self.wrapsValues = wrapsValues
+        super.init(frame: .zero)
+        empty.alignment = .center
+        empty.lineBreakMode = .byWordWrapping
+        empty.maximumNumberOfLines = 0
+        scroll.drawsBackground = false
+        scroll.autohidesScrollers = true
+        scroll.hasVerticalScroller = true
+        scroll.documentView = document
+        addSubview(scroll)
+        addSubview(empty)
+    }
 
-    /// Rows past this index join the stagger instantly (shared motion cap).
-    private let staggerRowLimit = 8
-    private let staggerStep: TimeInterval = 0.03
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-    var body: some View {
-        Group {
-            if rows.isEmpty {
-                emptyState
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(replayRows) { replayRow in
-                            IndexGeneratedValueRowView(
-                                row: replayRow.row,
-                                index: replayRow.index,
-                                wrapsValue: wrapsValues,
-                                startsRevealed: motionGeneration == 0,
-                                staggerDelay: staggerDelay(for: replayRow.index)
-                            )
-                        }
-                    }
-                }
+    func display(_ values: [String], emptyText: String = IndexEmptyStateCopy.noResults, animate: Bool) {
+        guard let owner else { return }
+        empty.stringValue = emptyText
+        empty.isHidden = !values.isEmpty
+        scroll.isHidden = values.isEmpty
+        while rows.count > values.count { rows.removeLast().removeFromSuperview() }
+        for (index, value) in values.enumerated() {
+            if index == rows.count {
+                let row = GeneratedValueRow(index: index, owner: owner, copyHelp: copyHelp, wraps: wrapsValues)
+                rows.append(row)
+                document.addSubview(row)
             }
+            rows[index].display(value, animate: animate && !owner.reduceMotion)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        needsLayout = true
     }
 
-    /// Generation-scoped replay identity: slot semantics stay intact, the
-    /// generation prefix only exists so regeneration remounts rows and
-    /// replays the pop-in stagger.
-    private var replayRows: [ReplayRow] {
-        rows.enumerated().map { index, row in
-            ReplayRow(id: "\(motionGeneration)-\(row.id)", row: row, index: index)
+    override func layout() {
+        super.layout()
+        scroll.frame = bounds
+        let height = empty.intrinsicContentSize.height
+        empty.frame = NSRect(x: 12, y: (70 - height) / 2, width: max(0, bounds.width - 24), height: height)
+        let width = scroll.contentSize.width
+        layoutRows(width: width)
+        if scroll.contentSize.width != width { layoutRows(width: scroll.contentSize.width) }
+    }
+
+    private func layoutRows(width: CGFloat) {
+        var y: CGFloat = 0
+        for row in rows {
+            row.frame = NSRect(x: 0, y: y, width: width, height: row.height(for: width))
+            y = row.frame.maxY
         }
-    }
-
-    private struct ReplayRow: Identifiable {
-        let id: String
-        let row: IndexGeneratedValueRow
-        let index: Int
-    }
-
-    private var emptyState: some View {
-        Text(emptyText)
-            .font(ToolTypography.bodyPlain)
-            .foregroundStyle(ToolTheme.textTertiary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 70, alignment: .center)
-            .padding(.horizontal, 12)
-    }
-
-    private func staggerDelay(for index: Int) -> TimeInterval {
-        Double(min(index, staggerRowLimit)) * staggerStep
+        document.setFrameSize(NSSize(width: width, height: y))
     }
 }
 
-private struct IndexGeneratedValueRowView: View {
-    let row: IndexGeneratedValueRow
-    let index: Int
-    var wrapsValue = false
-    /// Mount without a session generation (`motionGeneration == 0`): the row
-    /// renders revealed from the first frame and skips the pop replay.
-    let startsRevealed: Bool
-    let staggerDelay: TimeInterval
-
-    @State private var isHovering = false
-    @State private var isRevealed = false
-    @State private var feedback = IndexEphemeralActionFeedbackState()
-    @Environment(\.toolToastCenter) private var toastCenter
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var showsActions: Bool {
-        isHovering || feedback.isPresented
+private final class GeneratedValueRow: ToolSurface {
+    private let index: Int
+    private let number: NSTextField
+    private let value = ToolResultLabel(labelWithString: "")
+    private let copyHelp: String
+    private weak var owner: ToolPageController?
+    private var hover: NSTrackingArea?
+    private var feedback: Task<Void, Never>?
+    private var hovered = false
+    private lazy var copy: ToolActionButton = ToolActionButton(copyHelp, symbol: IndexActionSymbol.copy, style: .icon) { [weak self] in
+        guard let self else { return }
+        self.owner?.copyText(self.value.stringValue, from: self.copy)
     }
 
-    /// Effective visibility: a revealed mount never participates in the
-    /// pop sequence, so its animation never schedules.
-    private var revealed: Bool {
-        isRevealed || startsRevealed
+    init(index: Int, owner: ToolPageController, copyHelp: String, wraps: Bool) {
+        self.index = index
+        self.owner = owner
+        self.copyHelp = copyHelp
+        number = .toolLabel(String(index + 1), font: ToolFonts.monoCaption, color: ToolPalette.textTertiary)
+        super.init(frame: .zero)
+        wantsLayer = true
+        number.alignment = .right
+        value.font = ToolFonts.codeBody
+        value.textColor = ToolPalette.textPrimary
+        value.lineBreakMode = wraps ? .byCharWrapping : .byTruncatingMiddle
+        value.maximumNumberOfLines = wraps ? 0 : 1
+        value.cell?.wraps = wraps
+        copy.onPark = { [weak self] in self?.resetFeedback() }
+        addSubview(number)
+        addSubview(value)
+        addSubview(copy)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityHelp(copyHelp)
     }
 
-    var body: some View {
-        Button(action: copyValue) {
-            HStack(spacing: 12) {
-                Text("\(index + 1)")
-                    .font(ToolTypography.monoCaption)
-                    .monospacedDigit()
-                    .foregroundStyle(ToolTheme.textTertiary)
-                    .frame(width: 18, alignment: .trailing)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
-                Text(row.value)
-                    .font(ToolTypography.codeBody)
-                    .foregroundStyle(ToolTheme.textPrimary)
-                    .lineLimit(wrapsValue ? nil : 1)
-                    .truncationMode(wrapsValue ? .tail : .middle)
-                    .textSelection(.enabled)
-                    .arrowCursorOnHover()
-                    .fixedSize(horizontal: false, vertical: wrapsValue)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                ToolCopyButton(text: row.value, title: row.copyHelp, iconOnly: true)
-                    .opacity(showsActions ? 1 : 0)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(IndexBareButtonStyle())
-        .background(isHovering ? ToolTheme.hoverFill : Color.clear)
-        .onHover { isHovering = $0 }
-        .toolAnimation(ToolMotion.Preset.controlFeedback, value: isHovering)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(ToolTheme.border)
-                .frame(height: 0.5)
-        }
-        .opacity(revealed ? 1 : 0)
-        .scaleEffect(revealed ? 1 : 0.96, anchor: .top)
-        .offset(y: revealed ? 0 : 2)
-        .toolAnimation(
-            ToolMotion.Curve.standard(duration: ToolMotion.Duration.base).delay(staggerDelay),
-            reduceMotion: reduceMotion,
-            value: isRevealed
-        )
-        .accessibilityHint(row.copyHelp)
-        .task(id: row.id) {
-            guard !startsRevealed else { return }
-            replayAppearance()
-        }
-        .modifier(IndexEphemeralActionFeedbackExpiry(feedback: $feedback))
+    func display(_ text: String, animate: Bool) {
+        resetFeedback()
+        value.stringValue = text
+        setAccessibilityLabel("\(index + 1) \(text)")
+        layer?.removeAnimation(forKey: "arrival")
+        guard animate else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 0.96
+        scale.toValue = 1
+        let rise = CABasicAnimation(keyPath: "transform.translation.y")
+        rise.fromValue = 2
+        rise.toValue = 0
+        let group = CAAnimationGroup()
+        group.animations = [fade, scale, rise]
+        group.duration = ToolMotion.Duration.base
+        group.timingFunction = ToolMotion.AppKitPreset.segmentedCursor.timingFunction
+        group.beginTime = CACurrentMediaTime() + 0.03 * Double(min(index, 8))
+        group.fillMode = .backwards
+        layer?.add(group, forKey: "arrival")
     }
 
-    /// Rows mount hidden and pop in one frame later; the per-row animation
-    /// delay above produces the stagger. Reduce Motion settles instantly.
-    private func replayAppearance() {
-        guard !reduceMotion else {
-            withTransaction(ToolMotion.disabledTransaction) {
-                isRevealed = true
-            }
-            return
-        }
+    private func textSize(for width: CGFloat) -> NSSize {
+        let available = max(1, width - 2 * 14 - 18 - 2 * 12 - 24)
+        let rect = NSRect(x: 0, y: 0, width: available, height: .greatestFiniteMagnitude)
+        let height = value.cell?.cellSize(forBounds: rect).height ?? value.intrinsicContentSize.height
+        return NSSize(width: available, height: ceil(height))
+    }
 
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(20))
+    func height(for width: CGFloat) -> CGFloat { max(44, textSize(for: width).height) }
+
+    override func layout() {
+        super.layout()
+        let h = number.intrinsicContentSize.height
+        number.frame = NSRect(x: 14, y: bounds.midY - h / 2, width: 18, height: h)
+        let size = textSize(for: bounds.width)
+        value.frame = NSRect(x: 44, y: bounds.midY - size.height / 2, width: size.width, height: size.height)
+        copy.frame = NSRect(x: bounds.width - 38, y: bounds.midY - 12, width: 24, height: 24)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        ToolPalette.border.setFill()
+        NSRect(x: 0, y: bounds.height - 0.5, width: bounds.width, height: 0.5).fill()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hover { removeTrackingArea(hover) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hover = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = copy.isLive; updateAppearance() }
+    override func mouseExited(with event: NSEvent) { hovered = false; updateAppearance() }
+    override func mouseDown(with event: NSEvent) { _ = accessibilityPerformPress() }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard copy.isLive, !isHiddenOrHasHiddenAncestor, let owner, owner.entryGeneration > 0 else { return false }
+        // 整行沿用系统剪贴板，独立复制按钮使用页面注入的剪贴板。
+        guard IndexPasteboard.copyString(value.stringValue) else {
+            owner.toastCenter?.show(ToolFeedbackCopy.clipboardWriteFailure, tone: .error)
+            return false
+        }
+        owner.toastCenter?.show(ToolFeedbackCopy.copied, tone: .success)
+        feedback?.cancel()
+        feedback = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ToolMotion.CopyTick.hold))
             guard !Task.isCancelled else { return }
-            isRevealed = true
+            self?.feedback = nil
+            self?.updateAppearance()
         }
+        updateAppearance()
+        return true
     }
 
-    private func copyValue() {
-        guard IndexPasteboard.copyString(row.value) else {
-            toastCenter?.show(ToolFeedbackCopy.clipboardWriteFailure, tone: .error)
-            return
-        }
-        toastCenter?.show(ToolFeedbackCopy.copied, tone: .success)
-        feedback.trigger()
+    private func resetFeedback() {
+        feedback?.cancel()
+        feedback = nil
+        copy.resetCopyFeedback()
+        if !copy.isLive { hovered = false }
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        fill = hovered ? ToolPalette.hoverFill : .clear
+        copy.alphaValue = hovered || feedback != nil ? 1 : 0
     }
 }

@@ -305,10 +305,11 @@ extension ToolRegistry {
                     ToolAlias(GeneratorHubWorkspaceModel.Segment.token.label, matching: ["token"], segment: GeneratorHubWorkspaceModel.Segment.token.rawValue),
                     ToolAlias(GeneratorHubWorkspaceModel.Segment.uuid.label, matching: ["uuid", "guid"], segment: GeneratorHubWorkspaceModel.Segment.uuid.rawValue),
                     ToolAlias(GeneratorHubWorkspaceModel.Segment.password.label, matching: ["password"], segment: GeneratorHubWorkspaceModel.Segment.password.rawValue)
-                ]
-            ) {
-                IndexGeneratorHubPage()
-            },
+                ],
+                pageFactory: .native { repository in
+                    GeneratorHubPageController(repository: repository)
+                }
+            ),
 
             // MARK: - 开发
             RegisteredTool(

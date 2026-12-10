@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class PasswordGeneratorToolWorkspaceModel: ObservableObject {
@@ -90,117 +91,19 @@ final class PasswordGeneratorToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexPasswordGeneratorSegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: PasswordGeneratorToolWorkspaceModel.key) { workspace, _ in
-            IndexPasswordGeneratorWorkspaceContent(workspace: workspace)
-        }
-    }
-}
-
-/// Prototype v3 generator body (UUID-style): one wrapping parameter card with
-/// the recipe facts and generation actions, above wrapped password rows.
-private struct IndexPasswordGeneratorWorkspaceContent: View {
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
-    @ObservedObject var workspace: PasswordGeneratorToolWorkspaceModel
-    @State private var motionGeneration = 0
-
-    var body: some View {
-        VStack(spacing: ToolMetrics.Spacing.md) {
-            parameterCard
-
-            IndexGeneratedValueRowList(
-                rows: passwordResultRows,
-                emptyText: workspace.error ?? resultEmptyText,
-                motionGeneration: motionGeneration,
-                wrapsValues: true
-            )
-            .indexSurface(.card, fill: ToolTheme.panelBackground)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onAppear {
-            if !workspace.hasAttemptedGeneration { generate() }
-        }
+final class IndexPasswordGeneratorSegment: GeneratorSegment {
+    init(model: PasswordGeneratorToolWorkspaceModel, owner: ToolPageController) {
+        super.init(owner: owner, segment: .password, needsInitialGeneration: !model.hasAttemptedGeneration,
+                   generate: model.generate, values: { model.passwords.map(\.value) }, error: { model.error })
+        addLength(model.length, range: SensitiveToolPreferenceKeys.passwordLengthRange) { model.length = $0 }
+        addQuantity(model.quantity, range: SensitiveToolPreferenceKeys.passwordQuantityRange) { model.quantity = $0 }
+        addOption("a-z", value: model.lower) { model.lower = $0 }
+        addOption("A-Z", value: model.upper) { model.upper = $0 }
+        addOption("0-9", value: model.numbers) { model.numbers = $0 }
+        addOption("符号", value: model.symbols) { model.symbols = $0 }
+        addOption("排除易混淆", value: model.excludeAmbiguous) { model.excludeAmbiguous = $0 }
     }
 
-    private var parameterCard: some View {
-        HStack(alignment: .top, spacing: ToolMetrics.Spacing.base) {
-            IndexFlowLayout(spacing: ToolMetrics.Spacing.sm, lineSpacing: ToolMetrics.Spacing.sm) {
-                IndexOptionLabel("长度")
-                IndexNumberInput(value: $workspace.length, range: SensitiveToolPreferenceKeys.passwordLengthRange)
-                    .onChange(of: workspace.length) { _, _ in generate() }
-
-                IndexOptionLabel("数量")
-                IndexStepperInput(value: $workspace.quantity, range: SensitiveToolPreferenceKeys.passwordQuantityRange)
-                    .onChange(of: workspace.quantity) { _, _ in generate() }
-
-                HStack(spacing: ToolMetrics.Spacing.md) {
-                    IndexOptionSwitch(title: "a-z", isOn: $workspace.lower)
-                        .onChange(of: workspace.lower) { _, _ in generate() }
-                    IndexOptionSwitch(title: "A-Z", isOn: $workspace.upper)
-                        .onChange(of: workspace.upper) { _, _ in generate() }
-                    IndexOptionSwitch(title: "0-9", isOn: $workspace.numbers)
-                        .onChange(of: workspace.numbers) { _, _ in generate() }
-                    IndexOptionSwitch(title: "符号", isOn: $workspace.symbols)
-                        .onChange(of: workspace.symbols) { _, _ in generate() }
-                    IndexOptionSwitch(title: "排除易混淆", isOn: $workspace.excludeAmbiguous)
-                        .onChange(of: workspace.excludeAmbiguous) { _, _ in generate() }
-                }
-                .fixedSize()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            generationActions
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .indexSurface(.card, fill: ToolTheme.panelBackground)
-    }
-
-    private var generationActions: some View {
-        HStack(spacing: 6) {
-            ToolCopyButton(
-                text: allPasswordsText,
-                title: "全部复制",
-                showsIcon: false,
-                framed: true,
-                successToast: ToolFeedbackCopy.copiedAll(noun: "密码")
-            )
-
-            ToolButton(
-                "生成",
-                role: .primary,
-                size: .cta32,
-                help: "生成密码（⌘↩）",
-                keycap: "⌘↩",
-                accessibilityLabel: "生成密码（⌘↩）",
-                action: generate
-            )
-            .keyboardShortcut(entryGeneration > 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        }
-    }
-
-    private var allPasswordsText: String {
-        workspace.passwords.map(\.value).joined(separator: "\n")
-    }
-
-    private var resultEmptyText: String {
-        workspace.hasAttemptedGeneration ? IndexEmptyStateCopy.noResults : IndexEmptyStateCopy.autoGenerate("字符集")
-    }
-
-    private var passwordResultRows: [IndexGeneratedValueRow] {
-        workspace.passwords.enumerated().map { offset, password in
-            IndexGeneratedValueRow(
-                id: "slot-\(offset)",
-                value: password.value,
-                copyHelp: "复制此密码"
-            )
-        }
-    }
-
-    private func generate() {
-        workspace.generate()
-        motionGeneration += 1
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 }

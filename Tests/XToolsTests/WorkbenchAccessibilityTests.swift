@@ -303,15 +303,15 @@ struct WorkbenchAccessibilityTests {
         }
         let innerBoard = NSPasteboard.withUniqueName()
         defer { innerBoard.releaseGlobally() }
-        let model = GeneratedRowFeedbackProbeModel()
+        let owner = ToolPageController(nibName: nil, bundle: nil)
         let toasts = ToolToastCenter(announcer: FeedbackProbeAnnouncer())
-        let hosting = NSHostingView(rootView: GeneratedRowFeedbackProbeView(model: model)
-            .environment(\.toolToastCenter, toasts)
-            .environment(\.toolPasteboard, innerBoard)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\._accessibilityReduceMotion, true)
-            .environment(\.colorScheme, .light))
-        hosting.sizingOptions = []
+        owner.toastCenter = toasts
+        owner.pasteboard = innerBoard
+        owner.reduceMotion = true
+        let hosting = GeneratedRowFeedbackProbeView(owner: owner)
+        owner.view = hosting
+        owner.setEntryGeneration(1)
+        defer { owner.setEntryGeneration(0) }
         hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 180)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -384,9 +384,9 @@ struct WorkbenchAccessibilityTests {
         #expect(innerBoard.string(forType: .string) == nil)
         window.makeFirstResponder(nil)
         try await waitPixels("row-expired", visible: false)
-        model.showsRows = false
+        hosting.showsRows = false
         try await wait("generated row removed") { accessibleText(in: window).contains("row-unmounted") }
-        model.showsRows = true
+        hosting.showsRows = true
         try await wait("generated row remounted") { outerAction() != nil }
         let remounted = try await feedbackIconPixels(hosting, rowFrame: rowFrame, filter: filter, configuration: configuration, name: "row-remounted")
         #expect(zip(remounted, baseline).filter { $0 != $1 }.count < 10)
@@ -622,7 +622,8 @@ struct WorkbenchAccessibilityTests {
         defaults.setPersistentDomain([lengthKey: 32, quantityKey: 1, sentinelKey: "keep-token"], forName: suite)
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: TokenGeneratorToolWorkspaceModel.key)
-        try await numericRangeHost(IndexTokenGeneratorSegment().environmentObject(repository)) { hosting, window in
+        let controller = generatorController { IndexTokenGeneratorSegment(model: model, owner: $0) }
+        try await numericRangeHost(controller) { hosting, window in
             try await waitUntil(hosting, stage: "Token length field", diagnostics: {
                 "length=\(model.length) quantity=\(model.quantity) error=\(model.error ?? "nil")"
             }) {
@@ -662,7 +663,8 @@ struct WorkbenchAccessibilityTests {
         defaults.setPersistentDomain([lengthKey: 16, quantityKey: 5, sentinelKey: "keep-password"], forName: suite)
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: PasswordGeneratorToolWorkspaceModel.key)
-        try await numericRangeHost(IndexPasswordGeneratorSegment().environmentObject(repository)) { hosting, window in
+        let controller = generatorController { IndexPasswordGeneratorSegment(model: model, owner: $0) }
+        try await numericRangeHost(controller) { hosting, window in
             try await waitUntil(hosting, stage: "Password length field", diagnostics: {
                 "length=\(model.length) quantity=\(model.quantity) error=\(model.error ?? "nil")"
             }) {
@@ -701,7 +703,8 @@ struct WorkbenchAccessibilityTests {
         defaults.setPersistentDomain([quantityKey: 8, sentinelKey: "keep-uuid"], forName: suite)
         let repository = ToolWorkspaceRepository(defaults: defaults)
         let model = repository.model(for: UUIDGeneratorToolWorkspaceModel.key)
-        try await numericRangeHost(IndexUUIDGeneratorSegment().environmentObject(repository)) { hosting, window in
+        let controller = generatorController { IndexUUIDGeneratorSegment(model: model, owner: $0) }
+        try await numericRangeHost(controller) { hosting, window in
             try await sensitiveRangeQuantityBounds(
                 hosting: hosting, window: window, defaults: defaults, key: quantityKey, maximum: 32,
                 quantity: { model.quantity }, generatedCount: { model.values.count }, error: { model.error }
@@ -1354,7 +1357,7 @@ struct WorkbenchAccessibilityTests {
                            accessibilityLabel: "生成 UUID（⌘↩）") {
                     model.formatCount += 1
                 }
-                IndexStepperInput(value: .constant(1), range: 0...2)
+                StepperAccessibilityProbe().fixedSize()
                 ToolCopyButton(text: payload, title: "")
             }
             .environment(\.accessibilityEnabled, true)
@@ -1647,6 +1650,17 @@ struct WorkbenchAccessibilityTests {
         #expect(try slider().valueDescription == "100%")
         try #require(try slider().increment() != nil)
         try await waitForDisplay("upper endpoint remains clamped") { value() == 1.0 }
+    }
+
+    private func generatorController(_ make: (ToolPageController) -> GeneratorSegment) -> ToolPageController {
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        controller.reduceMotion = true
+        let page = ToolPageView("生成器", subtitle: "", semantic: .queryListWorkspace)
+        controller.view = page
+        let segment = make(controller)
+        page.addSection(segment)
+        segment.setLive(true)
+        return controller
     }
 
     private func numericRangeHost(
@@ -2044,25 +2058,43 @@ private struct FeedbackControlProbeView: View {
     }
 }
 
-@MainActor
-private final class GeneratedRowFeedbackProbeModel: ObservableObject {
-    @Published var showsRows = true
+private struct StepperAccessibilityProbe: NSViewRepresentable {
+    func makeNSView(context: Context) -> IndexStepperInput {
+        IndexStepperInput(value: 1, range: 0...2) { _ in }
+    }
+
+    func updateNSView(_ nsView: IndexStepperInput, context: Context) {}
 }
 
-private struct GeneratedRowFeedbackProbeView: View {
-    @ObservedObject var model: GeneratedRowFeedbackProbeModel
+private final class GeneratedRowFeedbackProbeView: ToolSurface {
+    private weak var owner: ToolPageController?
+    var showsRows = true { didSet { mount() } }
 
-    var body: some View {
-        Group {
-            if model.showsRows {
-                IndexGeneratedValueRowList(rows: [.init(id: "feedback-slot", value: "expiry-row-payload", copyHelp: "复制行内探针")])
-                    .scrollIndicators(.hidden)
-            } else {
-                Text("row-unmounted")
-            }
+    init(owner: ToolPageController) {
+        self.owner = owner
+        super.init(frame: .zero)
+        fill = .white
+        mount()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func mount() {
+        subviews.first?.removeFromSuperview()
+        if showsRows, let owner {
+            let rows = IndexGeneratedValueRowList(owner: owner, copyHelp: "复制行内探针", wrapsValues: false)
+            rows.display(["expiry-row-payload"], animate: false)
+            addSubview(rows)
+        } else {
+            addSubview(NSTextField(labelWithString: "row-unmounted"))
         }
-        .padding(12)
-        .background(Color.white)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        subviews.first?.frame = bounds.insetBy(dx: 12, dy: 12)
     }
 }
 

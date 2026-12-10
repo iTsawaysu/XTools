@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class UUIDGeneratorToolWorkspaceModel: ObservableObject {
@@ -42,121 +43,25 @@ final class UUIDGeneratorToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexUUIDGeneratorSegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: UUIDGeneratorToolWorkspaceModel.key) { workspace, _ in
-            IndexUUIDWorkspaceContent(workspace: workspace)
+final class IndexUUIDGeneratorSegment: GeneratorSegment {
+    init(model: UUIDGeneratorToolWorkspaceModel, owner: ToolPageController) {
+        super.init(owner: owner, segment: .uuid, needsInitialGeneration: model.values.isEmpty,
+                   generate: model.generate, values: { model.values }, error: { IndexEmptyStateCopy.noResults })
+        addQuantity(model.quantity, range: SensitiveToolPreferenceKeys.uuidQuantityRange) { model.quantity = $0 }
+        addChoices("版本", items: [("v4", "v4"), ("v7", "v7")], selected: model.version.rawValue) { [weak self] raw in
+            guard let version = UUIDGenerationVersion(rawValue: raw), version != model.version else { return }
+            model.version = version
+            self?.select(raw)
         }
-    }
-}
-
-/// Prototype v3 (Clay 收敛) body: one parameter card row (数量 stepper, 版本
-/// segments, 上次生成 meta, 全部复制, 生成 ⌘↩) above the value row list, which
-/// scrolls internally while the parameters stay put. Every generation replays
-/// the staggered row pop-in.
-private struct IndexUUIDWorkspaceContent: View {
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
-
-    @ObservedObject var workspace: UUIDGeneratorToolWorkspaceModel
-    @State private var motionGeneration = 0
-
-    private static let generatedTimeFormatter: DateFormatter = {
+        let time = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
-
-    var body: some View {
-        VStack(spacing: ToolMetrics.Spacing.md) {
-            parameterBar
-
-            IndexGeneratedValueRowList(
-                rows: resultRows,
-                emptyText: IndexEmptyStateCopy.noResults,
-                motionGeneration: motionGeneration
-            )
-            .indexSurface(.card, fill: ToolTheme.panelBackground)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onAppear {
-            if workspace.values.isEmpty {
-                generate()
-            }
-        }
+        model.$lastGeneratedAt.compactMap { $0 }.sink { date in
+            time.stringValue = "上次生成 " + formatter.string(from: date)
+        }.store(in: &observations)
+        timestamp = time
     }
 
-    private var parameterBar: some View {
-        HStack(spacing: 10) {
-            IndexOptionLabel("数量")
-            IndexStepperInput(value: $workspace.quantity, range: SensitiveToolPreferenceKeys.uuidQuantityRange)
-                .onChange(of: workspace.quantity) { _, _ in generate() }
-
-            IndexOptionLabel("版本")
-            IndexSegmentedControl(
-                items: [("v4", "v4"), ("v7", "v7")],
-                selection: versionSelection
-            )
-            .onChange(of: workspace.version) { _, _ in generate() }
-
-            Spacer(minLength: ToolMetrics.Spacing.md)
-
-            if let lastGeneratedAt = workspace.lastGeneratedAt {
-                Text("上次生成 " + Self.generatedTimeFormatter.string(from: lastGeneratedAt))
-                    .font(ToolTypography.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(ToolTheme.textTertiary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-
-            ToolCopyButton(
-                text: allValuesText,
-                title: "全部复制",
-                showsIcon: false,
-                framed: true,
-                successToast: ToolFeedbackCopy.copiedAll(noun: "UUID")
-            )
-
-            ToolButton(
-                "生成",
-                role: .primary,
-                size: .cta32,
-                help: "生成 UUID（⌘↩）",
-                keycap: "⌘↩",
-                accessibilityLabel: "生成 UUID（⌘↩）",
-                action: generate
-            )
-            .keyboardShortcut(entryGeneration > 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .indexSurface(.card, fill: ToolTheme.panelBackground)
-    }
-
-    private var allValuesText: String {
-        workspace.values.joined(separator: "\n")
-    }
-
-    private var versionSelection: Binding<String> {
-        Binding(
-            get: { workspace.version.rawValue },
-            set: { workspace.version = UUIDGenerationVersion(rawValue: $0) ?? .v4 }
-        )
-    }
-
-    private var resultRows: [IndexGeneratedValueRow] {
-        workspace.values.enumerated().map { offset, value in
-            IndexGeneratedValueRow(
-                id: "slot-\(offset)",
-                value: value,
-                copyHelp: "复制此 UUID"
-            )
-        }
-    }
-
-    private func generate() {
-        workspace.generate()
-        motionGeneration += 1
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 }

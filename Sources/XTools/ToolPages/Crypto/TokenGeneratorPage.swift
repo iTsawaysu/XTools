@@ -1,5 +1,6 @@
 import XToolsCore
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor
 final class TokenGeneratorToolWorkspaceModel: ObservableObject {
@@ -92,133 +93,29 @@ final class TokenGeneratorToolWorkspaceModel: ObservableObject {
     }
 }
 
-struct IndexTokenGeneratorSegment: View {
-    var body: some View {
-        ToolWorkspaceHost(key: TokenGeneratorToolWorkspaceModel.key) { workspace, _ in
-            IndexTokenWorkspaceContent(workspace: workspace)
+final class IndexTokenGeneratorSegment: GeneratorSegment {
+    init(model: TokenGeneratorToolWorkspaceModel, owner: ToolPageController) {
+        super.init(owner: owner, segment: .token, needsInitialGeneration: !model.hasAttemptedGeneration,
+                   generate: model.generate, values: { model.tokens }, error: { model.error })
+        addChoices("格式", items: [
+            (TokenGenerationMode.characterSet.rawValue, "字符集"),
+            (TokenGenerationMode.base64URL.rawValue, "Base64url"),
+            (TokenGenerationMode.hex.rawValue, "Hex")
+        ], selected: model.mode.rawValue) { [weak self] raw in
+            guard let mode = TokenGenerationMode(rawValue: raw), model.mode != mode else { return }
+            model.mode = mode
+            self?.showCharacterOptions(mode == .characterSet)
+            self?.select(raw)
         }
-    }
-}
-
-/// Prototype v3 generator body (UUID-style): one wrapping parameter card with
-/// the recipe facts and generation actions, above wrapped value rows. Token
-/// values reach 512 characters, so rows wrap instead of truncating.
-private struct IndexTokenWorkspaceContent: View {
-    @Environment(\.toolPageEntryGeneration) private var entryGeneration
-    @ObservedObject var workspace: TokenGeneratorToolWorkspaceModel
-    @State private var motionGeneration = 0
-
-    var body: some View {
-        VStack(spacing: ToolMetrics.Spacing.md) {
-            parameterCard
-
-            IndexGeneratedValueRowList(
-                rows: resultRows,
-                emptyText: workspace.error ?? resultEmptyText,
-                motionGeneration: motionGeneration,
-                wrapsValues: true
-            )
-            .indexSurface(.card, fill: ToolTheme.panelBackground)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onAppear {
-            if !workspace.hasAttemptedGeneration { generate() }
-        }
+        addLength(model.length, range: SensitiveToolPreferenceKeys.tokenLengthRange) { model.length = $0 }
+        addQuantity(model.quantity, range: SensitiveToolPreferenceKeys.tokenQuantityRange) { model.quantity = $0 }
+        addOption("a-z", value: model.lower) { model.lower = $0 }
+        addOption("A-Z", value: model.upper) { model.upper = $0 }
+        addOption("0-9", value: model.numbers) { model.numbers = $0 }
+        addOption("符号", value: model.symbols) { model.symbols = $0 }
+        showCharacterOptions(model.mode == .characterSet)
     }
 
-    private var parameterCard: some View {
-        HStack(alignment: .top, spacing: ToolMetrics.Spacing.base) {
-            IndexFlowLayout(spacing: ToolMetrics.Spacing.sm, lineSpacing: ToolMetrics.Spacing.sm) {
-                IndexOptionLabel("格式")
-                IndexSegmentedControl(
-                    items: [
-                        (TokenGenerationMode.characterSet.rawValue, "字符集"),
-                        (TokenGenerationMode.base64URL.rawValue, "Base64url"),
-                        (TokenGenerationMode.hex.rawValue, "Hex")
-                    ],
-                    selection: modeBinding
-                )
-                .onChange(of: workspace.mode) { _, _ in generate() }
-
-                IndexOptionLabel(workspace.mode == .characterSet ? "长度" : "字节数")
-                IndexNumberInput(value: $workspace.length, range: SensitiveToolPreferenceKeys.tokenLengthRange)
-                    .onChange(of: workspace.length) { _, _ in generate() }
-
-                IndexOptionLabel("数量")
-                IndexStepperInput(value: $workspace.quantity, range: SensitiveToolPreferenceKeys.tokenQuantityRange)
-                    .onChange(of: workspace.quantity) { _, _ in generate() }
-
-                if workspace.mode == .characterSet {
-                    IndexOptionSwitch(title: "a-z", isOn: $workspace.lower)
-                        .onChange(of: workspace.lower) { _, _ in generate() }
-                    IndexOptionSwitch(title: "A-Z", isOn: $workspace.upper)
-                        .onChange(of: workspace.upper) { _, _ in generate() }
-                    IndexOptionSwitch(title: "0-9", isOn: $workspace.numbers)
-                        .onChange(of: workspace.numbers) { _, _ in generate() }
-                    IndexOptionSwitch(title: "符号", isOn: $workspace.symbols)
-                        .onChange(of: workspace.symbols) { _, _ in generate() }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            generationActions
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .indexSurface(.card, fill: ToolTheme.panelBackground)
-    }
-
-    private var generationActions: some View {
-        HStack(spacing: 6) {
-            ToolCopyButton(
-                text: allTokensText,
-                title: "全部复制",
-                showsIcon: false,
-                framed: true,
-                successToast: ToolFeedbackCopy.copiedAll(noun: "Token")
-            )
-
-            ToolButton(
-                "生成",
-                role: .primary,
-                size: .cta32,
-                help: "生成 Token（⌘↩）",
-                keycap: "⌘↩",
-                accessibilityLabel: "生成 Token（⌘↩）",
-                action: generate
-            )
-            .keyboardShortcut(entryGeneration > 0 ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        }
-    }
-
-    private var modeBinding: Binding<String> {
-        Binding(
-            get: { workspace.mode.rawValue },
-            set: { workspace.mode = TokenGenerationMode(rawValue: $0) ?? .characterSet }
-        )
-    }
-
-    private var allTokensText: String {
-        workspace.tokens.joined(separator: "\n")
-    }
-
-    private var resultEmptyText: String {
-        workspace.hasAttemptedGeneration ? IndexEmptyStateCopy.noResults : IndexEmptyStateCopy.autoGenerate("格式")
-    }
-
-    private var resultRows: [IndexGeneratedValueRow] {
-        workspace.tokens.enumerated().map { offset, token in
-            IndexGeneratedValueRow(
-                id: "slot-\(offset)",
-                value: token,
-                copyHelp: "复制此 Token"
-            )
-        }
-    }
-
-    private func generate() {
-        workspace.generate()
-        motionGeneration += 1
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 }
