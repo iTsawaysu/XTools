@@ -351,29 +351,37 @@ private final class JWTForm: ToolSurface {
         }
         func panelHeight(_ height: CGFloat) -> CGFloat { ToolPanelView.height(forContent: height) }
         let minHeight: CGFloat = 84
+        // 生成页并排放置两个面板，解析页的两个字段共用解码面板的内容区。
+        let available = mode == .generate ? width : inner
+        let stacked = available < ToolMetrics.Breakpoint.pairCollapseFormatter
+        let pane = stacked ? available : (available - gap) / 2
+        func pair(_ payload: NSView, at top: CGFloat, headerHeight: CGFloat, payloadHeight: CGFloat) -> CGFloat {
+            let height = max(headerHeight, payloadHeight)
+            if place {
+                headerPanel.frame = NSRect(x: 0, y: top, width: pane, height: stacked ? headerHeight : height)
+                payload.frame = NSRect(x: stacked ? 0 : pane + gap, y: stacked ? top + headerHeight + gap : top,
+                                       width: pane, height: stacked ? payloadHeight : height)
+            }
+            return stacked ? headerHeight + gap + payloadHeight : height
+        }
         if mode == .generate {
             row(configPanel, panelHeight(config.height(for: inner)))
-            let half = max(0, (width - gap) / 2)
-            let column = max(0, half - 2 * inset)
-            let height = panelHeight(max(header.naturalHeight(width: column, minimum: minHeight) + headerBox.diagnosticHeight,
-                                         input.naturalHeight(width: column, minimum: minHeight) + inputBox.diagnosticHeight))
-            if place {
-                headerPanel.frame = NSRect(x: 0, y: y, width: half, height: height)
-                inputPanel.frame = NSRect(x: half + gap, y: y, width: half, height: height)
-            }
+            let column = max(0, pane - 2 * inset)
+            let height = pair(inputPanel, at: y,
+                              headerHeight: panelHeight(header.naturalHeight(width: column, minimum: minHeight) + headerBox.diagnosticHeight),
+                              payloadHeight: panelHeight(input.naturalHeight(width: column, minimum: minHeight) + inputBox.diagnosticHeight))
             y += height + gap
             row(resultPanel, panelHeight(result.naturalHeight(width: inner, minimum: minHeight)))
         } else if let decodedPanel, let disclaimer, let disclosure, let summary, let checks {
             row(inputPanel, panelHeight(input.naturalHeight(width: inner, minimum: minHeight) + inputBox.diagnosticHeight))
-            let half = max(0, (inner - gap) / 2)
-            let right = usingClaims ? claims?.height(for: half) ?? 0 : result.naturalHeight(width: half, minimum: minHeight)
-            let height = JWTDecodedField.top + max(header.naturalHeight(width: half, minimum: minHeight), right)
+            let right = usingClaims ? claims?.height(for: pane) ?? 0 : result.naturalHeight(width: pane, minimum: minHeight)
+            let height = pair(resultPanel, at: 0,
+                              headerHeight: JWTDecodedField.top + header.naturalHeight(width: pane, minimum: minHeight),
+                              payloadHeight: JWTDecodedField.top + right)
             row(decodedPanel, panelHeight(height))
             if place {
-                headerPanel.frame = NSRect(x: 0, y: 0, width: half, height: height)
-                resultPanel.frame = NSRect(x: half + gap, y: 0, width: half, height: height)
-                claims?.frame = NSRect(x: 0, y: JWTDecodedField.top, width: half,
-                                       height: max(0, height - JWTDecodedField.top))
+                claims?.frame = NSRect(x: 0, y: JWTDecodedField.top, width: pane,
+                                       height: max(0, resultPanel.bounds.height - JWTDecodedField.top))
             }
             row(disclaimer, JWTSecretSection.textHeight(disclaimer, width))
             let toggle = disclosure.intrinsicContentSize

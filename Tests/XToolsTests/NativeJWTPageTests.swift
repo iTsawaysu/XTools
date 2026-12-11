@@ -87,6 +87,42 @@ struct NativeJWTPageTests {
         #expect(try !action("清空所有内容", in: root).isEnabled)
     }
 
+    @Test func jwtPairsStackAtMinimumWidthAndAlignWhenWidened() throws {
+        let repository = ToolWorkspaceRepository()
+        let model = repository.model(for: JWTToolWorkspaceModel.key)
+        let tool = try #require(ToolRegistry.default.tool(for: JWTToolWorkspaceModel.toolID))
+        let page = tool.pageFactory(repository)
+        page.reduceMotion = true
+        let root = try #require(page.view as? ToolPageView)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 588),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = page
+        page.setEntryGeneration(1)
+        defer { page.setEntryGeneration(0); window.close() }
+        for mode in [JWTWorkspaceSession.Mode.parse, .generate] {
+            model.session.mode = mode
+            // 中间宽度足以并排放两个生成面板，但解码面板内还要扣除两侧内边距。
+            for width: CGFloat in [740, 944, 980, 740] {
+                window.setContentSize(NSSize(width: width, height: 588))
+                window.layoutIfNeeded()
+                root.layoutSubtreeIfNeeded()
+                let labels = all(NSTextField.self, in: root).filter { !$0.isHiddenOrHasHiddenAncestor }
+                let header = try #require(labels.first { $0.stringValue == "Header" })
+                let payload = try #require(labels.first { $0.stringValue == "Payload" })
+                let left = header.convert(header.bounds, to: root)
+                let right = payload.convert(payload.bounds, to: root)
+                if width == 740 || (width == 944 && mode == .parse) {
+                    #expect(left.maxY < right.minY)
+                    #expect(abs(left.minX - right.minX) < 1)
+                } else {
+                    #expect(left.maxX < right.minX)
+                    #expect(abs(left.midY - right.midY) < 1)
+                }
+            }
+        }
+    }
+
     @Test func invalidInputRemovesPreviousResultsAndLargePayloadExpandsPage() throws {
         let model = JWTToolWorkspaceModel()
         let page = JWTPageController(workspace: model)
