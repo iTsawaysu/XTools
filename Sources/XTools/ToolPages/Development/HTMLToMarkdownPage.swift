@@ -62,6 +62,9 @@ final class HTMLToMarkdownPageController: ToolPageController {
         page.addSection(urlBar, height: ToolMetrics.ControlHeight.compact28 + 12)
         page.addSection(workbench)
         view = page
+        session.$markdown.dropFirst().sink { [weak self] _ in
+            self?.workbench.invalidateOutputActions()
+        }.store(in: &observations)
         session.$previewAuthorizationGeneration.dropFirst().sink { [weak self] _ in
             self?.workbench.revokeRemoteImages()
         }.store(in: &observations)

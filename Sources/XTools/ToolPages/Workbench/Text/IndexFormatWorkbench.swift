@@ -136,11 +136,19 @@ final class IndexFormatWorkbench: ToolHubContent {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// 合并渲染要等到下一轮，旧结果的导出权限则必须在本轮撤销。
+    func invalidateOutputActions() {
+        copy.isEnabled = false
+        copy.resetCopyFeedback()
+        save?.display(output, fresh: false)
+    }
+
     /// 同一轮输入、诊断与执行结果会发布多次，统一在属性写入后刷新一次。
     func bind(_ execution: IndexFormatExecutionSession, refresh: @escaping (IndexFormatWorkbench) -> Void) {
         self.refresh = refresh
         execution.objectWillChange.sink { [weak self] in
             guard let self, !self.refreshing else { return }
+            self.invalidateOutputActions()
             self.refreshing = true
             Task { @MainActor [weak self] in
                 guard let self else { return }

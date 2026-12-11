@@ -4,6 +4,68 @@ import Testing
 @testable import XToolsCore
 
 struct CodeViewerSurfaceTests {
+    @MainActor
+    @Test(arguments: ["formatter", "html-to-markdown"])
+    func editingImmediatelyRevokesPreviousOutputActions(_ toolID: String) async throws {
+        let domain = "OutputActions.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let repository = ToolWorkspaceRepository(defaults: defaults)
+        let board = NSPasteboard.withUniqueName()
+        let tool = try #require(ToolRegistry.default.tool(for: ToolID(rawValue: toolID)))
+        let page = tool.pageFactory(repository)
+        page.pasteboard = board
+        page.reduceMotion = true
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = page
+        page.setEntryGeneration(1)
+        defer {
+            page.setEntryGeneration(0)
+            window.contentViewController = nil
+            window.close()
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: domain)
+        }
+        try await waitUntil {
+            Self.findDescendant(of: page.view, type: IndexFormatWorkbench.self) != nil
+        }
+        let bench = try #require(Self.findDescendant(of: page.view, type: IndexFormatWorkbench.self))
+        let buttons = Self.findAllDescendants(of: bench, type: ToolActionButton.self)
+        let copy = try #require(buttons.first { $0.title == "复制" })
+        let save = buttons.first { $0.title == "保存" }
+        let editor = bench.editor.textView
+        try #require(window.makeFirstResponder(editor))
+        let isJSON = toolID == "formatter"
+        func replace(_ value: String) {
+            let input = isJSON ? #"{"key":"\#(value)"}"# : "<h2>\(value)</h2>"
+            editor.insertText(input, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        }
+        replace("first")
+        if isJSON {
+            let format = try #require(buttons.first { $0.title == "格式化" })
+            try await waitUntil { format.isEnabled }
+            try #require(format.accessibilityPerformPress())
+        }
+        try await waitUntil { copy.isEnabled }
+        if !isJSON { try #require(save?.isEnabled == true) }
+        let count = board.changeCount
+        replace("next")
+        // 输入和导出可发生在同一轮事件中，不能依赖下一轮重新渲染才撤销旧输出。
+        #expect(!copy.isEnabled)
+        #expect(!copy.accessibilityPerformPress())
+        #expect(board.changeCount == count)
+        if !isJSON { #expect(save?.isEnabled == false) }
+        if isJSON {
+            let format = try #require(buttons.first { $0.title == "格式化" })
+            try #require(format.accessibilityPerformPress())
+        }
+        try await waitUntil { copy.isEnabled }
+        try #require(copy.accessibilityPerformPress())
+        #expect(board.string(forType: .string)?.contains("next") == true)
+        if !isJSON { #expect(save?.isEnabled == true) }
+    }
+
     // MARK: - Syntax Highlighting Conversion Tests
 
     @Test func jsonHighlightingConvertsToNSAttributedStringWithColors() {
