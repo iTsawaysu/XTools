@@ -1,8 +1,6 @@
 import XToolsCore
 import Foundation
 
-typealias IndexResultPresenceMotionPolicy = ResultPresenceMotionPolicy
-typealias IndexResultPresenceFirstAppearancePolicy = ResultPresenceFirstAppearancePolicy
 typealias IndexResultPresenceCompletion = ResultPresenceCompletion
 typealias IndexResultPresenceState = ResultPresenceState
 
