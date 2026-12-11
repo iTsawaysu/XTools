@@ -229,6 +229,27 @@ enum ToolMotion {
         static var favoriteReducedMotion: AppKitMotion { motion(Duration.micro, Curve.standardControlPoints) }
         static var favoriteToggle: AppKitMotion { motion(Duration.base, Curve.standardControlPoints) }
 
+        static func applyErrorTint(to layer: CALayer, color: CGColor, active: Bool, animated: Bool) {
+            let now = layer.convertTime(CACurrentMediaTime(), from: nil)
+            let pending = (layer.animation(forKey: "borderColor")?.beginTime ?? 0) > now
+            let previous = layer.presentation()?.borderColor ?? layer.borderColor
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            layer.removeAnimation(forKey: "borderColor")
+            layer.borderColor = color
+            // 延迟期内纠正输入时，直接取消尚未出现的错误色。
+            guard animated, !pending, let previous else { return }
+            let fade = CABasicAnimation(keyPath: "borderColor")
+            fade.fromValue = previous
+            fade.toValue = layer.borderColor
+            fade.beginTime = now + (active ? Duration.errorTintDelay : 0)
+            fade.duration = active ? Duration.errorTintIn : Duration.errorTintOut
+            fade.timingFunction = controlFeedback.timingFunction
+            fade.fillMode = .backwards
+            layer.add(fade, forKey: "borderColor")
+        }
+
         /// 与原确认图标的弹性响应、阻尼比一致，仅作用于图标。
         static func confirmation() -> CASpringAnimation {
             let spring = CASpringAnimation(keyPath: "transform.scale")

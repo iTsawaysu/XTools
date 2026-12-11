@@ -166,6 +166,64 @@ struct FormatterDiagnosticInteractionTests {
         #expect(overflowing.omittedCount == 43)
     }
 
+    @Test func errorBorderDelaysEntryAndCancelsOnClearOrDeparture() throws {
+        let controller = ToolPageController(nibName: nil, bundle: nil)
+        let workbench = IndexFormatWorkbench(owner: controller, onEdit: { _ in }, onClear: {})
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 500),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = workbench
+        defer { window.contentView = nil; window.close() }
+        workbench.setLive(true)
+        let layer = try #require(workbench.layer)
+        // 固定本地时钟，让清空一定发生在延迟期内，不依赖机器负载。
+        layer.speed = 0
+        layer.timeOffset = 10
+        func show(_ error: Bool) {
+            workbench.display(input: "{", output: "", diagnostic: error ? "格式错误" : nil)
+        }
+        func transition() -> CABasicAnimation? {
+            layer.animation(forKey: "borderColor") as? CABasicAnimation
+        }
+
+        show(true)
+        if !workbench.reduceMotion {
+            let fade = try #require(transition())
+            #expect(fade.beginTime == 10 + ToolMotion.Duration.errorTintDelay)
+            #expect(fade.duration == ToolMotion.Duration.errorTintIn)
+            #expect(fade.fillMode == .backwards)
+            layer.timeOffset = 10.04
+            show(true)
+            #expect(transition()?.beginTime == fade.beginTime)
+        }
+        show(false)
+        #expect(transition() == nil)
+        #expect(layer.borderColor?.alpha == 0)
+        controller.reduceMotion = true
+        show(true)
+        #expect(transition() == nil)
+        #expect(layer.borderWidth == 1)
+        #expect(layer.borderColor?.alpha == 0.55)
+        let light = layer.borderColor
+        window.appearance = NSAppearance(named: .darkAqua)
+        #expect(layer.borderColor != light)
+        #expect(layer.borderColor?.alpha == 0.55)
+        controller.reduceMotion = false
+        show(false)
+        if !workbench.reduceMotion {
+            #expect(transition()?.duration == ToolMotion.Duration.errorTintOut)
+        }
+        workbench.setLive(false)
+        #expect(transition() == nil)
+        show(true)
+        #expect(transition() == nil)
+        workbench.setLive(true)
+        show(false)
+        window.contentView = nil
+        #expect(transition() == nil)
+    }
+
     @Test func hostedWorkbenchCollapsesAbsentDiagnosticAndKeepsEditorIdentity() async throws {
         let controller = ToolPageController(nibName: nil, bundle: nil)
         controller.reduceMotion = true

@@ -93,6 +93,9 @@ final class IndexFormatWorkbench: ToolHubContent {
         wantsLayer = true
         radius = ToolMetrics.CornerRadius.panel
         fill = ToolPalette.panelBackground
+        strokeWidth = 1
+        layer?.cornerRadius = radius
+        layer?.borderWidth = strokeWidth
         setErrorState(false)
         outputPulse.opacity = 0
         outputPulse.cornerRadius = ToolMetrics.CornerRadius.field
@@ -200,7 +203,7 @@ final class IndexFormatWorkbench: ToolHubContent {
         editor.updateDiagnostic(currentMarker, requestToken: diagnosticNavigationToken)
         showDiagnostic(rejection: droppedFile.rejection)
         let error = hasDiagnostic && diagnosticTone == .error
-        if error != errorTinted { setErrorState(error) }
+        if error != errorTinted { setErrorState(error, animated: isLive && window != nil && !reduceMotion) }
         outputSurface.display(output, syntax: syntax, presentation: outputPresentation, processing: outputProcessingText,
                               authorizationGeneration: previewAuthorizationGeneration, label: stale ? "输出，结果已过期" : "输出")
         if arrived && isLive && !reduceMotion { pulseOutput() }
@@ -240,6 +243,7 @@ final class IndexFormatWorkbench: ToolHubContent {
             droppedFile.invalidate()
             droppedFile.setDropTargeted(false)
             diagnostic.closeDetails()
+            layer?.removeAnimation(forKey: "borderColor")
             outputPulse.removeAllAnimations()
         }
         updateSpinner()
@@ -279,15 +283,30 @@ final class IndexFormatWorkbench: ToolHubContent {
         outputPulse.add(arc, forKey: "outputBreath")
     }
 
-    private func setErrorState(_ active: Bool) {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { layer?.removeAnimation(forKey: "borderColor") }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        setErrorState(errorTinted)
+    }
+
+    private func setErrorState(_ active: Bool, animated: Bool = false) {
         errorTinted = active
-        stroke = active ? ToolPalette.error.withAlphaComponent(0.55) : .clear
-        strokeWidth = 1
         let shadow = NSShadow()
         shadow.shadowColor = active ? ToolPalette.errorSoft : ToolPalette.panelShadow
         shadow.shadowBlurRadius = active ? 3 : ToolTheme.Shadow.panel.radius
         shadow.shadowOffset = NSSize(width: 0, height: active ? 0 : -ToolTheme.Shadow.panel.y)
         self.shadow = shadow
+
+        // 在现有图层上只过渡边框色，不改变内容尺寸或创建延时任务。
+        guard let layer else { return }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let color = ToolPalette.error.withAlphaComponent(active ? 0.55 : 0).cgColor
+            ToolMotion.AppKitPreset.applyErrorTint(to: layer, color: color, active: active, animated: animated)
+        }
     }
 
     override func layout() {
