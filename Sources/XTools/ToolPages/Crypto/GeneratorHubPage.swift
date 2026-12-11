@@ -96,7 +96,17 @@ class GeneratorSegment: ToolHubContent {
         didSet { if let timestamp { parameters.addSubview(timestamp) } }
     }
     private lazy var copy = ToolActionButton("全部复制", style: .secondary) { [weak self] in self?.copyAll() }
-    private lazy var run = ToolActionButton("生成", style: .primary, keycap: "⌘↩") { [weak self] in self?.refresh() }
+    private lazy var run = ToolActionButton("生成", style: .primary, keycap: "⌘↩") { [weak self] in
+        guard let self, live else { return }
+        if let length, let editor = length.field.currentEditor() as? NSTextView {
+            guard !editor.hasMarkedText() else { return }
+            let previous = length.value
+            length.commit()
+            // 长度变化时，数字框的回调已经按新配方生成过一次。
+            if length.value != previous { return }
+        }
+        refresh()
+    }
 
     init(owner: ToolPageController, segment: GeneratorHubWorkspaceModel.Segment, needsInitialGeneration: Bool,
          generate: @escaping () -> Void, values: @escaping () -> [String], error: @escaping () -> String?) {
@@ -129,6 +139,15 @@ class GeneratorSegment: ToolHubContent {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
+           event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
+            // 直接分发，避免按钮的模拟点击在字段编辑中启动嵌套事件循环。
+            return live && run.accessibilityPerformPress()
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func setLive(_ live: Bool) {
         length?.setLive(live)

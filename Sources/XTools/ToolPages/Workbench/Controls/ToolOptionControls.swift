@@ -82,7 +82,7 @@ class ToolOptionInput: ToolSurface, NSTextFieldDelegate {
 
 final class ToolNumberInput: ToolOptionInput {
     private let range: ClosedRange<Int>
-    private var value: Int
+    private(set) var value: Int
     private let onChange: (Int) -> Void
 
     init(value: Int, range: ClosedRange<Int>, fieldWidth: CGFloat = 54, embedsFlat: Bool = false,

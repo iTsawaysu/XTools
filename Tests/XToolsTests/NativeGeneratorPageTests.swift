@@ -45,6 +45,42 @@ struct NativeGeneratorPageTests {
         try await exercise(page, repository, board)
     }
 
+    @Test func generateUsesTheLengthStillInTheFieldEditor() async throws {
+        try await mount { page, repository, _ in
+            let window = try #require(page.view.window)
+            @MainActor func editLength(_ value: String) throws {
+                let input = try #require(all(ToolNumberInput.self, in: page.view).first)
+                try #require(window.makeFirstResponder(input.field))
+                let editor = try #require(input.field.currentEditor() as? NSTextView)
+                editor.insertText(value, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                try #require(editor.string == value)
+            }
+            let token = repository.model(for: TokenGeneratorToolWorkspaceModel.key)
+            let hex = try button("Hex", in: page)
+            try #require(hex.accessibilityPerformPress())
+            try editLength("23")
+            let generate = try button("生成 Token（⌘↩）", in: page)
+            try #require(generate.accessibilityPerformPress())
+            #expect(token.length == 23)
+            #expect(token.tokens.first?.count == 46)
+            repository.model(for: GeneratorHubWorkspaceModel.key).segment = .password
+            try await waitUntil { !all(IndexPasswordGeneratorSegment.self, in: page.view).isEmpty }
+            let password = repository.model(for: PasswordGeneratorToolWorkspaceModel.key)
+            try editLength("37")
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+            ))
+            try #require(window.performKeyEquivalent(with: event))
+            #expect(password.length == 37)
+            #expect(password.passwords.first?.value.count == 37)
+            let result = password.passwords.map(\.value)
+            window.makeFirstResponder(nil)
+            #expect(password.passwords.map(\.value) == result)
+        }
+    }
+
     @Test func tokenModeSwitchesWrapLongValuesAndDisableCopyOnInvalidRecipe() async throws {
         try await mount { page, repository, board in
             let model = repository.model(for: TokenGeneratorToolWorkspaceModel.key)
