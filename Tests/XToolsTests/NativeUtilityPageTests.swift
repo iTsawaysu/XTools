@@ -130,6 +130,8 @@ struct NativeUtilityPageTests {
             return all(NSButton.self, in: collection).contains { $0.title == "👋🏽" }
         }
         let glyph = try #require(all(NSButton.self, in: collection).first { $0.title == "👋🏽" })
+        let cell = try #require(glyph.superview)
+        #expect(glyph.frame == cell.bounds && !glyph.frame.isEmpty)
         #expect(glyph.toolTip?.contains("U+1F3FD") == true)
         try #require(glyph.accessibilityPerformPress())
         #expect(board.string(forType: .string) == "👋🏽")
@@ -142,6 +144,11 @@ struct NativeUtilityPageTests {
         _ = glyph.sendAction(glyph.action, to: glyph.target)
         #expect(board.changeCount == count && model.query == "👋")
         page.setEntryGeneration(2)
+        root.layoutSubtreeIfNeeded()
+        let restoredGlyph = try #require(all(NSButton.self, in: collection).first { $0.title == "👋🏽" })
+        #expect(restoredGlyph.toolTip?.contains("U+1F3FD") == true)
+        try #require(restoredGlyph.accessibilityPerformPress())
+        #expect(board.changeCount > count && board.string(forType: .string) == "👋🏽")
         try #require(clear.accessibilityPerformPress())
         root.layoutSubtreeIfNeeded()
         #expect(search.stringValue.isEmpty && model.query.isEmpty)

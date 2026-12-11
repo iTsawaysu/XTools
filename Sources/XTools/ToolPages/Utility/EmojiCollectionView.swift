@@ -123,7 +123,7 @@ final class IndexEmojiCollectionView: NSScrollView {
         }
 
         func makeScrollView() -> NSScrollView {
-            layout.itemSize = NSSize(width: 46, height: 46)
+            layout.itemSize = IndexEmojiCollectionMetrics.itemSize
             layout.minimumInteritemSpacing = 4
             layout.minimumLineSpacing = 4
             layout.sectionInset = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
@@ -194,7 +194,8 @@ final class IndexEmojiCollectionView: NSScrollView {
                 // reloadData 可能让正在退场的按钮留到下一帧，停靠时同步停用它们。
                 for button in buttons.allObjects { button.park() }
             }
-            if changed || motionChanged || liveChanged {
+            // 停靠时按钮已经同步停用，保留退场中的网格和滚动位置。
+            if changed || (isLive && (motionChanged || liveChanged)) {
                 collectionView.reloadData()
                 collectionView.collectionViewLayout?.invalidateLayout()
                 needsLayoutRefresh = true
@@ -430,6 +431,7 @@ private final class IndexEmojiCollectionFlowLayoutDelegate: NSObject, NSCollecti
 }
 
 private enum IndexEmojiCollectionMetrics {
+    static let itemSize = NSSize(width: 46, height: 46)
     static let groupTitleHeight: CGFloat = 17
     static let subsectionTitleHeight: CGFloat = 14
     static let groupToSubsectionSpacing: CGFloat = 10
@@ -463,16 +465,10 @@ private final class IndexEmojiCollectionItem: NSCollectionViewItem {
     fileprivate let emojiButton = IndexEmojiCollectionButton()
 
     override func loadView() {
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
+        let container = NSView(frame: NSRect(origin: .zero, size: IndexEmojiCollectionMetrics.itemSize))
+        emojiButton.frame = container.bounds
+        emojiButton.autoresizingMask = [.width, .height]
         container.addSubview(emojiButton)
-        emojiButton.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            emojiButton.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            emojiButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            emojiButton.topAnchor.constraint(equalTo: container.topAnchor),
-            emojiButton.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
         view = container
     }
 
