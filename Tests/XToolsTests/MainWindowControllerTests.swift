@@ -118,6 +118,58 @@ struct MainWindowControllerTests {
         try #require(cancelled)
     }
 
+    @Test func paletteIsolatesToolShortcutsAndClosesOnCategoryJump() async throws {
+        let domain = "XTools.PaletteKeys.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let board = NSPasteboard.withUniqueName()
+        let controller = MainWindowController(defaults: defaults, autosave: false, pasteboard: board)
+        let window = try #require(controller.window)
+        let root = try #require(window.contentView as? RootView)
+        controller.showWindow(nil)
+        defer {
+            window.close()
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: domain)
+        }
+        func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+            if let match = view as? T { return match }
+            for child in view.subviews {
+                if let match = find(type, in: child) { return match }
+            }
+            return nil
+        }
+        func command(_ key: String, _ code: UInt16) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: code
+            ))
+        }
+        try #require(controller.navigation.selectTool("formatter"))
+        try await waitUntil { find(IndexFormatWorkbench.self, in: root) != nil }
+        let bench = try #require(find(IndexFormatWorkbench.self, in: root))
+        let editor = bench.editor.textView
+        editor.insertText(#"{"x":1}"#, replacementRange: NSRange(location: 0, length: 0))
+        let format = try #require(bench.subviews.compactMap { $0 as? ToolActionButton }.first { $0.title == "格式化" })
+        try await waitUntil { format.isEnabled }
+        controller.model.openCommandPalette()
+        try await waitUntil {
+            guard let field = find(CommandPaletteTextField.self, in: root) else { return false }
+            return field.currentEditor() != nil && field.currentEditor() === window.firstResponder
+        }
+        let search = try #require(find(CommandPaletteTextField.self, in: root))
+        let page = try #require(root.detail.stage.controller(for: .tool("formatter")) as? ToolPageController)
+        page.requestFocus()
+        await page.focusRequest?.value
+        #expect(search.currentEditor() != nil && search.currentEditor() === window.firstResponder)
+        let shortcut = try command("\r", 36)
+        #expect(!window.performKeyEquivalent(with: shortcut))
+        #expect(controller.model.showsCommandPalette)
+        NSApp.sendEvent(try command("2", 19))
+        #expect(controller.model.selectedToolID == controller.navigation.registry.categoryGroups()[1].tools.first?.id)
+        #expect(!controller.model.showsCommandPalette)
+    }
+
     @Test func windowRoutesNumberShortcutsAndHonorsAttachedSheets() async throws {
         let domain = "XTools.WindowKeys.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))

@@ -93,7 +93,7 @@ struct ToolNavigationActions {
         else {
             return false
         }
-        return selectTool(firstTool.id)
+        return selectTool(firstTool.id, dismissCommandPalette: true)
     }
 
     @discardableResult

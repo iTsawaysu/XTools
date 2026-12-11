@@ -211,6 +211,14 @@ final class RootView: ToolSurface {
         updatePalette()
     }
 
+    var showsCommandPalette: Bool { viewModel.showsCommandPalette }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // 面板只遮住底层页面，AppKit 默认仍会遍历底层按钮的快捷键。
+        if showsCommandPalette { return palette.performKeyEquivalent(with: event) }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func layout() {
         super.layout()
         layoutColumns(animated: false)

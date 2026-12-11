@@ -92,6 +92,7 @@ class ToolPageController: NSViewController {
             self.focusRequest = nil
             guard self.entryGeneration > 0,
                   let target = self.initialFocus, let window = target.window,
+                  (window.contentView as? RootView)?.showsCommandPalette != true,
                   window.attachedSheet == nil, NSApp.modalWindow == nil else { return }
             guard window.makeFirstResponder(target), let field = target as? NSTextField,
                   let editor = field.currentEditor(), window.firstResponder === editor else { return }

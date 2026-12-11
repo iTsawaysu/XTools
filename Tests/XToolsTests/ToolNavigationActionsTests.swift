@@ -73,8 +73,10 @@ struct ToolNavigationActionsTests {
     @Test func selectCategoryOpensFirstToolOfNthCategory() {
         let fixture = Self.fixture()
 
+        fixture.viewModel.openCommandPalette()
         let development = fixture.actions.selectCategory(at: 0)
         #expect(development)
+        #expect(!fixture.viewModel.showsCommandPalette)
         #expect(fixture.viewModel.selectedToolID == .json)
         #expect(fixture.sidebarSections.isExpanded(ToolNavigationSection.category(.development).groupID))
 
@@ -83,7 +85,9 @@ struct ToolNavigationActionsTests {
         #expect(fixture.viewModel.selectedToolID == .jwt)
         #expect(fixture.sidebarSections.isExpanded(ToolNavigationSection.category(.web).groupID))
 
+        fixture.viewModel.openCommandPalette()
         #expect(!fixture.actions.selectCategory(at: 2))
+        #expect(fixture.viewModel.showsCommandPalette)
         #expect(fixture.viewModel.selectedToolID == .jwt)
     }
 
