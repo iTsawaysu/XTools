@@ -371,7 +371,6 @@ copy_app_resources() {
 
 # 体积预算断言：打包二进制必须明显小于构建产物（strip 被绕过时该比例会失控），
 # 且不得超过配置的绝对上限（debug 30MB / release 20MB）。
-# 实测基线：debug 约 51%、release 约 50%，60% 预算留有余量。
 assert_binary_size_budget() {
   local configuration="$1"
   local build_binary="$2"
@@ -520,8 +519,13 @@ package_app() (
   write_info_plist "$target/Contents/Info.plist"
   copy_app_resources "$products" "$previous_resources" "$scratch"
 
-  if ! strip -S -x "$APP_BINARY"; then
-    error "strip -S -x failed for $APP_BINARY"
+  # 调试包保留外部符号。发行版是独立可执行文件，只保留动态链接和重定位需要的符号。
+  local strip_flags=(-S -x)
+  if [[ "$configuration" == "release" ]]; then
+    strip_flags=(-u -r)
+  fi
+  if ! strip "${strip_flags[@]}" "$APP_BINARY"; then
+    error "strip ${strip_flags[*]} failed for $APP_BINARY"
     exit 1
   fi
   assert_binary_size_budget "$configuration" "$build_binary"

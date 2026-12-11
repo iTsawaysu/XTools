@@ -245,7 +245,7 @@ let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
         # Model the packaging contracts without invoking signing or changing
         # any running app. The icon assertions below exercise the real script.
         strip = binaries / "strip"
-        strip.write_text('#!/bin/sh\n[ "$1" = "-S" ] && [ "$2" = "-x" ] || exit 1\n'
+        strip.write_text('#!/bin/sh\n[ "$#" = 3 ] && [ "$1 $2" = "$EXPECTED_STRIP_FLAGS" ] || exit 1\n'
                          '[ "${FAIL_STRIP:-}" != 1 ] || exit 48\n'
                          'shasum -a 256 "$3" | awk \'{print $1}\' > "$STRIP_LOG"\n'
                          'printf "bin\\n" > "$3"\n')
@@ -306,7 +306,7 @@ let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
                            BUNDLE_ID="com.sun.xtools.icon-test", KEEP_RUNNING_APP="1",
                            OUTPUT_DIR=str(fixture / "build"),
                            SHOW_BIN_PATH=str(product), RELEASE_BIN_PATH=str(fixture / "missing-release"),
-                           STRIP_LOG=str(strip_log),
+                           STRIP_LOG=str(strip_log), EXPECTED_STRIP_FLAGS="-S -x",
                            LAUNCH_LOG=str(launch_log),
                            REGISTER_LOG=str(log), LSREGISTER_EVERY_BUILD="0",
                            TRASH_DIR=str(fixture / "archive"))
@@ -372,7 +372,7 @@ let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
 
         for arguments, launch_environment in (
             (["dev"], environment),
-            ([], {**environment, "RELEASE_BIN_PATH": str(product),
+            ([], {**environment, "RELEASE_BIN_PATH": str(product), "EXPECTED_STRIP_FLAGS": "-u -r",
                   "OUTPUT_DIR": str(fixture / "release-launch"), "KEEP_RUNNING_APP": ""}),
         ):
             command = [str(fixture / "build.sh"), *arguments]
@@ -480,6 +480,7 @@ let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
         subprocess.run(["clang", "-x", "c", "-o", str(release / "XTools"), "-"],
                        input="int main(void) { return 23; }\n", text=True, check=True)
         environment["RELEASE_BIN_PATH"] = str(release)
+        environment["EXPECTED_STRIP_FLAGS"] = "-u -r"
         (fixture / ".build/.last-build-configuration").write_text("debug\n")
         (fixture / f".build/.last-build-configuration-{wrong_arch}").write_text("debug\n")
         (fixture / f".build/.last-build-configuration-{environment['ARCH']}").write_text("release\n")
