@@ -43,11 +43,44 @@ struct ImageNativePageTests {
         try await exercise(page, repository, board)
     }
 
+    @Test func imageRevealStopsForImmediateReplacementAndClearing() throws {
+        let stage = IndexImagePreviewStage()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = stage
+        defer { window.contentView = nil; window.close() }
+        let imageView = try #require(stage.subviews.compactMap { $0 as? NSImageView }.first)
+        let layer = try #require(imageView.layer)
+        layer.speed = 0
+        let image = NSImage(size: NSSize(width: 50, height: 40))
+        stage.display(image, label: "预览", value: "", placeholder: "")
+        if ToolMotion.systemReduceMotionEnabled {
+            #expect(layer.animation(forKey: kCATransition) == nil)
+            #expect(layer.animation(forKey: "imageScale") == nil)
+        } else {
+            #expect(layer.animation(forKey: kCATransition)?.duration == ToolMotion.Duration.base)
+            let scale = try #require(layer.animation(forKey: "imageScale") as? CABasicAnimation)
+            #expect(scale.fromValue as? CGFloat == ToolMotion.Scale.imageReveal)
+            #expect(scale.duration == ToolMotion.Duration.base)
+        }
+        let next = NSImage(size: image.size)
+        stage.display(next, label: "预览", value: "", placeholder: "", motion: .immediate)
+        #expect(imageView.image === next)
+        #expect(layer.animation(forKey: kCATransition) == nil)
+        #expect(layer.animation(forKey: "imageScale") == nil)
+        stage.display(image, label: "预览", value: "", placeholder: "")
+        stage.display(nil, label: "预览", value: "", placeholder: "")
+        #expect(layer.animation(forKey: kCATransition) == nil)
+        #expect(layer.animation(forKey: "imageScale") == nil)
+    }
+
     private func pngClient() throws -> ImageWorkflowClient {
         let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
             bytesPerRow: 0, bitsPerPixel: 0))
-        let orange = try #require(NSColor.systemOrange.usingColorSpace(.deviceRGB))
+        let orange = NSColor(deviceRed: 1, green: 0.5, blue: 0, alpha: 1)
+        #expect(orange.colorSpace == .deviceRGB)
         for x in 0..<16 {
             for y in 0..<16 { bitmap.setColor(orange, atX: x, y: y) }
         }

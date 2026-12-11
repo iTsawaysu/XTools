@@ -38,13 +38,25 @@ final class IndexImagePreviewStage: ToolSurface {
 
     func display(_ image: NSImage?, label: String, value: String, placeholder: String,
                  motion: IndexImagePreviewReplacementMotion = .animated) {
-        if image !== imageView.image {
-            imageView.image = image
-            if motion == .animated && image != nil && window != nil && !ToolMotion.systemReduceMotionEnabled {
-                let fade = CATransition()
-                fade.duration = ToolMotion.AppKitPreset.controlFeedback.duration
-                imageView.layer?.add(fade, forKey: "imageReveal")
-            }
+        let changed = image !== imageView.image
+        let animated = motion == .animated && image != nil && window != nil && !ToolMotion.systemReduceMotionEnabled
+        if changed || !animated {
+            imageView.layer?.removeAnimation(forKey: kCATransition)
+            imageView.layer?.removeAnimation(forKey: "imageScale")
+        }
+        if changed { imageView.image = image }
+        if changed && animated {
+            let reveal = ToolMotion.AppKitPreset.imageReveal
+            let fade = CATransition()
+            fade.duration = reveal.duration
+            fade.timingFunction = reveal.timingFunction
+            imageView.layer?.add(fade, forKey: kCATransition)
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = ToolMotion.Scale.imageReveal
+            scale.toValue = 1
+            scale.duration = reveal.duration
+            scale.timingFunction = reveal.timingFunction
+            imageView.layer?.add(scale, forKey: "imageScale")
         }
         imageView.layer?.borderColor = ToolPalette.border.cgColor
         imageView.isHidden = image == nil

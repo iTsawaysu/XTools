@@ -215,6 +215,7 @@ enum ToolMotion {
         }
 
         static var controlFeedback: AppKitMotion { motion(Duration.micro, Curve.standardControlPoints) }
+        static var imageReveal: AppKitMotion { motion(Duration.base, Curve.enterControlPoints) }
         static var paletteOpen: AppKitMotion { motion(Duration.quick, Curve.standardControlPoints) }
         static var paletteClose: AppKitMotion { motion(Duration.exit, Curve.standardControlPoints) }
         static var pageEnter: AppKitMotion { motion(Duration.enter, Curve.enterControlPoints) }
