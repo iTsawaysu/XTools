@@ -51,6 +51,20 @@ struct PageChromeRegressionTests {
         }
     }
 
+    @Test func customButtonsExposeAnExteriorFocusRing() {
+        let action = ToolActionButton("复制", symbol: "doc.on.doc", style: .secondary) {}
+        let sidebar = SidebarLabelButton(.tool)
+        let titlebar = TitlebarButton(symbol: "gearshape", size: 14)
+
+        for button in [action, sidebar, titlebar] {
+            button.frame = NSRect(x: 0, y: 0, width: 120, height: 32)
+            #expect(button.focusRingType == .exterior)
+            #expect(button.focusRingMaskBounds == button.bounds)
+            #expect(button.focusRingMaskBounds.width > 0)
+            #expect(button.focusRingMaskBounds.height > 0)
+        }
+    }
+
     @Test(arguments: ["暂无记录", "暂无收藏", "打开工具后会显示在这里。", "等待输入", "选择文件后生成", "源文件不会被修改"])
     func singleLineLabelReservesCellWidthAfterTextChanges(_ text: String) throws {
         let label = NSTextField.toolLabel("", font: ToolFonts.bodyMedium())

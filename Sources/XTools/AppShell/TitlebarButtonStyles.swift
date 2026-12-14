@@ -19,6 +19,7 @@ final class TitlebarButton: NSButton {
         setAccessibilityRole(.button)
         title = ""
         isBordered = false
+        focusRingType = .exterior
         imagePosition = .imageOnly
         wantsLayer = true
         contentTintColor = ToolPalette.textSecondary
@@ -29,6 +30,15 @@ final class TitlebarButton: NSButton {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                     xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control).fill()
+    }
 
     func setSymbol(_ name: String) {
         image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?

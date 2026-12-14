@@ -11,6 +11,7 @@ final class CommandPaletteTextField: IndexPaddedTextField {
     func connect(to palette: CommandPaletteView) {
         self.palette = palette
         setAccessibilityIdentifier("command-palette.search")
+        setAccessibilityLabel("搜索工具或命令…")
         let coordinator = AppKitSearchFieldCoordinator(
             text: query, processedFocusToken: nil, focusRetryDelays: [0.05, 0.15],
             requestFocus: { [weak palette] field, delays, isValid in

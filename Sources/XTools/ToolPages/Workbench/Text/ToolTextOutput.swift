@@ -31,6 +31,7 @@ final class ToolTextOutput: ToolSurface {
         textView.isSelectable = false
         textView.allowsUndo = false
         textView.textColor = .secondaryLabelColor
+        textView.setAccessibilityLabel(placeholder)
         textView.setAccessibilityPlaceholderValue(placeholder)
         addSubview(self.placeholder)
         addSubview(scroll)

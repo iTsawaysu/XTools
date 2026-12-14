@@ -20,6 +20,7 @@ final class SidebarSearchTextField: ToolSurface {
         radius = ToolMetrics.CornerRadius.field
         setFocused(false)
         field.setAccessibilityIdentifier("sidebar.search")
+        field.setAccessibilityLabel("筛选工具…")
         addSubview(field)
         icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
         icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.small, weight: .medium)

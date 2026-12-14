@@ -279,6 +279,9 @@ final class SidebarNavigationDocumentView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if acceptsFirstResponder {
+            window?.makeFirstResponder(self)
+        }
         let point = convert(event.locationInWindow, from: nil)
         if onActivatePresentationSelection?(point) == true {
             return

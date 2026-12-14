@@ -49,6 +49,7 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
             gutter = column
         }
         textView.delegate = self
+        textView.setAccessibilityLabel(placeholder)
         textView.setAccessibilityPlaceholderValue(placeholder)
         textView.onCompositionChange = { [weak self] composing in
             guard let self else { return }

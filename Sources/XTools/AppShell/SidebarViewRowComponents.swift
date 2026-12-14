@@ -20,6 +20,7 @@ final class SidebarLabelButton: NSButton {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         isBordered = false
+        focusRingType = .exterior
         wantsLayer = true
         if let disclosure {
             disclosure.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
@@ -36,6 +37,15 @@ final class SidebarLabelButton: NSButton {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                     xRadius: SidebarMetrics.rowCornerRadius, yRadius: SidebarMetrics.rowCornerRadius).fill()
+    }
 
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled, window != nil, !isHiddenOrHasHiddenAncestor, !isAccessibilityHidden() else { return false }
@@ -266,6 +276,10 @@ final class SidebarNavigationRow: NSView, NSMenuDelegate {
 
     @objc private func activateRow() {
         guard canActivate else { return }
+        // 行按钮的动作可以绕过列表的 mouseDown。保留键盘已聚焦的按钮，退出原编辑器。
+        if let document = track?.superview as? SidebarNavigationDocumentView, window?.firstResponder !== primary {
+            window?.makeFirstResponder(document)
+        }
         if let event = NSApp.currentEvent, let onHeader = track?.onActivateHeader { onHeader(event) }
         else { track?.onActivateRow?() }
     }

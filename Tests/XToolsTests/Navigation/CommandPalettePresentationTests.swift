@@ -352,8 +352,8 @@ struct CommandPalettePresentationTests {
         #expect(fixture.viewModel.searchText.isEmpty)
     }
 
-    @Test(arguments: [false, true]) @MainActor
-    func sidebarClickSelectsToolInItsCurrentSection(isFavorite: Bool) async throws {
+    @Test(arguments: [false, true], [false, true]) @MainActor
+    func sidebarClickSelectsToolInItsCurrentSection(isFavorite: Bool, clickButton: Bool) async throws {
         let toolID: ToolID = "base64-file-converter"
         let expectedGroup = isFavorite ? "favorites" : "category.converter"
         let fixture = try Fixture(reduceMotion: true, initialFavorites: isFavorite ? [toolID] : [])
@@ -374,12 +374,26 @@ struct CommandPalettePresentationTests {
         let sidebar = try #require(Self.sidebarDocument(in: fixture.hostingView))
         let track = try #require(toolTracks().first)
         #expect(track.groupID == expectedGroup)
+        track.scrollToVisible(track.bounds)
         let location = track.convert(NSPoint(x: track.bounds.midX, y: track.bounds.midY), to: nil)
         let event = try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: location, modifierFlags: [], timestamp: 0,
             windowNumber: fixture.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
         ))
-        sidebar.mouseDown(with: event)
+        let search = try #require(Self.searchField(in: fixture.hostingView, identifier: "sidebar.search"))
+        try #require(fixture.window.makeFirstResponder(search))
+        try #require(search.currentEditor() != nil)
+        if clickButton {
+            let button = try #require(track.row?.primary)
+            let point = fixture.hostingView.superview?.convert(location, from: nil) ?? location
+            try #require(fixture.hostingView.hitTest(point) === button)
+            // 在命中测试后直接发送按钮动作，避免模拟点击启动嵌套事件循环。
+            try #require(button.sendAction(button.action, to: button.target))
+        } else {
+            sidebar.mouseDown(with: event)
+        }
+        #expect(fixture.window.firstResponder === sidebar)
+        #expect(search.currentEditor() == nil)
         try await Self.waitForCondition(label: "native sidebar click selects the tool in its section") {
             fixture.flush()
             return fixture.viewModel.selectedToolID == toolID && toolTracks().map(\.groupID) == [expectedGroup]
@@ -913,6 +927,7 @@ final class CommandPaletteWindowFixture {
     let pasteboard: NSPasteboard
     let hostingView: RootView
     let window: NSWindow
+    let previousActivationPolicy: NSApplication.ActivationPolicy
 
     init(reduceMotion: Bool = false, initialFavorites: [ToolID] = []) throws {
         suiteName = "CommandPalettePresentationTests.\(UUID().uuidString)"
@@ -933,6 +948,8 @@ final class CommandPaletteWindowFixture {
         )
         window.isReleasedWhenClosed = false
         window.contentView = hostingView
+        previousActivationPolicy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.accessory)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeKey()
@@ -956,6 +973,8 @@ final class CommandPaletteWindowFixture {
         window.contentView = nil
         pasteboard.releaseGlobally()
         defaults.removePersistentDomain(forName: suiteName)
+        NSApp.deactivate()
+        NSApp.setActivationPolicy(previousActivationPolicy)
     }
 }
 

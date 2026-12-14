@@ -364,6 +364,7 @@ final class ToolActionButton: NSButton {
         target = self
         self.action = #selector(activate)
         isBordered = false
+        focusRingType = .exterior
         switch style {
         case .snippet: font = ToolFonts.monoCaption
         case .badge: font = ToolFonts.monoValueSmall
@@ -380,6 +381,15 @@ final class ToolActionButton: NSButton {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        let radius = style == .primary ? ToolMetrics.CornerRadius.field : ToolMetrics.CornerRadius.control
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius).fill()
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -614,6 +624,7 @@ final class ToolResultStatus: ToolSurface {
         symbol.setAccessibilityElement(false)
         spinner.style = .spinning
         spinner.controlSize = .small
+        spinner.setAccessibilityLabel("处理中…")
         addSubview(symbol)
         addSubview(title)
         addSubview(message)
