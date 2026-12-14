@@ -148,6 +148,8 @@ final class IndexControlledSegmentInput<Source: IndexControlledSegmentInputSourc
     }
 
     func display(_ source: Source) {
+        // 文本通知和页面刷新都可能在输入法组合期间到达，保留编辑器的草稿和选区。
+        guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
         let text = source.displayText
         if field.stringValue != text { field.stringValue = text }
         guard let editor = field.currentEditor(), !text.isEmpty,
@@ -183,6 +185,7 @@ final class IndexControlledSegmentInput<Source: IndexControlledSegmentInputSourc
 
     func handleKeyDown(_ event: NSEvent, in textField: IndexControlledSegmentNSTextField) -> Bool {
         guard field.canHandleSegmentCommands else { return false }
+        if (textField.currentEditor() as? NSTextView)?.hasMarkedText() == true { return false }
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command) else { return false }
         defer { display(input) }
@@ -264,6 +267,10 @@ final class IndexControlledSegmentNSTextField: IndexPaddedTextField {
 
     override func keyDown(with event: NSEvent) {
         guard canHandleSegmentCommands else { return }
+        if (currentEditor() as? NSTextView)?.hasMarkedText() == true {
+            super.keyDown(with: event)
+            return
+        }
         if segmentHandler?.handleKeyDown(event, in: self) == true {
             return
         }
@@ -363,6 +370,10 @@ final class IndexControlledSegmentFieldEditor: IndexCaretWideningTextView {
 
     override func keyDown(with event: NSEvent) {
         guard let textField, textField.canHandleSegmentCommands, textField.currentEditor() === self else { return }
+        if hasMarkedText() {
+            super.keyDown(with: event)
+            return
+        }
         if segmentHandler?.handleKeyDown(event, in: textField) == true {
             return
         }

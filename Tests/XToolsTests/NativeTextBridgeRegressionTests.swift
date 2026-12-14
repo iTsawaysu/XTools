@@ -61,6 +61,43 @@ struct NativeTextBridgeRegressionTests {
         #expect(editor.selectedRange == NSRange(location: (text as NSString).length, length: 0))
     }
 
+    @Test func dateSegmentRefreshPreservesMarkedTextAndSelection() async throws {
+        let original = DateOnlyComponents(year: 2026, month: 10, day: 11)
+        var input = ControlledDateInput(components: original)
+        var commits = 0
+        let host = IndexControlledSegmentInput(
+            placeholder: "", help: "", read: { input }, write: { input = $0 },
+            onCommit: { _ in commits += 1 }, onInvalidPaste: {}
+        )
+        host.setLive(true)
+        let window = makeWindow(host)
+        defer { window.close() }
+        await settle(host)
+        try #require(window.makeFirstResponder(host.field))
+        let editor = try #require(host.field.currentEditor() as? IndexControlledSegmentFieldEditor)
+        let segment = input.activeSegment
+        editor.setMarkedText("pin", selectedRange: NSRange(location: 2, length: 0),
+                             replacementRange: editor.selectedRange())
+        try #require(editor.hasMarkedText())
+        let marked = editor.markedRange()
+        let selection = editor.selectedRange()
+        let draft = editor.string
+        host.controlTextDidChange(.init(name: NSControl.textDidChangeNotification, object: host.field))
+        host.display(input)
+        #expect(editor.hasMarkedText())
+        #expect(editor.markedRange() == marked)
+        #expect(editor.selectedRange() == selection)
+        #expect(editor.string == draft)
+        #expect(input.activeSegment == segment)
+        #expect(input.components == original)
+        #expect(commits == 0)
+
+        editor.unmarkText()
+        host.display(input)
+        #expect(editor.string == input.displayText)
+        #expect(!editor.hasMarkedText())
+    }
+
     @Test func manuallyFocusedDateInputReleasesEditorWhenParked() async throws {
         var input = ControlledDateInput(components: DateOnlyComponents(year: 2026, month: 10, day: 11))
         let host = IndexControlledSegmentInput(

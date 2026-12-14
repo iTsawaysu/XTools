@@ -94,7 +94,7 @@ class ToolInputView: ToolSurface, NSTextFieldDelegate {
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        guard selector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else { return false }
         control.window?.makeFirstResponder(nil)
         return true
     }
