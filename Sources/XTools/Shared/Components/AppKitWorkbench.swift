@@ -3,13 +3,29 @@ import AppKit
 typealias ToolPalette = ToolTheme.Palette
 typealias ToolFonts = ToolTypography.AppKitMirror
 
+private final class ToolLabel: NSTextField {
+    override var intrinsicContentSize: NSSize {
+        // 按自然宽度排版时也要留出单元格的文字内边距。换行标签仍由 AppKit 按限宽测量。
+        guard lineBreakMode == .byTruncatingTail, preferredMaxLayoutWidth == 0,
+              cell != nil else { return super.intrinsicContentSize }
+        return toolFittingSize
+    }
+}
+
 extension NSTextField {
     static func toolLabel(_ text: String, font: NSFont, color: NSColor = ToolPalette.textPrimary) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
+        let label = ToolLabel(labelWithString: text)
         label.font = font
         label.textColor = color
         label.lineBreakMode = .byTruncatingTail
         return label
+    }
+
+    /// `intrinsicContentSize` 对部分中文标签会少算约一个字符的宽度，导致单行标签提前出现省略号。
+    var toolFittingSize: NSSize {
+        guard let cell else { return intrinsicContentSize }
+        let size = cell.cellSize
+        return NSSize(width: ceil(size.width), height: ceil(size.height))
     }
 }
 
@@ -86,6 +102,10 @@ final class ToolPageView: ToolSurface {
         chrome = shell.chrome
         titleLabel = .toolLabel(title, font: ToolFonts.pageTitle)
         subtitleLabel = .toolLabel(subtitle, font: ToolFonts.body, color: ToolPalette.textSecondary)
+        subtitleLabel.maximumNumberOfLines = 2
+        subtitleLabel.lineBreakMode = .byWordWrapping
+        titleLabel.setAccessibilityElement(true)
+        titleLabel.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
         super.init(frame: .zero)
         fill = ToolPalette.workspaceBackground
         rail.fill = ToolPalette.accent
@@ -173,23 +193,31 @@ final class ToolPageView: ToolSurface {
     private func layoutSections(in viewportWidth: CGFloat) {
         let x = chrome.horizontalPadding
         let width = max(0, viewportWidth - 2 * x)
-        let leading = chrome.headerLeadingPadding - 2
-        let titleHeight = titleLabel.intrinsicContentSize.height
-        let subtitleHeight = subtitleLabel.intrinsicContentSize.height
+        let leading = chrome.headerLeadingPadding
+        let titleHeight = titleLabel.toolFittingSize.height
+        let subtitleWidth = min(720, max(0, width - leading))
+        subtitleLabel.preferredMaxLayoutWidth = subtitleWidth
+        let subtitleHeight = subtitleLabel.cell?.cellSize(
+            forBounds: NSRect(x: 0, y: 0, width: subtitleWidth, height: .greatestFiniteMagnitude)
+        ).height ?? subtitleLabel.toolFittingSize.height
         let headerHeight = titleHeight + 2 + subtitleHeight
         header.frame = CGRect(x: x, y: chrome.topPadding, width: width, height: headerHeight)
         titleLabel.frame = CGRect(x: leading, y: 0, width: max(0, width - leading), height: titleHeight)
-        subtitleLabel.frame = CGRect(x: leading, y: titleHeight + 2, width: max(0, width - leading), height: subtitleHeight)
+        subtitleLabel.frame = CGRect(x: leading, y: titleHeight + 2, width: subtitleWidth, height: subtitleHeight)
         rail.frame = CGRect(x: 0, y: 4, width: chrome.headerRailWidth, height: max(0, headerHeight - 8))
         var y = header.frame.maxY + chrome.headerBottomPadding
         divider.frame = CGRect(x: x, y: y - 0.5, width: width, height: 0.5)
-        let heights = sections.map { $0.height ?? $0.measure?(width) }
-        let fixed = heights.reduce(CGFloat.zero) { $0 + ($1 ?? 0) + chrome.sectionSpacing }
-        let count = max(1, heights.filter { $0 == nil }.count)
-        let flexible = max(0, bounds.height - chrome.bottomPadding - y - fixed) / CGFloat(count)
-        for (section, measured) in zip(sections, heights) {
+        // 普通弹性区从零开始，指定填充区从测量高度开始，共同平分剩余空间。
+        let sizes = sections.map { section in
+            let measured = section.height ?? section.measure?(width)
+            return (minimum: max(0, measured ?? 0), expands: measured == nil || section.view === fillingSection)
+        }
+        let fixed = sizes.reduce(CGFloat.zero) { $0 + $1.minimum + chrome.sectionSpacing }
+        let count = sizes.count(where: { $0.expands })
+        let flexible = max(0, bounds.height - chrome.bottomPadding - y - fixed) / CGFloat(max(1, count))
+        for (section, size) in zip(sections, sizes) {
             y += chrome.sectionSpacing
-            let height = max(0, measured ?? flexible) + (section.view === fillingSection ? flexible : 0)
+            let height = size.minimum + (size.expands ? flexible : 0)
             section.view.frame = CGRect(x: x, y: y, width: width, height: height)
             y += height
         }
@@ -230,10 +258,13 @@ final class ToolPanelView: ToolSurface {
 
     init(_ title: String, content: NSView, accessory: NSView? = nil) {
         titleLabel = .toolLabel(title, font: ToolFonts.bodyMedium(), color: ToolPalette.textSecondary)
+        titleLabel.setAccessibilityElement(true)
+        titleLabel.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
         self.content = content
         self.accessory = accessory
         super.init(frame: .zero)
         fill = ToolPalette.panelBackground
+        stroke = ToolPalette.border
         radius = IndexPanelMetrics.cornerRadius
         wantsLayer = true
         let panelShadow = NSShadow()
@@ -261,7 +292,7 @@ final class ToolPanelView: ToolSurface {
         accessory?.frame = CGRect(x: bounds.width - x - size.width, y: (h - size.height) / 2,
                                   width: size.width, height: size.height)
         let labelHeight = titleLabel.intrinsicContentSize.height
-        titleLabel.frame = CGRect(x: x - 2, y: (h - labelHeight) / 2,
+        titleLabel.frame = CGRect(x: x, y: (h - labelHeight) / 2,
                                   width: max(0, bounds.width - 2 * x - size.width - 8), height: labelHeight)
         let inset = contentPadding
         content.frame = CGRect(x: inset, y: h + inset, width: max(0, bounds.width - 2 * inset),

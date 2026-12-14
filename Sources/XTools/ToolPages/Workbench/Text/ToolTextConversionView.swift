@@ -52,6 +52,7 @@ final class ToolTextConversionView: ToolSurface {
         super.init(frame: .zero)
         for panel in [inputBackground, outputBackground] {
             panel.fill = ToolPalette.panelBackground
+            panel.stroke = ToolPalette.border
             panel.radius = IndexPanelMetrics.cornerRadius
             panel.wantsLayer = true
             let shadow = NSShadow()
@@ -160,15 +161,17 @@ final class ToolTextConversionView: ToolSurface {
 
     private func updateDiagnostic() {
         diagnostic.showError(rejection ?? message)
-        inputBackground.stroke = leadingControl != nil && message != nil ? ToolPalette.error.withAlphaComponent(0.55) : .clear
-        inputBackground.strokeWidth = 1
+        inputBackground.stroke = leadingControl != nil && message != nil
+            ? ToolPalette.error.withAlphaComponent(0.55)
+            : ToolPalette.border
+        inputBackground.strokeWidth = leadingControl != nil && message != nil ? 1 : 0.5
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
         let unified = leadingControl != nil
-        let gutter: CGFloat = unified ? ToolMetrics.Spacing.sm : 24.5
+        let gutter: CGFloat = unified ? ToolMetrics.Spacing.sm : 12
         let width = max(0, (bounds.width - gutter) / 2)
         let row = unified ? ToolMetrics.ControlHeight.bar44 : IndexPanelMetrics.headerHeight
         let inset = unified ? ToolMetrics.Spacing.md : IndexPanelMetrics.contentPadding
@@ -235,16 +238,17 @@ final class ToolConversionTitle: ToolSurface {
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: 20 + tagLabel.intrinsicContentSize.width + title.intrinsicContentSize.width, height: 20)
+        NSSize(width: 20 + tagLabel.toolFittingSize.width + title.toolFittingSize.width, height: 20)
     }
 
     override func layout() {
         super.layout()
-        let size = tagLabel.intrinsicContentSize
+        let size = tagLabel.toolFittingSize
         badge.frame = NSRect(x: 0, y: 1, width: size.width + 14, height: 18)
         tagLabel.frame = NSRect(origin: NSPoint(x: 7, y: 9 - size.height / 2), size: size)
-        let height = title.intrinsicContentSize.height
-        title.frame = NSRect(x: badge.frame.maxX + 6, y: 10 - height / 2, width: title.intrinsicContentSize.width, height: height)
+        let height = title.toolFittingSize.height
+        title.frame = NSRect(x: badge.frame.maxX + 6, y: 10 - height / 2,
+                             width: title.toolFittingSize.width, height: height)
     }
 }
 

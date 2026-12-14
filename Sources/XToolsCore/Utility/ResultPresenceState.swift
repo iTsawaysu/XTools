@@ -4,11 +4,6 @@ public enum ResultPresencePhase: Equatable, Sendable {
     case empty, appearing, presented, exiting
 }
 
-public enum ResultPresenceMotionPolicy: Equatable, Sendable {
-    case animated
-    case immediate
-}
-
 public enum ResultPresenceFirstAppearancePolicy: Equatable, Sendable {
     case animated
     case immediate

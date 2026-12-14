@@ -235,7 +235,7 @@ enum IndexPageChrome: Equatable {
 
     /// Small identity rail keeps the page title anchored without adding a
     /// second toolbar or competing with the native window chrome.
-    var headerLeadingPadding: CGFloat { ToolMetrics.Spacing.sm }
+    var headerLeadingPadding: CGFloat { ToolMetrics.Spacing.sm - 2 }
     var headerRailWidth: CGFloat { ToolMetrics.Spacing.xs / 2 }
 }
 

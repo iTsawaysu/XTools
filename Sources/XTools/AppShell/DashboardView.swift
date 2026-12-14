@@ -183,13 +183,15 @@ final class DashboardContentView: ToolSurface {
     private func layoutDocument(width viewport: CGFloat) {
         let width = min(Metrics.mainMaxWidth, max(0, viewport - 2 * Metrics.horizontalInset))
         let x = (viewport - width) / 2
-        let titleHeight = title.intrinsicContentSize.height
-        let subtitleHeight = subtitle.intrinsicContentSize.height
+        let titleSize = title.toolFittingSize
+        let subtitleSize = subtitle.toolFittingSize
+        let titleHeight = titleSize.height
+        let subtitleHeight = subtitleSize.height
         let headerHeight = titleHeight + 6 + subtitleHeight + 18
         header.frame = NSRect(x: x, y: Metrics.topInset, width: width, height: headerHeight)
-        title.frame = NSRect(x: -2, y: 0, width: title.intrinsicContentSize.width, height: titleHeight)
+        title.frame = NSRect(x: -2, y: 0, width: titleSize.width, height: titleHeight)
         subtitle.frame = NSRect(x: -2, y: titleHeight + 6, width: width + 4, height: subtitleHeight)
-        let privacySize = privacy.intrinsicContentSize
+        let privacySize = privacy.toolFittingSize
         privacy.frame = NSRect(x: width - privacySize.width + 2, y: 0, width: privacySize.width, height: privacySize.height)
         lock.frame = NSRect(x: privacy.frame.minX - 18, y: 0, width: 12, height: privacySize.height)
         divider.frame = NSRect(x: 0, y: headerHeight - 0.5, width: width, height: 0.5)
@@ -204,8 +206,8 @@ final class DashboardContentView: ToolSurface {
         let left = recent.place(x: x, y: y, width: panelWidth)
         let right = favoritesPanel.place(x: x + panelWidth + 16, y: y, width: panelWidth)
         y = max(left, right) + 24
-        let heading = categoryTitle.intrinsicContentSize
-        let count = categoryCount.intrinsicContentSize
+        let heading = categoryTitle.toolFittingSize
+        let count = categoryCount.toolFittingSize
         categoryTitle.frame = NSRect(x: x - 2, y: y, width: heading.width, height: heading.height)
         categoryCount.frame = NSRect(x: x + width - count.width + 2,
                                      y: y + categoryTitle.firstBaselineOffsetFromTop - categoryCount.firstBaselineOffsetFromTop,

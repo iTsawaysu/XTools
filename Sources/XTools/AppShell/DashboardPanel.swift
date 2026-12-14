@@ -126,14 +126,15 @@ final class DashboardPanel: ToolSurface {
 
     func place(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
         let innerWidth = max(0, width - 28)
-        let headerHeight = max(title.intrinsicContentSize.height, toggle.isHidden ? 0 : toggle.intrinsicContentSize.height)
+        let titleSize = title.toolFittingSize
+        let headerHeight = max(titleSize.height, toggle.isHidden ? 0 : toggle.intrinsicContentSize.height)
         let center = 14 + headerHeight / 2
-        let heading = title.intrinsicContentSize
+        let heading = titleSize
         title.frame = NSRect(x: 12, y: center - heading.height / 2, width: heading.width, height: heading.height)
         let size = toggle.intrinsicContentSize
         toggle.frame = NSRect(x: width - 14 - size.width, y: center - size.height / 2, width: size.width, height: size.height)
         let right = toggle.isHidden ? width - 12 : toggle.frame.minX - 6
-        let detailSize = detail.intrinsicContentSize
+        let detailSize = detail.toolFittingSize
         let detailWidth = min(detailSize.width, max(0, right - title.frame.maxX - 8))
         detail.frame = NSRect(x: right - detailWidth, y: title.frame.minY + title.firstBaselineOffsetFromTop - detail.firstBaselineOffsetFromTop,
                               width: detailWidth, height: detailSize.height)
