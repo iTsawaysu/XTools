@@ -56,7 +56,7 @@ final class RootView: ToolSurface {
         favorites = navigation?.favorites ?? FavoritesStore(defaults: defaults, validToolIDs: validToolIDs)
         launchHistory = navigation?.launchHistory ?? ToolLaunchHistoryStore(defaults: defaults)
         self.systemAppearanceSource = systemAppearanceSource ?? SystemAppearanceSource()
-        navigationActions = ToolNavigationActions(
+        navigationActions = navigation ?? ToolNavigationActions(
             registry: registry, viewModel: model, favorites: favorites,
             sidebarSections: navigation?.sidebarSections ?? SidebarSectionExpansionStore(defaults: defaults),
             launchHistory: launchHistory
@@ -139,6 +139,7 @@ final class RootView: ToolSurface {
         guard mounted else { return }
         mounted = false
         windowClose = nil
+        lastTool = nil
         lastReduceMotion = nil
         viewModel.closeCommandPalette()
         palette.detach()

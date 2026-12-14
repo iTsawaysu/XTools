@@ -296,7 +296,8 @@ struct MainWindowControllerTests {
         #expect(closed)
     }
 
-    @Test func applicationReopensMainWindowAndPresentsSettingsFromMenu() async throws {
+    @Test(arguments: [false, true])
+    func applicationReopensMainWindowAndPresentsSettingsFromMenu(resume: Bool) async throws {
         let domain = "XTools.ReopenTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         let clipboard = NSPasteboard.withUniqueName()
@@ -331,6 +332,14 @@ struct MainWindowControllerTests {
         let toggle = try #require(commands.first { $0.keyEquivalent == "b" && $0.keyEquivalentModifierMask == .command })
         let first = try #require(delegate.mainController)
         #expect(first.window?.isVisible == true)
+        #expect(!first.model.autoResumeLastTool)
+        if resume { first.model.autoResumeLastTool = true }
+        let tool: ToolID = "jwt-parser"
+        try #require(first.navigation.selectTool(tool))
+        let originalRoot = try #require(first.window?.contentView as? RootView)
+        try await waitUntil {
+            (originalRoot.detail.stage.controller(for: .tool(tool)) as? ToolPageController)?.entryGeneration ?? 0 > 0
+        }
         let toggleAction = try #require(toggle.action)
         #expect(application.sendAction(toggleAction, to: toggle.target, from: toggle))
         #expect(first.model.sidebarVisibility == .hidden)
@@ -340,6 +349,17 @@ struct MainWindowControllerTests {
         let reopened = try #require(delegate.mainController)
         #expect(reopened !== first && reopened.window?.isVisible == true)
         #expect(reopened.model.sidebarVisibility == .hidden)
+        #expect(reopened.model.autoResumeLastTool == resume)
+        #expect(reopened.model.selectedToolID == (resume ? tool : nil))
+        let root = try #require(reopened.window?.contentView as? RootView)
+        let expected: ToolPageKey = resume ? .tool(tool) : .dashboard
+        let visible = try #require(root.detail.stage.controller(for: expected)?.view)
+        #expect(visible.window === reopened.window && !visible.isHiddenOrHasHiddenAncestor)
+        if resume {
+            #expect((visible as? ToolPageView)?.isLive == true)
+        } else {
+            #expect(visible is DashboardContentView)
+        }
         reopened.window?.close()
         #expect(delegate.mainController == nil)
         let settingsAction = try #require(settings.action)

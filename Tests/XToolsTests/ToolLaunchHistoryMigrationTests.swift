@@ -90,9 +90,8 @@ struct ToolLaunchHistoryMigrationTests {
         #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: [
             Self.dashboardKey: dashboard, Self.paletteKey: palette, Self.key: data, "history.sentinel": "keep"
         ]))
-        let restored = ToolLaunchHistoryStore(
-            defaults: try #require(UserDefaults(suiteName: suite)), now: { now }
-        )
+        let restoredDefaults: UserDefaults = try #require(UserDefaults(suiteName: suite))
+        let restored = ToolLaunchHistoryStore(defaults: restoredDefaults, now: { now })
         #expect(abs(restored.frecencyScore(for: "same", now: now) - (oldScore + 2)) < 0.000_000_001)
         restored.flush()
         wire = try Self.wire(defaults)
@@ -257,9 +256,8 @@ struct ToolLaunchHistoryMigrationTests {
         store.flush()
         #expect(defaults.object(forKey: Self.key) == nil)
         #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: raw))
-        let fresh = ToolLaunchHistoryStore(
-            defaults: try #require(UserDefaults(suiteName: suite)), now: { now }
-        )
+        let freshDefaults: UserDefaults = try #require(UserDefaults(suiteName: suite))
+        let fresh = ToolLaunchHistoryStore(defaults: freshDefaults, now: { now })
         #expect(fresh.frecencyScore(for: "live", now: now) == 0)
         fresh.flush()
         #expect(((defaults.persistentDomain(forName: suite) ?? [:]) as NSDictionary).isEqual(to: raw))
@@ -525,7 +523,7 @@ struct ToolLaunchHistoryMigrationTests {
     }
 }
 
-private final class LaunchHistoryWriteProbeDefaults: UserDefaults, @unchecked Sendable {
+private final class LaunchHistoryWriteProbeDefaults: UserDefaults {
     private let probeLock = NSLock()
     private var rejection = false
     private var attempts = 0
@@ -551,7 +549,7 @@ private final class LaunchHistoryWriteProbeDefaults: UserDefaults, @unchecked Se
     }
 }
 
-private final class LaunchHistoryBarrierDefaults: UserDefaults, @unchecked Sendable {
+private final class LaunchHistoryBarrierDefaults: UserDefaults {
     private let probeLock = NSLock()
     private let started = DispatchSemaphore(value: 0)
     private let release = DispatchSemaphore(value: 0)

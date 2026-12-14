@@ -1,7 +1,7 @@
 import Foundation
 
 @MainActor
-struct ToolNavigationActions {
+final class ToolNavigationActions {
     let registry: ToolRegistry
     let viewModel: RootViewModel
     let favorites: FavoritesStore
