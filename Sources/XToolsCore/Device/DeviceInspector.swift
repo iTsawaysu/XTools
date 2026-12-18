@@ -15,7 +15,10 @@ public enum DeviceInspector {
         interfaceName: String? = nil,
         family: DeviceNetworkAddress.Family = .ipv4
     ) -> DeviceNetworkAddress? {
-        let interfaces = networkInterfaceSnapshots()
+        let interfaces = networkInterfaceSnapshots(
+            targetFamily: family,
+            targetInterfaceName: interfaceName
+        )
         guard let interfaceName else {
             return selectPreferredLocalNetworkAddress(from: interfaces, family: family)
         }
@@ -86,7 +89,10 @@ public enum DeviceInspector {
         return nil
     }
 
-    private static func networkInterfaceSnapshots() -> [NetworkInterfaceSnapshot] {
+    private static func networkInterfaceSnapshots(
+        targetFamily: DeviceNetworkAddress.Family? = nil,
+        targetInterfaceName: String? = nil
+    ) -> [NetworkInterfaceSnapshot] {
         var interfaces: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&interfaces) == 0, let firstInterface = interfaces else {
             return []
@@ -99,33 +105,75 @@ public enum DeviceInspector {
         while let current = pointer {
             defer { pointer = current.pointee.ifa_next }
 
+            let flags = Int32(current.pointee.ifa_flags)
+            guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0 else {
+                continue
+            }
+
             guard let socketAddress = current.pointee.ifa_addr,
                   let family = DeviceNetworkAddress.Family(socketFamily: socketAddress.pointee.sa_family) else {
                 continue
             }
-
-            let length = socketLength(for: socketAddress.pointee.sa_family)
-            guard socketAddress.pointee.sa_len >= length else { continue }
-            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            let status = getnameinfo(socketAddress, length, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
-            guard status == 0 else {
+            if let targetFamily, family != targetFamily {
                 continue
             }
 
-            let flags = Int32(current.pointee.ifa_flags)
+            guard let namePointer = current.pointee.ifa_name else {
+                continue
+            }
+            if let targetInterfaceName {
+                let matchesName = targetInterfaceName.withCString { targetCString in
+                    strcmp(namePointer, targetCString) == 0
+                }
+                guard matchesName else { continue }
+            }
+
+            let length = socketLength(for: socketAddress.pointee.sa_family)
+            guard socketAddress.pointee.sa_len >= length else { continue }
+            guard let address = numericHostAddress(from: socketAddress, family: family) else {
+                continue
+            }
+
             snapshots.append(
                 NetworkInterfaceSnapshot(
-                    name: String(cString: current.pointee.ifa_name),
+                    name: String(cString: namePointer),
                     family: family,
-                    address: stringFromCStringBuffer(host),
+                    address: address,
                     prefixLength: prefixLength(from: current.pointee.ifa_netmask, family: socketAddress.pointee.sa_family),
-                    isUp: flags & IFF_UP != 0,
-                    isLoopback: flags & IFF_LOOPBACK != 0
+                    isUp: true,
+                    isLoopback: false
                 )
             )
         }
 
         return snapshots
+    }
+
+    private static func numericHostAddress(
+        from socketAddress: UnsafePointer<sockaddr>,
+        family: DeviceNetworkAddress.Family
+    ) -> String? {
+        let raw = UnsafeRawPointer(socketAddress)
+        switch family {
+        case .ipv4:
+            var addr = raw.loadUnaligned(as: sockaddr_in.self).sin_addr
+            return withUnsafeTemporaryAllocation(of: CChar.self, capacity: Int(INET_ADDRSTRLEN)) { buffer in
+                guard let base = buffer.baseAddress,
+                      inet_ntop(AF_INET, &addr, base, socklen_t(INET_ADDRSTRLEN)) != nil else {
+                    return nil
+                }
+                return String(cString: base)
+            }
+        case .ipv6:
+            var addr = raw.loadUnaligned(as: sockaddr_in6.self).sin6_addr
+            return withUnsafeTemporaryAllocation(of: CChar.self, capacity: Int(INET6_ADDRSTRLEN)) { buffer in
+                guard let base = buffer.baseAddress,
+                      inet_ntop(AF_INET6, &addr, base, socklen_t(INET6_ADDRSTRLEN)) != nil else {
+                    return nil
+                }
+                return String(cString: base)
+            }
+        }
     }
 
     private static func socketLength(for family: sa_family_t) -> socklen_t {

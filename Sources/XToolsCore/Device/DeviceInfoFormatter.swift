@@ -1,7 +1,7 @@
 import Foundation
 
-public struct DeviceNetworkAddress: Equatable {
-    public enum Family: Equatable {
+public struct DeviceNetworkAddress: Equatable, Sendable {
+    public enum Family: Equatable, Sendable {
         case ipv4
         case ipv6
     }

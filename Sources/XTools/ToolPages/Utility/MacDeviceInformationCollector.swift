@@ -2,35 +2,83 @@ import AppKit
 import Darwin
 import XToolsCore
 import Foundation
+import SystemConfiguration
 
 @MainActor
 enum MacDeviceInformationCollector {
-    private static let hostQueue = DispatchQueue(label: "XTools.DeviceInformation.Host", qos: .utility)
+    private static let hostQueue = DispatchQueue(label: "XTools.DeviceInformation.Host", qos: .userInitiated)
 
-    static func capture() async -> DeviceInformationSnapshot {
-        let names: (device: String?, host: String?) = await withCheckedContinuation { continuation in
-            hostQueue.async {
-                let host = Host.current()
-                continuation.resume(returning: (host.localizedName, host.name))
-            }
-        }
+    private struct StaticHardwareIdentity: Sendable {
+        let operatingSystemVersion: String
+        let architecture: String
+        let machineModel: String?
+        let cpuName: String?
+        let processorCount: Int
+        let physicalMemory: UInt64
+    }
+
+    private struct DynamicHostSnapshot: Sendable {
+        let deviceName: String?
+        let hostName: String?
+        let localNetworkAddress: DeviceNetworkAddress?
+    }
+
+    private static let staticHardware: StaticHardwareIdentity = {
         let process = ProcessInfo.processInfo
-        let screens = NSScreen.screens
-
-        return DeviceInformationSnapshot(
+        return StaticHardwareIdentity(
             operatingSystemVersion: normalizedOperatingSystemVersion(process.operatingSystemVersionString),
             architecture: architectureName,
             machineModel: sysctlString("hw.model"),
             cpuName: sysctlString("machdep.cpu.brand_string"),
-            deviceName: names.device,
-            hostName: names.host,
-            timeZoneIdentifier: TimeZone.current.identifier,
             processorCount: process.processorCount,
-            physicalMemory: process.physicalMemory,
+            physicalMemory: process.physicalMemory
+        )
+    }()
+
+    static func capture() async -> DeviceInformationSnapshot {
+        // 使用本地 SystemConfiguration + POSIX gethostname 替代已废弃且会触发同步
+        // mDNS/DNS 查询的 Host.current()，同时将网卡枚举移出主线程。
+        let dynamic: DynamicHostSnapshot = await withCheckedContinuation { continuation in
+            hostQueue.async {
+                let deviceName = (SCDynamicStoreCopyComputerName(nil, nil) as String?)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let hostName = posixHostName()
+                let address = DeviceInspector.localNetworkAddress(family: .ipv4)
+                continuation.resume(returning: DynamicHostSnapshot(
+                    deviceName: deviceName?.isEmpty == false ? deviceName : nil,
+                    hostName: hostName,
+                    localNetworkAddress: address
+                ))
+            }
+        }
+        let process = ProcessInfo.processInfo
+        let screens = NSScreen.screens
+        let hardware = staticHardware
+
+        return DeviceInformationSnapshot(
+            operatingSystemVersion: hardware.operatingSystemVersion,
+            architecture: hardware.architecture,
+            machineModel: hardware.machineModel,
+            cpuName: hardware.cpuName,
+            deviceName: dynamic.deviceName,
+            hostName: dynamic.hostName,
+            timeZoneIdentifier: TimeZone.current.identifier,
+            processorCount: hardware.processorCount,
+            physicalMemory: hardware.physicalMemory,
             systemUptime: process.systemUptime,
-            localNetworkAddress: DeviceInspector.localNetworkAddress(family: .ipv4),
+            localNetworkAddress: dynamic.localNetworkAddress,
             displays: screens.map(Self.displaySnapshot)
         )
+    }
+
+    private nonisolated static func posixHostName() -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXHOSTNAMELEN) + 1)
+        guard gethostname(&buffer, buffer.count - 1) == 0 else {
+            return nil
+        }
+        let value = DeviceInspector.stringFromCStringBuffer(buffer)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
     }
 
     private static func normalizedOperatingSystemVersion(_ raw: String) -> String {
