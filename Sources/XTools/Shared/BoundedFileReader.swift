@@ -11,13 +11,19 @@ enum BoundedFileReader {
         try Task.checkCancellation()
         guard maxBytes >= 0 else { throw ReadError.tooLarge }
 
-        return try withRegularFile(at: url) { handle, _ in
+        return try withRegularFile(at: url) { handle, fileSize in
+            if fileSize > Int64(maxBytes) {
+                throw ReadError.tooLarge
+            }
+            let ioChunkSize = 1_024 * 1_024
             var data = Data()
-            data.reserveCapacity(min(maxBytes, 64 * 1024))
+            if fileSize > 0 {
+                data.reserveCapacity(min(maxBytes, Int(fileSize)))
+            }
             while true {
                 try Task.checkCancellation()
                 let remaining = maxBytes - data.count
-                let chunkSize = remaining < 64 * 1024 ? remaining + 1 : 64 * 1024
+                let chunkSize = remaining < ioChunkSize ? remaining + 1 : ioChunkSize
                 guard let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty else {
                     try Task.checkCancellation()
                     return data

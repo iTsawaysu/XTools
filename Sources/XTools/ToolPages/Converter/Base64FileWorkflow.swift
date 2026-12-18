@@ -110,17 +110,13 @@ enum Base64FileWorkflow {
     ) async -> Result<Base64Conversion.FilePayload, Base64FileWorkflowFailure> {
         await runDetached {
             do {
-                let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-                let encodedPayload = try encodedPayload(in: trimmed)
-                guard Base64Conversion.decodedByteCountUpperBound(forBase64Payload: encodedPayload) <= maxDecodedBytes else {
-                    return .failure(.decodedTooLarge(maxBytes: maxDecodedBytes))
-                }
-
-                let payload = try Base64Conversion.decodeFilePayload(trimmed)
-                guard payload.data.count <= maxDecodedBytes else {
-                    return .failure(.decodedTooLarge(maxBytes: maxDecodedBytes))
-                }
+                let payload = try Base64Conversion.decodeFilePayload(
+                    input,
+                    maxDecodedBytes: maxDecodedBytes
+                )
                 return .success(payload)
+            } catch Base64Conversion.BoundedDecodeError.decodedTooLarge {
+                return .failure(.decodedTooLarge(maxBytes: maxDecodedBytes))
             } catch let failure as Base64FileWorkflowFailure {
                 return .failure(failure)
             } catch {
@@ -258,14 +254,6 @@ enum Base64FileWorkflow {
         return Base64Conversion.fileType(forMIMEType: selection.mimeType)?.fileExtension
             ?? Base64Conversion.inferredFileType(for: selection.data)?.fileExtension
             ?? "bin"
-    }
-
-    private static func encodedPayload(in trimmed: String) throws -> String {
-        if Base64Conversion.hasDataURLPrefix(trimmed) {
-            return try Base64Conversion.parseDataURL(trimmed).base64Payload
-        } else {
-            return trimmed
-        }
     }
 }
 
@@ -731,18 +719,18 @@ final class Base64FileWorkflowSession: ObservableObject {
     func decodeReverseInput(
         processor: Base64FileWorkflowProcessing = Base64FileWorkflowLive()
     ) -> Task<Void, Never>? {
-        let trimmed = reverseInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard Base64Conversion.containsNonWhitespace(reverseInput) else {
             clearReverse()
             return nil
         }
 
         let generation = beginDecodeAttempt(.manualInput)
         mutate { $0.reverseInputDirty = false }
+        let input = reverseInput
 
         return Task {
             defer { finishDecodeAttempt(.manualInput, generation: generation) }
-            await decodeText(trimmed, source: .manualInput,
+            await decodeText(input, source: .manualInput,
                              defaultOutputFileName: "download", processor: processor, generation: generation)
         }
     }
@@ -914,12 +902,11 @@ final class Base64FileWorkflowSession: ObservableObject {
             }
             return
         }
-        let trimmed = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard Base64Conversion.containsNonWhitespace(input.text) else {
             mutate { $0.setReverseError(Base64FileWorkflowFailure.invalidPayload.errorDescription) }
             return
         }
-        await decodeText(trimmed, source: .encodedTextFile(fileName: input.fileName),
+        await decodeText(input.text, source: .encodedTextFile(fileName: input.fileName),
                          defaultOutputFileName: defaultImportedOutputName(for: input.fileName), processor: processor,
                          generation: generation)
     }

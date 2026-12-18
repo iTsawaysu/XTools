@@ -173,6 +173,47 @@ struct PerformanceOptimizationRegressionTests {
         #expect(lcsProbedCount > 20, "Expected at least 20 trials to exercise the bit-parallel LCS probe")
     }
 
+    // MARK: - 3. Base64 单遍零放大解码边界（Unicode 空白 / URL-safe / 截断上限 / Data URL）
+
+    @Test func base64SinglePassDecoderCoversWhitespaceURLSafePaddingAndBounds() throws {
+        let samples: [Data] = [
+            Data(),
+            Data([0x00]),
+            Data([0xFF, 0xFE]),
+            Data("Hello, XTools 100x!".utf8),
+            Data((0..<1027).map { UInt8($0 & 0xFF) })
+        ]
+        for raw in samples {
+            let std = raw.base64EncodedString()
+            // 混入 ASCII 空白、不间断空格 U+00A0 与中文全角空格 U+3000
+            let withUnicodeWS = " \t\n\u{00A0}" + std.prefix(4) + "\u{3000}\r\n" + std.dropFirst(4) + " \u{00A0}"
+            #expect(try Base64Conversion.decodeData(withUnicodeWS) == raw)
+
+            let urlSafeUnpadded = Base64Conversion.encodeBase64URL(raw)
+            #expect(try Base64Conversion.decodeData(urlSafeUnpadded) == raw)
+            #expect(try Base64Conversion.decodeBase64URLData(urlSafeUnpadded) == raw)
+
+            let dataURL = "  DATA:image/png;charset=utf-8;base64,\n\(std)\n"
+            let payload = try Base64Conversion.decodeFilePayload(dataURL, maxDecodedBytes: raw.count)
+            #expect(payload.data == raw)
+            #expect(payload.mimeType == "image/png;charset=utf-8")
+        }
+
+        // 超出上限在写出前即中止
+        let encoded12 = Data(repeating: 0x41, count: 12).base64EncodedString()
+        #expect(throws: Base64Conversion.BoundedDecodeError.decodedTooLarge) {
+            _ = try Base64Conversion.decodeFilePayload(encoded12, maxDecodedBytes: 11)
+        }
+        // 非法非 ASCII 字符必须报错
+        #expect(throws: Base64Conversion.ConversionError.invalidBase64) {
+            _ = try Base64Conversion.decodeData("SGVs中文bG8=")
+        }
+        // padding 后出现有效字符必须报错
+        #expect(throws: Base64Conversion.ConversionError.invalidBase64) {
+            _ = try Base64Conversion.decodeData("SGVs=bG8=")
+        }
+    }
+
     // MARK: - Helpers
 
     private static func naiveLCSLength<T: Equatable>(_ a: [T], _ b: [T]) -> Int {

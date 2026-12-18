@@ -142,22 +142,15 @@ public enum Base64Conversion {
         ((max(0, characterCount) + 3) / 4) * 3
     }
 
-    public static func decodedByteCountUpperBound(forBase64Payload payload: String) -> Int {
-        let characterCount = payload.reduce(0) { count, character in
-            character.isWhitespace ? count : count + 1
-        }
-        var paddingCount = 0
-        for character in payload.reversed() {
-            if character.isWhitespace {
-                continue
-            }
-            guard character == "=", paddingCount < 2 else {
-                break
-            }
-            paddingCount += 1
-        }
+    package enum BoundedDecodeError: Error, Equatable {
+        case decodedTooLarge
+    }
 
-        return max(0, decodedByteCountUpperBound(forBase64CharacterCount: characterCount) - min(paddingCount, 2))
+    public static func decodedByteCountUpperBound(forBase64Payload payload: String) -> Int {
+        var mutable = payload
+        return mutable.withUTF8 { bytes in
+            decodedByteCountUpperBound(utf8: bytes, range: 0..<bytes.count)
+        }
     }
 
     public static func encodedOutputPreview(
@@ -270,14 +263,32 @@ public enum Base64Conversion {
     }
 
     public static func decodeFilePayload(_ value: String) throws -> FilePayload {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let dataURL = hasDataURLPrefix(trimmed) ? try parseDataURL(trimmed) : nil
-        let data = try decodeData(dataURL?.base64Payload ?? trimmed)
-        let resolvedType = dataURL.flatMap { fileType(forMIMEType: $0.mimeType) } ?? inferredFileType(for: data)
-        let mimeType = dataURL?.mimeType ?? resolvedType?.mimeType ?? "application/octet-stream"
-        let fileExtension = resolvedType?.fileExtension ?? "bin"
+        try decodeFilePayload(value, maxDecodedBytes: nil)
+    }
 
-        return FilePayload(data: data, mimeType: mimeType, fileExtension: fileExtension)
+    package static func decodeFilePayload(_ value: String, maxDecodedBytes: Int?) throws -> FilePayload {
+        var mutable = value
+        return try mutable.withUTF8 { bytes in
+            let trimmedRange = trimmedUTF8Range(in: bytes)
+            let dataURLMimeType: String?
+            let payloadRange: Range<Int>
+
+            if hasDataURLPrefix(utf8: bytes, start: trimmedRange.lowerBound, end: trimmedRange.upperBound) {
+                let parsed = try parseDataURLMetadata(utf8: bytes, range: trimmedRange)
+                dataURLMimeType = parsed.mimeType
+                payloadRange = parsed.payloadRange
+            } else {
+                dataURLMimeType = nil
+                payloadRange = trimmedRange
+            }
+
+            let data = try decodeUTF8Range(bytes, range: payloadRange, maxDecodedBytes: maxDecodedBytes)
+            let resolvedType = dataURLMimeType.flatMap { fileType(forMIMEType: $0) } ?? inferredFileType(for: data)
+            let mimeType = dataURLMimeType ?? resolvedType?.mimeType ?? "application/octet-stream"
+            let fileExtension = resolvedType?.fileExtension ?? "bin"
+
+            return FilePayload(data: data, mimeType: mimeType, fileExtension: fileExtension)
+        }
     }
 
     public static func inferredFileType(for data: Data) -> FileType? {
@@ -343,42 +354,10 @@ public enum Base64Conversion {
     }
 
     public static func decodeData(_ value: String) throws -> Data {
-        // Ignore Unicode whitespace and normalize the alphabet and trailing padding in one buffer.
-        let padding = UInt8(ascii: "=")
-        var encoded = Data(count: value.utf8.count + 2)
-        let count = try encoded.withUnsafeMutableBytes { storage in
-            let bytes = storage.bindMemory(to: UInt8.self)
-            var sawPadding = false
-            var count = 0
-            for character in value where !character.isWhitespace {
-                guard let byte = character.asciiValue else { throw ConversionError.invalidBase64 }
-                if byte == padding {
-                    sawPadding = true
-                    continue
-                }
-                guard !sawPadding else { throw ConversionError.invalidBase64 }
-
-                let mapped: UInt8
-                switch byte {
-                case UInt8(ascii: "-"): mapped = UInt8(ascii: "+")
-                case UInt8(ascii: "_"): mapped = UInt8(ascii: "/")
-                default: mapped = byte
-                }
-                guard isBase64Alphabet(mapped) else { throw ConversionError.invalidBase64 }
-                bytes[count] = mapped
-                count += 1
-            }
-            guard count % 4 != 1 else { throw ConversionError.invalidBase64 }
-            while !count.isMultiple(of: 4) {
-                bytes[count] = padding
-                count += 1
-            }
-            return count
+        var mutable = value
+        return try mutable.withUTF8 { bytes in
+            try decodeUTF8Range(bytes, range: 0..<bytes.count, maxDecodedBytes: nil)
         }
-        if count == 0 { return Data() }
-        encoded.count = count
-        guard let data = Data(base64Encoded: encoded) else { throw ConversionError.invalidBase64 }
-        return data
     }
 
     public static func encodeBase64URL(_ data: Data) -> String {
@@ -389,28 +368,395 @@ public enum Base64Conversion {
     }
 
     public static func decodeBase64URLData(_ value: String) throws -> Data {
-        guard value.utf8.allSatisfy({ byte in
-            (0x41...0x5A).contains(byte)
-            || (0x61...0x7A).contains(byte)
-            || (0x30...0x39).contains(byte)
-            || byte == UInt8(ascii: "-")
-            || byte == UInt8(ascii: "_")
-        }) else {
-            throw ConversionError.invalidBase64
+        var mutable = value
+        return try mutable.withUTF8 { bytes in
+            let count = bytes.count
+            guard count % 4 != 1 else { throw ConversionError.invalidBase64 }
+            if count == 0 { return Data() }
+
+            let outputCount = (count / 4) * 3 + (count % 4 == 2 ? 1 : (count % 4 == 3 ? 2 : 0))
+            var output = Data(count: outputCount)
+            try output.withUnsafeMutableBytes { dstStorage in
+                let dst = dstStorage.bindMemory(to: UInt8.self)
+                try base64URLDecodeTable.withUnsafeBufferPointer { table in
+                    var i = 0
+                    var outIdx = 0
+                    while i + 4 <= count {
+                        let v0 = Int32(table[Int(bytes[i])])
+                        let v1 = Int32(table[Int(bytes[i + 1])])
+                        let v2 = Int32(table[Int(bytes[i + 2])])
+                        let v3 = Int32(table[Int(bytes[i + 3])])
+                        guard (v0 | v1 | v2 | v3) >= 0 else {
+                            throw ConversionError.invalidBase64
+                        }
+                        let word = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3
+                        dst[outIdx] = UInt8(truncatingIfNeeded: word >> 16)
+                        dst[outIdx + 1] = UInt8(truncatingIfNeeded: word >> 8)
+                        dst[outIdx + 2] = UInt8(truncatingIfNeeded: word)
+                        outIdx += 3
+                        i += 4
+                    }
+                    let rem = count - i
+                    if rem == 2 {
+                        let v0 = Int32(table[Int(bytes[i])])
+                        let v1 = Int32(table[Int(bytes[i + 1])])
+                        guard (v0 | v1) >= 0 else { throw ConversionError.invalidBase64 }
+                        dst[outIdx] = UInt8(truncatingIfNeeded: (v0 << 2) | (v1 >> 4))
+                    } else if rem == 3 {
+                        let v0 = Int32(table[Int(bytes[i])])
+                        let v1 = Int32(table[Int(bytes[i + 1])])
+                        let v2 = Int32(table[Int(bytes[i + 2])])
+                        guard (v0 | v1 | v2) >= 0 else { throw ConversionError.invalidBase64 }
+                        dst[outIdx] = UInt8(truncatingIfNeeded: (v0 << 2) | (v1 >> 4))
+                        dst[outIdx + 1] = UInt8(truncatingIfNeeded: (v1 << 4) | (v2 >> 2))
+                    }
+                }
+            }
+            return output
+        }
+    }
+
+    // -1: 非法 ASCII, -2: ASCII 空白, -3: '=' padding, -4: 非 ASCII (>=0x80，走 Unicode 空白慢路径), 0...63: Base64 值
+    private static let flexibleDecodeTable: [Int8] = {
+        var table = [Int8](repeating: -1, count: 256)
+        for i in 0..<26 { table[Int(UInt8(ascii: "A")) + i] = Int8(i) }
+        for i in 0..<26 { table[Int(UInt8(ascii: "a")) + i] = Int8(26 + i) }
+        for i in 0..<10 { table[Int(UInt8(ascii: "0")) + i] = Int8(52 + i) }
+        table[Int(UInt8(ascii: "+"))] = 62
+        table[Int(UInt8(ascii: "-"))] = 62
+        table[Int(UInt8(ascii: "/"))] = 63
+        table[Int(UInt8(ascii: "_"))] = 63
+        table[0x09] = -2 // \t
+        table[0x0A] = -2 // \n
+        table[0x0B] = -2 // \v
+        table[0x0C] = -2 // \f
+        table[0x0D] = -2 // \r
+        table[0x20] = -2 // space
+        table[Int(UInt8(ascii: "="))] = -3
+        for byte in 0x80...0xFF { table[byte] = -4 }
+        return table
+    }()
+
+    private static let base64URLDecodeTable: [Int8] = {
+        var table = [Int8](repeating: -1, count: 256)
+        for i in 0..<26 { table[Int(UInt8(ascii: "A")) + i] = Int8(i) }
+        for i in 0..<26 { table[Int(UInt8(ascii: "a")) + i] = Int8(26 + i) }
+        for i in 0..<10 { table[Int(UInt8(ascii: "0")) + i] = Int8(52 + i) }
+        table[Int(UInt8(ascii: "-"))] = 62
+        table[Int(UInt8(ascii: "_"))] = 63
+        return table
+    }()
+
+    package static func containsNonWhitespace(_ value: String) -> Bool {
+        var mutable = value
+        return mutable.withUTF8 { bytes in
+            let range = trimmedUTF8Range(in: bytes)
+            return range.lowerBound < range.upperBound
+        }
+    }
+
+    private static func decodeUTF8Range(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        range: Range<Int>,
+        maxDecodedBytes: Int?
+    ) throws -> Data {
+        let start = range.lowerBound
+        let end = range.upperBound
+        guard start < end else { return Data() }
+
+        let maxOut = maxDecodedBytes ?? Int.max
+        let rawSpan = end - start
+        let estimatedCap = min(maxOut, ((rawSpan + 3) / 4) * 3)
+        var output = Data(count: max(0, estimatedCap))
+
+        let written = try output.withUnsafeMutableBytes { dstStorage -> Int in
+            let dst = dstStorage.bindMemory(to: UInt8.self)
+            return try flexibleDecodeTable.withUnsafeBufferPointer { table in
+                var i = start
+                var outIdx = 0
+                var acc: UInt32 = 0
+                var rem = 0
+                var sawPadding = false
+
+                while i < end {
+                    if !sawPadding && rem == 0 {
+                        // 热路径：每次直接将 4 个 Base64 字节打包为 3 个原始字节，单条件分支。
+                        while i + 4 <= end && outIdx + 3 <= maxOut {
+                            let v0 = Int32(table[Int(bytes[i])])
+                            let v1 = Int32(table[Int(bytes[i + 1])])
+                            let v2 = Int32(table[Int(bytes[i + 2])])
+                            let v3 = Int32(table[Int(bytes[i + 3])])
+                            if (v0 | v1 | v2 | v3) >= 0 {
+                                let word = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3
+                                dst[outIdx] = UInt8(truncatingIfNeeded: word >> 16)
+                                dst[outIdx + 1] = UInt8(truncatingIfNeeded: word >> 8)
+                                dst[outIdx + 2] = UInt8(truncatingIfNeeded: word)
+                                outIdx += 3
+                                i += 4
+                                continue
+                            }
+                            break
+                        }
+                        if i >= end { break }
+                    }
+
+                    let b = bytes[i]
+                    let v = Int32(table[Int(b)])
+                    if v >= 0 {
+                        guard !sawPadding else { throw ConversionError.invalidBase64 }
+                        acc = (acc << 6) | UInt32(bitPattern: v)
+                        rem += 1
+                        if rem == 4 {
+                            guard outIdx + 3 <= maxOut else { throw BoundedDecodeError.decodedTooLarge }
+                            dst[outIdx] = UInt8(truncatingIfNeeded: acc >> 16)
+                            dst[outIdx + 1] = UInt8(truncatingIfNeeded: acc >> 8)
+                            dst[outIdx + 2] = UInt8(truncatingIfNeeded: acc)
+                            outIdx += 3
+                            acc = 0
+                            rem = 0
+                        }
+                        i += 1
+                    } else if v == -2 {
+                        i += 1
+                    } else if v == -3 {
+                        sawPadding = true
+                        i += 1
+                    } else if v == -4 {
+                        guard let (scalar, len) = decodeUTF8Scalar(in: bytes, at: i, end: end),
+                              scalar.properties.isWhitespace else {
+                            throw ConversionError.invalidBase64
+                        }
+                        i += len
+                    } else {
+                        throw ConversionError.invalidBase64
+                    }
+                }
+
+                switch rem {
+                case 0:
+                    return outIdx
+                case 1:
+                    throw ConversionError.invalidBase64
+                case 2:
+                    guard outIdx + 1 <= maxOut else { throw BoundedDecodeError.decodedTooLarge }
+                    dst[outIdx] = UInt8(truncatingIfNeeded: acc >> 4)
+                    return outIdx + 1
+                case 3:
+                    guard outIdx + 2 <= maxOut else { throw BoundedDecodeError.decodedTooLarge }
+                    dst[outIdx] = UInt8(truncatingIfNeeded: acc >> 10)
+                    dst[outIdx + 1] = UInt8(truncatingIfNeeded: acc >> 2)
+                    return outIdx + 2
+                default:
+                    throw ConversionError.invalidBase64
+                }
+            }
         }
 
-        var base64 = value
-            .replacingOccurrences(of: "-", with: "+")
-            .replacingOccurrences(of: "_", with: "/")
+        if written == 0 { return Data() }
+        if written != output.count { output.count = written }
+        return output
+    }
 
-        while base64.count % 4 != 0 {
-            base64.append("=")
+    private static func decodedByteCountUpperBound(
+        utf8 bytes: UnsafeBufferPointer<UInt8>,
+        range: Range<Int>
+    ) -> Int {
+        var characterCount = 0
+        var i = range.lowerBound
+        let end = range.upperBound
+
+        flexibleDecodeTable.withUnsafeBufferPointer { table in
+            while i < end {
+                let b = bytes[i]
+                let v = table[Int(b)]
+                if v == -2 {
+                    i += 1
+                } else if v == -4 {
+                    if let (scalar, len) = decodeUTF8Scalar(in: bytes, at: i, end: end) {
+                        if !scalar.properties.isWhitespace {
+                            characterCount += 1
+                        }
+                        i += len
+                    } else {
+                        characterCount += 1
+                        i += 1
+                    }
+                } else {
+                    characterCount += 1
+                    i += 1
+                }
+            }
         }
 
-        guard let data = Data(base64Encoded: base64) else {
-            throw ConversionError.invalidBase64
+        var paddingCount = 0
+        var r = end
+        while r > range.lowerBound && paddingCount < 2 {
+            let b = bytes[r - 1]
+            if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
+                r -= 1
+                continue
+            }
+            if b >= 0x80 {
+                if let (scalar, len) = decodeUTF8ScalarEnding(in: bytes, before: r, start: range.lowerBound),
+                   scalar.properties.isWhitespace {
+                    r -= len
+                    continue
+                }
+                break
+            }
+            if b == UInt8(ascii: "=") {
+                paddingCount += 1
+                r -= 1
+            } else {
+                break
+            }
         }
-        return data
+
+        return max(0, decodedByteCountUpperBound(forBase64CharacterCount: characterCount) - min(paddingCount, 2))
+    }
+
+    private static func trimmedUTF8Range(in bytes: UnsafeBufferPointer<UInt8>) -> Range<Int> {
+        var start = 0
+        var end = bytes.count
+        while start < end {
+            let b = bytes[start]
+            if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
+                start += 1
+            } else if b >= 0x80,
+                      let (scalar, len) = decodeUTF8Scalar(in: bytes, at: start, end: end),
+                      scalar.properties.isWhitespace {
+                start += len
+            } else {
+                break
+            }
+        }
+        while end > start {
+            let b = bytes[end - 1]
+            if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
+                end -= 1
+            } else if b >= 0x80,
+                      let (scalar, len) = decodeUTF8ScalarEnding(in: bytes, before: end, start: start),
+                      scalar.properties.isWhitespace {
+                end -= len
+            } else {
+                break
+            }
+        }
+        return start..<end
+    }
+
+    private static func hasDataURLPrefix(
+        utf8 bytes: UnsafeBufferPointer<UInt8>,
+        start: Int,
+        end: Int
+    ) -> Bool {
+        guard end - start >= 5 else { return false }
+        return (bytes[start] | 0x20) == UInt8(ascii: "d")
+            && (bytes[start + 1] | 0x20) == UInt8(ascii: "a")
+            && (bytes[start + 2] | 0x20) == UInt8(ascii: "t")
+            && (bytes[start + 3] | 0x20) == UInt8(ascii: "a")
+            && bytes[start + 4] == UInt8(ascii: ":")
+    }
+
+    private static func parseDataURLMetadata(
+        utf8 bytes: UnsafeBufferPointer<UInt8>,
+        range: Range<Int>
+    ) throws -> (mimeType: String, payloadRange: Range<Int>) {
+        var commaIndex: Int?
+        var i = range.lowerBound + 5
+        while i < range.upperBound {
+            if bytes[i] == UInt8(ascii: ",") {
+                commaIndex = i
+                break
+            }
+            i += 1
+        }
+        guard let comma = commaIndex else {
+            throw ConversionError.invalidDataURL
+        }
+
+        let metadataBytes = UnsafeBufferPointer(
+            rebasing: bytes[(range.lowerBound + 5)..<comma]
+        )
+        let metadata = String(decoding: metadataBytes, as: UTF8.self)
+        let metadataParts = metadata
+            .split(separator: ";", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        let mediaTypeHead = metadataParts.first ?? ""
+        var mediaTypeParameters: [String] = []
+        var isBase64 = false
+
+        for part in metadataParts.dropFirst() {
+            if part == "base64" {
+                isBase64 = true
+            } else if !part.isEmpty {
+                mediaTypeParameters.append(part)
+            }
+        }
+
+        guard isBase64 else {
+            throw ConversionError.invalidDataURL
+        }
+
+        let normalizedMimeType = if mediaTypeHead.isEmpty {
+            mediaTypeParameters.isEmpty
+                ? "text/plain;charset=us-ascii"
+                : "text/plain;\(mediaTypeParameters.joined(separator: ";"))"
+        } else {
+            ([mediaTypeHead] + mediaTypeParameters).joined(separator: ";")
+        }
+
+        return (normalizedMimeType, (comma + 1)..<range.upperBound)
+    }
+
+    private static func decodeUTF8Scalar(
+        in bytes: UnsafeBufferPointer<UInt8>,
+        at index: Int,
+        end: Int
+    ) -> (Unicode.Scalar, Int)? {
+        let b0 = bytes[index]
+        if b0 < 0xC2 { return nil }
+        if b0 < 0xE0 {
+            guard index + 2 <= end else { return nil }
+            let b1 = bytes[index + 1]
+            guard (b1 & 0xC0) == 0x80 else { return nil }
+            let cp = (UInt32(b0 & 0x1F) << 6) | UInt32(b1 & 0x3F)
+            return Unicode.Scalar(cp).map { ($0, 2) }
+        }
+        if b0 < 0xF0 {
+            guard index + 3 <= end else { return nil }
+            let b1 = bytes[index + 1], b2 = bytes[index + 2]
+            guard (b1 & 0xC0) == 0x80, (b2 & 0xC0) == 0x80 else { return nil }
+            let cp = (UInt32(b0 & 0x0F) << 12) | (UInt32(b1 & 0x3F) << 6) | UInt32(b2 & 0x3F)
+            guard cp >= 0x800 else { return nil }
+            return Unicode.Scalar(cp).map { ($0, 3) }
+        }
+        if b0 <= 0xF4 {
+            guard index + 4 <= end else { return nil }
+            let b1 = bytes[index + 1], b2 = bytes[index + 2], b3 = bytes[index + 3]
+            guard (b1 & 0xC0) == 0x80, (b2 & 0xC0) == 0x80, (b3 & 0xC0) == 0x80 else { return nil }
+            let cp = (UInt32(b0 & 0x07) << 18) | (UInt32(b1 & 0x3F) << 12) | (UInt32(b2 & 0x3F) << 6) | UInt32(b3 & 0x3F)
+            guard cp >= 0x10000, cp <= 0x10FFFF else { return nil }
+            return Unicode.Scalar(cp).map { ($0, 4) }
+        }
+        return nil
+    }
+
+    private static func decodeUTF8ScalarEnding(
+        in bytes: UnsafeBufferPointer<UInt8>,
+        before end: Int,
+        start: Int
+    ) -> (Unicode.Scalar, Int)? {
+        var idx = end - 1
+        var steps = 0
+        while idx > start && (bytes[idx] & 0xC0) == 0x80 && steps < 3 {
+            idx -= 1
+            steps += 1
+        }
+        guard let (scalar, len) = decodeUTF8Scalar(in: bytes, at: idx, end: end), idx + len == end else {
+            return nil
+        }
+        return (scalar, len)
     }
 
     private static func normalizedMIMEType(_ mimeType: String) -> String {
@@ -455,18 +801,5 @@ public enum Base64Conversion {
 
     private static func base64ByteWindow(forCharacterLimit characterLimit: Int) -> Int {
         max(3, ((max(4, characterLimit) + 3) / 4) * 3)
-    }
-
-    private static func isBase64Alphabet(_ byte: UInt8) -> Bool {
-        switch byte {
-        case UInt8(ascii: "A")...UInt8(ascii: "Z"),
-             UInt8(ascii: "a")...UInt8(ascii: "z"),
-             UInt8(ascii: "0")...UInt8(ascii: "9"),
-             UInt8(ascii: "+"),
-             UInt8(ascii: "/"):
-            return true
-        default:
-            return false
-        }
     }
 }
