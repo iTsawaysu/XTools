@@ -216,6 +216,14 @@ struct PerformanceOptimizationRegressionTests {
 
     // MARK: - 6. String.hasNonWhitespaceContent 与 ViewportRangeIndex 精确查询
 
+    @Test func hasNonWhitespaceContentMatchesFoundationTrimming() {
+        let samples = ["", " ", "\t\r\n", "\u{00A0}\u{3000}", "  a", "a  ", "\u{3000}中", "   \n  !"]
+        for sample in samples {
+            let expected = !sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            #expect(sample.hasNonWhitespaceContent == expected, "Mismatch for \(sample.debugDescription)")
+        }
+    }
+
     @Test func viewportRangeIndexMatchesLinearIntersectionWithNestedAndSpanningRanges() {
         var ranges: [IndexTextAreaStyledRange] = []
         // 含一个跨越全文档的超长匹配 + 1,000 个分散匹配 + 嵌套捕获组

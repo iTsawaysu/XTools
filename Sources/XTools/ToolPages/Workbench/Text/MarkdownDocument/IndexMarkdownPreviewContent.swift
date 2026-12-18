@@ -11,7 +11,9 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate {
     private let imageProvider: MarkdownPreviewImageProvider
     private let inlineImageProvider: MarkdownPreviewInlineImageProvider
     private var images: [MarkdownRemoteImageView] = []
+    private var imageRanges: [ObjectIdentifier: NSRange] = [:]
     private var jobs: [Task<Void, Never>] = []
+    private var pendingHeightNotify = false
     private var measuredWidth: CGFloat = 0
     private var measuredHeight: CGFloat = 0
     private var imageWidth: CGFloat { max(0, bounds.width - 28) }
@@ -40,7 +42,21 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate {
         let document = NSMutableAttributedString()
         append(blocks, to: document)
         textView.textStorage?.setAttributedString(document)
+        indexImageAttachmentRanges(in: document)
         loadImages()
+    }
+
+    private func indexImageAttachmentRanges(in document: NSAttributedString) {
+        guard !images.isEmpty else { return }
+        var map: [ObjectIdentifier: NSRange] = [:]
+        map.reserveCapacity(images.count)
+        let fullRange = NSRange(location: 0, length: document.length)
+        document.enumerateAttribute(.attachment, in: fullRange, options: []) { value, range, _ in
+            if let attachment = value as? NSTextAttachment {
+                map[ObjectIdentifier(attachment)] = range
+            }
+        }
+        imageRanges = map
     }
 
     @available(*, unavailable)
@@ -70,21 +86,34 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate {
                     await queue[index].resolve()
                     guard !Task.isCancelled, let self else { return }
                     queue[index].fit(width: imageWidth)
-                    invalidateDocument()
-                    onHeightChange?()
+                    invalidateImageAttachment(queue[index])
                 }
             })
         }
     }
 
-    private func invalidateDocument() {
+    /// 仅对单个图片附件字符位置做局部布局与显示失效，并合批同帧高度变更通知，
+    /// 彻底避免 K 张远程图触发 K 次整文档 `ensureLayout` 冻结主线程。
+    private func invalidateImageAttachment(_ imageView: MarkdownRemoteImageView) {
         measuredHeight = 0
         if let manager = textView.layoutManager {
-            let range = NSRange(location: 0, length: textView.textStorage?.length ?? 0)
-            manager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
-            manager.invalidateDisplay(forCharacterRange: range)
+            let totalLength = textView.textStorage?.length ?? 0
+            let range = imageRanges[ObjectIdentifier(imageView.attachment)]
+                .flatMap { $0.location < totalLength ? NSIntersectionRange($0, NSRange(location: 0, length: totalLength)) : nil }
+                ?? NSRange(location: 0, length: totalLength)
+            if range.length > 0 {
+                manager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+                manager.invalidateDisplay(forCharacterRange: range)
+            }
         }
         needsLayout = true
+        guard !pendingHeightNotify else { return }
+        pendingHeightNotify = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingHeightNotify = false
+            self.onHeightChange?()
+        }
     }
 
     override var fittingSize: NSSize {
@@ -165,19 +194,21 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate {
     }
 
     private func appendItem(_ children: [MarkdownBlock], marker: String, level: Int, to text: NSMutableAttributedString) {
-        let start = text.length
-        append(children, to: text, level: level + 1)
-        if text.length == start { text.append(NSAttributedString(string: "\n")) }
-        let style = (text.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle)?
+        // 先在独立列表项局部缓冲拼装，避免对整篇大文档执行 insert(at:) 搬移。
+        let itemText = NSMutableAttributedString()
+        append(children, to: itemText, level: level + 1)
+        if itemText.length == 0 { itemText.append(NSAttributedString(string: "\n")) }
+        let style = (itemText.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?
             .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
         style.firstLineHeadIndent = CGFloat(level) * IndexClayMarkdownStyle.markerMinWidth
         style.headIndent = max(style.firstLineHeadIndent + IndexClayMarkdownStyle.markerMinWidth,
                                style.firstLineHeadIndent + (marker as NSString).size(withAttributes: [.font: ToolFonts.bodyLarge]).width + 5)
         style.tabStops = [NSTextTab(textAlignment: .left, location: style.headIndent)]
-        text.insert(NSAttributedString(string: marker + "\t", attributes: [
+        itemText.insert(NSAttributedString(string: marker + "\t", attributes: [
             .font: ToolFonts.bodyLarge, .foregroundColor: IndexClayMarkdownStyle.textColor
-        ]), at: start)
-        text.addAttribute(.paragraphStyle, value: style, range: text.mutableString.paragraphRange(for: NSRange(location: start, length: 0)))
+        ]), at: 0)
+        itemText.addAttribute(.paragraphStyle, value: style, range: itemText.mutableString.paragraphRange(for: NSRange(location: 0, length: 0)))
+        text.append(itemText)
     }
 
     private func appendTable(rows: [MarkdownTableRow], alignments: [MarkdownTableColumnAlignment],

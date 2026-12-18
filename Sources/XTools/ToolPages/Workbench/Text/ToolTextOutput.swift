@@ -73,7 +73,10 @@ final class ToolTextOutput: ToolSurface {
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
         if let highlighting {
-            highlighting.contentChanged(text: text, syntax: text.count <= 200_000 ? .json : nil)
+            let utf8Count = text.utf8.count
+            let withinHighlightLimit = utf8Count <= 200_000
+                || (utf8Count <= 800_000 && text.count <= 200_000)
+            highlighting.contentChanged(text: text, syntax: withinHighlightLimit ? .json : nil)
             (scroll as? IndexTextAreaScrollView)?.lineNumberGutter?.refresh()
         }
         needsLayout = true

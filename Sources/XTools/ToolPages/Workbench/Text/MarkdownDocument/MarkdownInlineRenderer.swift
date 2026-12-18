@@ -10,7 +10,7 @@ import AppKit
 
 /// 字体属性的字段级组合：nil/false 表示从外层继承。
 /// 语义与上游 FontProperties 一致，只是不借助 AttributeContainer 延后解析。
-struct MarkdownFontProperties: Sendable, Equatable {
+struct MarkdownFontProperties: Sendable, Equatable, Hashable {
     var size: Double?
     var weight: NSFont.Weight?
     var design: NSFontDescriptor.SystemDesign?
@@ -25,14 +25,43 @@ struct MarkdownFontProperties: Sendable, Equatable {
         return merged
     }
 
+    private final class FontCacheBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cache: [MarkdownFontProperties: NSFont] = [:]
+
+        func font(for key: MarkdownFontProperties) -> NSFont {
+            lock.lock()
+            if let existing = cache[key] {
+                lock.unlock()
+                return existing
+            }
+            lock.unlock()
+
+            let points = key.size ?? MarkdownFontProperties.defaultSize
+            let base = key.design == .monospaced
+                ? NSFont.monospacedSystemFont(ofSize: points, weight: key.weight ?? .regular)
+                : NSFont.systemFont(ofSize: points, weight: key.weight ?? .regular)
+            let resolved: NSFont
+            if key.italic {
+                let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.italic))
+                resolved = NSFont(descriptor: descriptor, size: points) ?? base
+            } else {
+                resolved = base
+            }
+
+            lock.lock()
+            if cache.count < 256 {
+                cache[key] = resolved
+            }
+            lock.unlock()
+            return resolved
+        }
+    }
+
+    private static let fontCache = FontCacheBox()
+
     var font: NSFont {
-        let points = size ?? Self.defaultSize
-        let font = design == .monospaced
-            ? NSFont.monospacedSystemFont(ofSize: points, weight: weight ?? .regular)
-            : NSFont.systemFont(ofSize: points, weight: weight ?? .regular)
-        guard italic else { return font }
-        let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.italic))
-        return NSFont(descriptor: descriptor, size: points) ?? font
+        Self.fontCache.font(for: self)
     }
 
     /// 与上游 FontProperties.defaultSize 一致（macOS 为 13）。

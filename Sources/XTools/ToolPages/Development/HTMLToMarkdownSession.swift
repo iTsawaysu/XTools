@@ -200,8 +200,7 @@ final class HTMLToMarkdownSession: ObservableObject {
         error = nil
         warning = nil
 
-        let trimmed = html.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard html.hasNonWhitespaceContent else {
             phase = .idle
             return
         }
@@ -209,14 +208,14 @@ final class HTMLToMarkdownSession: ObservableObject {
         phase = .waitingForManualConversion
         let manualOperation = self.manualOperation
         // 超过现有大文档提示阈值时，首次粘贴也留出合并编辑和清空的时间。
-        let isLarge = HTMLToMarkdownInputBudget.manual.completedResultThreshold.map { trimmed.utf8.count > $0 } ?? false
+        let isLarge = HTMLToMarkdownInputBudget.manual.completedResultThreshold.map { html.utf8.count > $0 } ?? false
         let delay = manualDebounce ?? (isLarge ? IndexDebouncer.keystrokeDebounce : edits.delay())
 
         workGate.schedule(debounce: delay) { [weak self, parser] in
             guard self?.workGate.isCurrent(currentGeneration) == true else { return }
             self?.phase = .converting(.manual)
             do {
-                let result = try await parser.convert(trimmed, with: manualOperation)
+                let result = try await parser.convert(html.trimmingCharacters(in: .whitespacesAndNewlines), with: manualOperation)
                 guard let self, self.workGate.isCurrent(currentGeneration) else { return }
                 self.markdown = result.markdown
                 self.error = nil

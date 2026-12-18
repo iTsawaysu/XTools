@@ -40,3 +40,30 @@ public struct ExactUTF8Identity: Hashable, Comparable, Sendable {
         left.text.utf8.lexicographicallyPrecedes(right.text.utf8)
     }
 }
+
+private let cachedNonWhitespaceCharacterSet = CharacterSet.whitespacesAndNewlines
+
+public extension String {
+    /// 零拷贝判非空（跳过 ASCII 与 Unicode 空白，遇到首个非空白字符即 O(1) 早停），
+    /// 用于替代大文本 UI 热路径中的 `!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty`。
+    var hasNonWhitespaceContent: Bool {
+        var mutable = self
+        return mutable.withUTF8 { bytes in
+            var i = 0
+            let count = bytes.count
+            while i < count {
+                let b = bytes[i]
+                if b < 0x80 {
+                    if b != 0x20 && (b < 0x09 || b > 0x0D) {
+                        return true
+                    }
+                    i += 1
+                } else {
+                    // 罕见非 ASCII 首字节：精确按缓存的 Unicode 空白集判断。
+                    return self.unicodeScalars.contains { !cachedNonWhitespaceCharacterSet.contains($0) }
+                }
+            }
+            return false
+        }
+    }
+}

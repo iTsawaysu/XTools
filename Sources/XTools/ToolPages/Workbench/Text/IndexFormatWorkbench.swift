@@ -191,7 +191,7 @@ final class IndexFormatWorkbench: ToolHubContent {
         clear.isEnabled = !clearDisabled
         copy.isEnabled = isOutputFresh && !output.isEmpty
         save?.display(output, fresh: isOutputFresh)
-        primary?.isEnabled = !isRunning && !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        primary?.isEnabled = !isRunning && input.hasNonWhitespaceContent
         status.isHidden = !isRunning && !stale
         status.stringValue = isRunning ? action.labels.running : action.labels.stale
         status.setAccessibilityLabel("信息：\(status.stringValue)")
