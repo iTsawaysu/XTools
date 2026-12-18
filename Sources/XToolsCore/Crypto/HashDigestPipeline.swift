@@ -80,6 +80,63 @@ public enum HashDigestPipeline {
         return items
     }
 
+    /// 供后台可发送取消探针使用的并发入口：大输入（≥ 64 KB）并行计算 8 个独立算法，
+    /// 同时在每个算法执行前后均检查 `shouldCancel`，保留边界取消与确定性输出顺序。
+    /// 注意：并发分支运行在 GCD 线程（不继承父 `Task` 上下文），需要中途中止时应显式传入
+    /// 跨线程安全的取消探针（如 `WorkerCancellationToken`）。
+    public static func computeConcurrently(
+        _ bytes: [UInt8],
+        shouldCancel: @escaping @Sendable () -> Bool = { Task.isCancelled }
+    ) throws -> [DigestItem] {
+        guard bytes.count >= 65_536 else {
+            return try compute(bytes, shouldCancel: shouldCancel)
+        }
+        let algorithms = HashDigestAlgorithm.allCases
+        try checkCancellation(using: shouldCancel)
+
+        final class ResultBuffer: @unchecked Sendable {
+            private let lock = NSLock()
+            private var slots: [DigestItem?]
+            private var cancelled = false
+            init(count: Int) { slots = [DigestItem?](repeating: nil, count: count) }
+            func markCancelled() {
+                lock.lock(); cancelled = true; lock.unlock()
+            }
+            var isCancelled: Bool {
+                lock.lock(); defer { lock.unlock() }; return cancelled
+            }
+            func set(_ item: DigestItem, at index: Int) {
+                lock.lock(); slots[index] = item; lock.unlock()
+            }
+            func compactItems() -> [DigestItem]? {
+                lock.lock(); defer { lock.unlock() }
+                guard !cancelled else { return nil }
+                return slots.compactMap { $0 }
+            }
+        }
+
+        let buffer = ResultBuffer(count: algorithms.count)
+        DispatchQueue.concurrentPerform(iterations: algorithms.count) { index in
+            if buffer.isCancelled || shouldCancel() {
+                buffer.markCancelled()
+                return
+            }
+            let algorithm = algorithms[index]
+            let digest = algorithm.digest(bytes: bytes)
+            if shouldCancel() {
+                buffer.markCancelled()
+                return
+            }
+            buffer.set(DigestItem(algorithm: algorithm, bytes: digest), at: index)
+        }
+
+        try checkCancellation(using: shouldCancel)
+        guard let items = buffer.compactItems(), items.count == algorithms.count else {
+            throw CancellationError()
+        }
+        return items
+    }
+
     public static func compute(
         text: String,
         shouldCancel: () -> Bool = { Task.isCancelled }

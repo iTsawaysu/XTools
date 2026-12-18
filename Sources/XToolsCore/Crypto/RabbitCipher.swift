@@ -17,12 +17,6 @@ public struct RabbitCipher {
     /// 密钥流以 128 位（16 字节）块产出。
     private static let blockSize = 16
 
-    // RFC 4503 的递增常量 a_j（j=0..7）。
-    private static let a: [UInt32] = [
-        0x4D34D34D, 0xD34D34D3, 0x34D34D34, 0x4D34D34D,
-        0xD34D34D3, 0x34D34D34, 0x4D34D34D, 0xD34D34D3,
-    ]
-
     private var x: [UInt32]
     private var c: [UInt32]
     /// 计数器进位位须跨迭代保留（RFC 4503 计数器系统）。
@@ -85,25 +79,80 @@ public struct RabbitCipher {
         self.carryBit = carry
     }
 
-    /// 加密：明文与密钥流逐字节异或。每次调用从块边界重新消费密钥流，
-    /// 状态以值拷贝推进，同一实例重复加密总是得到相同结果。
+    /// 加密：明文与密钥流逐字节异或。全状态驻留栈/寄存器，每 16 字节块零堆分配。
     public func encrypt(_ bytes: [UInt8]) -> [UInt8] {
-        var x = self.x
-        var c = self.c
-        var carry = self.carryBit
+        guard !bytes.isEmpty else { return [] }
 
-        var output = [UInt8]()
-        output.reserveCapacity(bytes.count)
+        var x0 = x[0], x1 = x[1], x2 = x[2], x3 = x[3]
+        var x4 = x[4], x5 = x[5], x6 = x[6], x7 = x[7]
+        var c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3]
+        var c4 = c[4], c5 = c[5], c6 = c[6], c7 = c[7]
+        var carry = carryBit
 
-        var keystream = Self.nextBlock(x: &x, c: &c, carry: &carry)
-        var keystreamIndex = 0
-        for byte in bytes {
-            if keystreamIndex == Self.blockSize {
-                keystream = Self.nextBlock(x: &x, c: &c, carry: &carry)
-                keystreamIndex = 0
+        let count = bytes.count
+        var output = [UInt8](repeating: 0, count: count)
+
+        bytes.withUnsafeBufferPointer { src in
+            output.withUnsafeMutableBufferPointer { dst in
+                var offset = 0
+                while offset < count {
+                    Self.stepState(
+                        x0: &x0, x1: &x1, x2: &x2, x3: &x3, x4: &x4, x5: &x5, x6: &x6, x7: &x7,
+                        c0: &c0, c1: &c1, c2: &c2, c3: &c3, c4: &c4, c5: &c5, c6: &c6, c7: &c7,
+                        carry: &carry
+                    )
+
+                    let w0 = UInt16(truncatingIfNeeded: x6 >> 16) ^ UInt16(truncatingIfNeeded: x1)
+                    let w1 = UInt16(truncatingIfNeeded: x6) ^ UInt16(truncatingIfNeeded: x3 >> 16)
+                    let w2 = UInt16(truncatingIfNeeded: x4 >> 16) ^ UInt16(truncatingIfNeeded: x7)
+                    let w3 = UInt16(truncatingIfNeeded: x4) ^ UInt16(truncatingIfNeeded: x1 >> 16)
+                    let w4 = UInt16(truncatingIfNeeded: x2 >> 16) ^ UInt16(truncatingIfNeeded: x5)
+                    let w5 = UInt16(truncatingIfNeeded: x2) ^ UInt16(truncatingIfNeeded: x7 >> 16)
+                    let w6 = UInt16(truncatingIfNeeded: x0 >> 16) ^ UInt16(truncatingIfNeeded: x3)
+                    let w7 = UInt16(truncatingIfNeeded: x0) ^ UInt16(truncatingIfNeeded: x5 >> 16)
+
+                    if offset + 16 <= count {
+                        dst[offset]      = src[offset]      ^ UInt8(truncatingIfNeeded: w0 >> 8)
+                        dst[offset + 1]  = src[offset + 1]  ^ UInt8(truncatingIfNeeded: w0)
+                        dst[offset + 2]  = src[offset + 2]  ^ UInt8(truncatingIfNeeded: w1 >> 8)
+                        dst[offset + 3]  = src[offset + 3]  ^ UInt8(truncatingIfNeeded: w1)
+                        dst[offset + 4]  = src[offset + 4]  ^ UInt8(truncatingIfNeeded: w2 >> 8)
+                        dst[offset + 5]  = src[offset + 5]  ^ UInt8(truncatingIfNeeded: w2)
+                        dst[offset + 6]  = src[offset + 6]  ^ UInt8(truncatingIfNeeded: w3 >> 8)
+                        dst[offset + 7]  = src[offset + 7]  ^ UInt8(truncatingIfNeeded: w3)
+                        dst[offset + 8]  = src[offset + 8]  ^ UInt8(truncatingIfNeeded: w4 >> 8)
+                        dst[offset + 9]  = src[offset + 9]  ^ UInt8(truncatingIfNeeded: w4)
+                        dst[offset + 10] = src[offset + 10] ^ UInt8(truncatingIfNeeded: w5 >> 8)
+                        dst[offset + 11] = src[offset + 11] ^ UInt8(truncatingIfNeeded: w5)
+                        dst[offset + 12] = src[offset + 12] ^ UInt8(truncatingIfNeeded: w6 >> 8)
+                        dst[offset + 13] = src[offset + 13] ^ UInt8(truncatingIfNeeded: w6)
+                        dst[offset + 14] = src[offset + 14] ^ UInt8(truncatingIfNeeded: w7 >> 8)
+                        dst[offset + 15] = src[offset + 15] ^ UInt8(truncatingIfNeeded: w7)
+                        offset += 16
+                    } else {
+                        let ks: (
+                            UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                            UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8
+                        ) = (
+                            UInt8(truncatingIfNeeded: w0 >> 8), UInt8(truncatingIfNeeded: w0),
+                            UInt8(truncatingIfNeeded: w1 >> 8), UInt8(truncatingIfNeeded: w1),
+                            UInt8(truncatingIfNeeded: w2 >> 8), UInt8(truncatingIfNeeded: w2),
+                            UInt8(truncatingIfNeeded: w3 >> 8), UInt8(truncatingIfNeeded: w3),
+                            UInt8(truncatingIfNeeded: w4 >> 8), UInt8(truncatingIfNeeded: w4),
+                            UInt8(truncatingIfNeeded: w5 >> 8), UInt8(truncatingIfNeeded: w5),
+                            UInt8(truncatingIfNeeded: w6 >> 8), UInt8(truncatingIfNeeded: w6),
+                            UInt8(truncatingIfNeeded: w7 >> 8), UInt8(truncatingIfNeeded: w7)
+                        )
+                        withUnsafeBytes(of: ks) { ksBuf in
+                            let rem = count - offset
+                            for j in 0..<rem {
+                                dst[offset + j] = src[offset + j] ^ ksBuf[j]
+                            }
+                        }
+                        offset = count
+                    }
+                }
             }
-            output.append(byte ^ keystream[keystreamIndex])
-            keystreamIndex += 1
         }
         return output
     }
@@ -113,63 +162,67 @@ public struct RabbitCipher {
         encrypt(bytes)
     }
 
-    /// 计数器先递增（进位跨迭代保留），再按 g_j = (x_j + c_j)^2 折叠，
-    /// 组合出下一状态（RFC 4503 2.3）。
+    @inline(__always)
+    private static func gFunc(_ u: UInt32) -> UInt32 {
+        let sq = UInt64(u) &* UInt64(u)
+        return UInt32(truncatingIfNeeded: sq ^ (sq >> 32))
+    }
+
+    @inline(__always)
+    private static func stepState(
+        x0: inout UInt32, x1: inout UInt32, x2: inout UInt32, x3: inout UInt32,
+        x4: inout UInt32, x5: inout UInt32, x6: inout UInt32, x7: inout UInt32,
+        c0: inout UInt32, c1: inout UInt32, c2: inout UInt32, c3: inout UInt32,
+        c4: inout UInt32, c5: inout UInt32, c6: inout UInt32, c7: inout UInt32,
+        carry: inout UInt32
+    ) {
+        var b = carry
+        var prev: UInt32
+
+        prev = c0; c0 = prev &+ 0x4D34D34D &+ b; b = prev > c0 ? 1 : 0
+        prev = c1; c1 = prev &+ 0xD34D34D3 &+ b; b = prev > c1 ? 1 : 0
+        prev = c2; c2 = prev &+ 0x34D34D34 &+ b; b = prev > c2 ? 1 : 0
+        prev = c3; c3 = prev &+ 0x4D34D34D &+ b; b = prev > c3 ? 1 : 0
+        prev = c4; c4 = prev &+ 0xD34D34D3 &+ b; b = prev > c4 ? 1 : 0
+        prev = c5; c5 = prev &+ 0x34D34D34 &+ b; b = prev > c5 ? 1 : 0
+        prev = c6; c6 = prev &+ 0x4D34D34D &+ b; b = prev > c6 ? 1 : 0
+        prev = c7; c7 = prev &+ 0xD34D34D3 &+ b; b = prev > c7 ? 1 : 0
+        carry = b
+
+        let g0 = gFunc(x0 &+ c0)
+        let g1 = gFunc(x1 &+ c1)
+        let g2 = gFunc(x2 &+ c2)
+        let g3 = gFunc(x3 &+ c3)
+        let g4 = gFunc(x4 &+ c4)
+        let g5 = gFunc(x5 &+ c5)
+        let g6 = gFunc(x6 &+ c6)
+        let g7 = gFunc(x7 &+ c7)
+
+        x0 = g0 &+ rotl(g7, 16) &+ rotl(g6, 16)
+        x1 = g1 &+ rotl(g0, 8)  &+ g7
+        x2 = g2 &+ rotl(g1, 16) &+ rotl(g0, 16)
+        x3 = g3 &+ rotl(g2, 8)  &+ g1
+        x4 = g4 &+ rotl(g3, 16) &+ rotl(g2, 16)
+        x5 = g5 &+ rotl(g4, 8)  &+ g3
+        x6 = g6 &+ rotl(g5, 16) &+ rotl(g4, 16)
+        x7 = g7 &+ rotl(g6, 8)  &+ g5
+    }
+
+    /// 计数器先递增（进位跨迭代保留），再按 g_j = (x_j + c_j)^2 折叠（供 init 使用）。
     private static func nextState(x: inout [UInt32], c: inout [UInt32], carry: inout UInt32) {
-        var carryBit = carry
-        for j in 0..<8 {
-            let previous = c[j]
-            c[j] = previous &+ a[j] &+ carryBit
-            carryBit = previous > c[j] ? 1 : 0
-        }
-        carry = carryBit
-
-        var g = [UInt32](repeating: 0, count: 8)
-        for j in 0..<8 {
-            let sum = x[j] &+ c[j]
-            let square = UInt64(sum) * UInt64(sum)
-            g[j] = UInt32(truncatingIfNeeded: square ^ (square >> 32))
-        }
-
-        x = [
-            g[0] &+ rotl(g[7], 16) &+ rotl(g[6], 16),
-            g[1] &+ rotl(g[0], 8) &+ g[7],
-            g[2] &+ rotl(g[1], 16) &+ rotl(g[0], 16),
-            g[3] &+ rotl(g[2], 8) &+ g[1],
-            g[4] &+ rotl(g[3], 16) &+ rotl(g[2], 16),
-            g[5] &+ rotl(g[4], 8) &+ g[3],
-            g[6] &+ rotl(g[5], 16) &+ rotl(g[4], 16),
-            g[7] &+ rotl(g[6], 8) &+ g[5],
-        ]
-    }
-
-    /// 推进一次系统迭代并抽取 16 字节密钥流块。
-    private static func nextBlock(x: inout [UInt32], c: inout [UInt32], carry: inout UInt32) -> [UInt8] {
-        nextState(x: &x, c: &c, carry: &carry)
-        return extractBlock(x)
-    }
-
-    /// RFC 4503 的抽取式：S[15..0]=X0[15..0]^X5[31..16] 等，全部 8 个 16 位字
-    /// 按大端写入字节流（即 S[127..112] 先出）。
-    private static func extractBlock(_ x: [UInt32]) -> [UInt8] {
-        let words: [UInt16] = [
-            UInt16(truncatingIfNeeded: x[6] >> 16) ^ UInt16(truncatingIfNeeded: x[1]),
-            UInt16(truncatingIfNeeded: x[6]) ^ UInt16(truncatingIfNeeded: x[3] >> 16),
-            UInt16(truncatingIfNeeded: x[4] >> 16) ^ UInt16(truncatingIfNeeded: x[7]),
-            UInt16(truncatingIfNeeded: x[4]) ^ UInt16(truncatingIfNeeded: x[1] >> 16),
-            UInt16(truncatingIfNeeded: x[2] >> 16) ^ UInt16(truncatingIfNeeded: x[5]),
-            UInt16(truncatingIfNeeded: x[2]) ^ UInt16(truncatingIfNeeded: x[7] >> 16),
-            UInt16(truncatingIfNeeded: x[0] >> 16) ^ UInt16(truncatingIfNeeded: x[3]),
-            UInt16(truncatingIfNeeded: x[0]) ^ UInt16(truncatingIfNeeded: x[5] >> 16),
-        ]
-
-        var block = [UInt8]()
-        block.reserveCapacity(blockSize)
-        for word in words {
-            block.append(UInt8(truncatingIfNeeded: word >> 8))
-            block.append(UInt8(truncatingIfNeeded: word))
-        }
-        return block
+        var x0 = x[0], x1 = x[1], x2 = x[2], x3 = x[3]
+        var x4 = x[4], x5 = x[5], x6 = x[6], x7 = x[7]
+        var c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3]
+        var c4 = c[4], c5 = c[5], c6 = c[6], c7 = c[7]
+        stepState(
+            x0: &x0, x1: &x1, x2: &x2, x3: &x3, x4: &x4, x5: &x5, x6: &x6, x7: &x7,
+            c0: &c0, c1: &c1, c2: &c2, c3: &c3, c4: &c4, c5: &c5, c6: &c6, c7: &c7,
+            carry: &carry
+        )
+        x[0] = x0; x[1] = x1; x[2] = x2; x[3] = x3
+        x[4] = x4; x[5] = x5; x[6] = x6; x[7] = x7
+        c[0] = c0; c[1] = c1; c[2] = c2; c[3] = c3
+        c[4] = c4; c[5] = c5; c[6] = c6; c[7] = c7
     }
 
     private static func bigEndian(_ b0: UInt8, _ b1: UInt8, _ b2: UInt8, _ b3: UInt8) -> UInt32 {

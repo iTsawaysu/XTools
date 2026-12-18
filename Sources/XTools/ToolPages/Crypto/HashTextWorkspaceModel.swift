@@ -115,6 +115,6 @@ final class HashTextToolWorkspaceModel: ObservableObject {
     }
 
     nonisolated private static let defaultDigestOperation: HashDigestOperation = { bytes, shouldCancel in
-        try? HashDigestPipeline.compute(bytes, shouldCancel: shouldCancel)
+        try? HashDigestPipeline.computeConcurrently(bytes, shouldCancel: shouldCancel)
     }
 }

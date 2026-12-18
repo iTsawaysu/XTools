@@ -214,6 +214,46 @@ struct PerformanceOptimizationRegressionTests {
         }
     }
 
+    // MARK: - 4. HashDigestPipeline 大输入并发与小输入串行及多尺寸块对齐
+
+    @Test func hashPipelineParallelPathMatchesSequentialAlgorithmsAndEdgeBlockSizes() throws {
+        // 覆盖 64B 块填充边界（55/56/63/64/65）及并发阈值之上（70,000B）
+        for size in [0, 1, 55, 56, 63, 64, 65, 128, 70_000] {
+            let input = (0..<size).map { UInt8(($0 &* 31 &+ 7) & 0xFF) }
+            let items = try HashDigestPipeline.compute(input)
+            let concurrentItems = try HashDigestPipeline.computeConcurrently(input)
+            #expect(items.map(\.algorithm) == HashDigestAlgorithm.allCases)
+            #expect(concurrentItems == items)
+            let byAlgo = Dictionary(uniqueKeysWithValues: items.map { ($0.algorithm, $0.bytes) })
+            #expect(byAlgo[.sha256] == Array(CryptoKit.SHA256.hash(data: input)))
+            #expect(byAlgo[.sha512] == Array(CryptoKit.SHA512.hash(data: input)))
+            #expect(byAlgo[.sha3_512] == SHA3_512.hash(input))
+            #expect(byAlgo[.ripemd160] == RIPEMD160.hash(input))
+        }
+
+        // 大输入同步路径仍严格遵守逐算法边界取消；并发路径立即响应取消。
+        let largeInput = [UInt8](repeating: 0x2A, count: 70_000)
+        var checks = 0
+        #expect(throws: CancellationError.self) {
+            _ = try HashDigestPipeline.compute(largeInput) {
+                checks += 1
+                return checks >= 3
+            }
+        }
+        #expect(checks == 3)
+        #expect(throws: CancellationError.self) {
+            _ = try HashDigestPipeline.computeConcurrently(largeInput) { true }
+        }
+
+        // RabbitCipher 非 16B 对齐尾块往返一致性
+        let cipher = try RabbitCipher(key: Array(0..<16), iv: Array(100..<108))
+        for size in [0, 1, 15, 16, 17, 31, 32, 33, 4099] {
+            let plain = (0..<size).map { UInt8(($0 &* 17) & 0xFF) }
+            let encrypted = cipher.encrypt(plain)
+            #expect(cipher.decrypt(encrypted) == plain)
+        }
+    }
+
     // MARK: - 5. JSON sortArrays 深层嵌套数组排序等价性
 
     @Test func jsonNestedSortArraysProducesIdenticalCanonicalOrderBetweenPrettyAndCompact() throws {
