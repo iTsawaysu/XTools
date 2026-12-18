@@ -87,18 +87,26 @@ public enum ImageFileFormat: String, CaseIterable, Sendable {
         }
     }
 
-    public static var supportedInputFormats: [ImageFileFormat] {
+    private static let cachedSupportedInputFormats: [ImageFileFormat] = {
         let identifiers = Set((CGImageSourceCopyTypeIdentifiers() as? [String]) ?? [])
         return supportedInputFormats(sourceTypeIdentifiers: identifiers)
+    }()
+
+    public static var supportedInputFormats: [ImageFileFormat] {
+        cachedSupportedInputFormats
     }
 
     public static func supportedInputFormats(sourceTypeIdentifiers identifiers: Set<String>) -> [ImageFileFormat] {
         allCases.filter { identifiers.contains($0.utTypeIdentifier) }
     }
 
-    public static var supportedOutputFormats: [ImageFileFormat] {
+    private static let cachedSupportedOutputFormats: [ImageFileFormat] = {
         let identifiers = Set((CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? [])
         return supportedOutputFormats(destinationTypeIdentifiers: identifiers)
+    }()
+
+    public static var supportedOutputFormats: [ImageFileFormat] {
+        cachedSupportedOutputFormats
     }
 
     public static func supportedOutputFormats(destinationTypeIdentifiers identifiers: Set<String>) -> [ImageFileFormat] {

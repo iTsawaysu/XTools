@@ -149,7 +149,8 @@ extension ImageProcessor {
         format: ImageFileFormat,
         quality: Double?,
         transparencyFill: ImageRGBColor? = nil,
-        encodingProperties: [CFString: Any] = [:]
+        encodingProperties: [CFString: Any] = [:],
+        fastPNG: Bool = false
     ) throws -> Data {
         let imageForEncoding = try imageForEncoding(
             image,
@@ -166,7 +167,7 @@ extension ImageProcessor {
         if let quality, format.supportsLossyQuality {
             properties[kCGImageDestinationLossyCompressionQuality] = quality
         }
-        properties.merge(losslessEncodingProperties(for: format)) { _, newValue in newValue }
+        properties.merge(losslessEncodingProperties(for: format, fastPNG: fastPNG)) { _, newValue in newValue }
 
         CGImageDestinationAddImage(destination, imageForEncoding, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
@@ -203,11 +204,11 @@ extension ImageProcessor {
         return properties
     }
 
-    static func losslessEncodingProperties(for format: ImageFileFormat) -> [CFString: Any] {
+    static func losslessEncodingProperties(for format: ImageFileFormat, fastPNG: Bool = false) -> [CFString: Any] {
         switch format {
         case .png:
             return [
-                kCGImagePropertyPNGCompressionFilter: pngAllCompressionFilters
+                kCGImagePropertyPNGCompressionFilter: fastPNG ? pngNoCompressionFilter : pngAllCompressionFilters
             ]
         case .tiff:
             return [
@@ -217,6 +218,8 @@ extension ImageProcessor {
             return [:]
         }
     }
+
+    private static var pngNoCompressionFilter: Int { 0x08 }
 
     private static var pngAllCompressionFilters: Int {
         0x08 | 0x10 | 0x20 | 0x40 | 0x80
@@ -397,7 +400,10 @@ extension ImageProcessor {
         )
 
         let canvas = CGRect(x: 0, y: 0, width: width, height: height)
-        context.clear(canvas)
+        // 不透明底图会以 .copy 完整覆盖整块画布，跳过冗余的 200–400 MB 清零写。
+        if sourceImage.hasAlpha {
+            context.clear(canvas)
+        }
         context.setBlendMode(.copy)
         context.interpolationQuality = .none
         context.draw(sourceImage, in: canvas)

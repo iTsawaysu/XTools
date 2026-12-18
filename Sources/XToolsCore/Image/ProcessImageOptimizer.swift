@@ -9,6 +9,9 @@ import Foundation
 /// requires the app itself to be distributed under a GPL-3-compatible license.
 /// `oxipng` is MIT. See the task research doc for the full analysis.
 public struct ProcessImageOptimizer: ExternalImageOptimizing {
+    /// `ProcessImageOptimizer` 仅调用 `pngquant`/`oxipng` 处理无损 PNG，不介入有损格式。
+    public var supportsLossyFormats: Bool { false }
+
     private let locator: any ImageOptimizerToolLocating
     private let runProcess: @Sendable (String, [String], Data) -> Data?
 

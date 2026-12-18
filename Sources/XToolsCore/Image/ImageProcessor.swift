@@ -62,7 +62,7 @@ public enum ImageProcessor {
         try ImageProcessingBudget.validateDimensions(width: properties.width, height: properties.height)
         let decoded = try makeImage(from: source, maxPixelLength: maxPixelLength)
         try checkCancellation()
-        return try encode(image: decoded.image, format: .png, quality: nil)
+        return try encode(image: decoded.image, format: .png, quality: nil, fastPNG: true)
     }
 
     public static func generateIcons(data: Data, sizes: [Int]) throws -> [GeneratedIcon] {
@@ -75,14 +75,32 @@ public enum ImageProcessor {
             throw ImageProcessorError.invalidIconSize(invalidSize)
         }
 
-        let decoded = try makeImage(from: try makeSource(from: data), maxPixelLength: nil)
-        return try sizes.map { size in
+        let source = try makeSource(from: data)
+        let properties = try imageProperties(from: source)
+        try ImageProcessingBudget.validateDimensions(width: properties.width, height: properties.height)
+
+        let maxTarget = sizes.max() ?? 512
+        // 避免从 50MP 原图反复全核重采样 6 次：在通过 50MP 尺寸校验后，以有界 2x 边长
+        // （至少 1024px，且防止 2x 溢出）解码，兼顾抗锯齿质量与速度。
+        let doubled = maxTarget <= Int.max / 2 ? maxTarget * 2 : maxTarget
+        let decodeLimit = max(1_024, doubled)
+        let decoded = try makeImage(from: source, maxPixelLength: decodeLimit)
+
+        // 按边长降序级联缩放（每级利用前一级高质量位图），再按调用方请求的 sizes 顺序返回。
+        let uniqueDescending = Array(Set(sizes)).sorted(by: >)
+        var renderedBySize: [Int: GeneratedIcon] = [:]
+        renderedBySize.reserveCapacity(uniqueDescending.count)
+        var baseForNext = decoded.image
+        let baseIsSquare = decoded.image.width == decoded.image.height
+
+        for size in uniqueDescending {
             try checkCancellation()
-            let icon = try renderIcon(sourceImage: decoded.image, size: size)
+            let scaleSource = (baseIsSquare && baseForNext.width >= size * 2) ? baseForNext : decoded.image
+            let icon = try renderIcon(sourceImage: scaleSource, size: size)
+            if baseIsSquare { baseForNext = icon }
             let encoded = try encode(image: icon, format: .png, quality: nil)
             try checkCancellation()
-
-            return GeneratedIcon(
+            renderedBySize[size] = GeneratedIcon(
                 size: size,
                 data: encoded,
                 pixelWidth: icon.width,
@@ -90,6 +108,8 @@ public enum ImageProcessor {
                 format: .png
             )
         }
+
+        return sizes.compactMap { renderedBySize[$0] }
     }
 
     public static func convert(
@@ -139,11 +159,27 @@ public enum ImageProcessor {
         var best: ProcessedImage?
         var lastError: Error?
 
+        let fastLossyDirectTarget = !optimizer.supportsLossyFormats
+
         for format in formats {
             try checkCancellation()
-            let candidates: [Double?] = format.supportsLossyQuality
-                ? qualityCandidates(maximum: maximumQuality, minimum: minimumQuality).map(Optional.some)
-                : [nil]
+            let candidates: [Double?]
+            let stopAfterFirstSuccess: Bool
+            if format.supportsLossyQuality {
+                let all = qualityCandidates(maximum: maximumQuality, minimum: minimumQuality)
+                if fastLossyDirectTarget, all.count > 1 {
+                    // 有损编码器体积随质量单调递减，先尝试目标下界质量（1 次即得最小体积），
+                    // 仅当该质量点编码异常失败时才依次回退其余候选质量。
+                    candidates = all.reversed().map(Optional.some)
+                    stopAfterFirstSuccess = true
+                } else {
+                    candidates = all.map(Optional.some)
+                    stopAfterFirstSuccess = false
+                }
+            } else {
+                candidates = [nil]
+                stopAfterFirstSuccess = false
+            }
 
             for candidate in candidates {
                 try checkCancellation()
@@ -172,6 +208,9 @@ public enum ImageProcessor {
 
                     if best.map({ output.byteCount < $0.byteCount }) ?? true {
                         best = output
+                    }
+                    if stopAfterFirstSuccess {
+                        break
                     }
                 } catch let cancellation as CancellationError {
                     throw cancellation
@@ -294,6 +333,38 @@ public enum ImageProcessor {
         )
     }
 
+    /// 直接基于已解码底图 CGImage 渲染水印预览图，彻底避免 PNG 编解码往返。
+    public static func watermarkPreviewImage(
+        baseImage: CGImage,
+        sourcePixelWidth: Int,
+        sourcePixelHeight: Int,
+        recipe: ImageWatermarkRecipe
+    ) throws -> CGImage {
+        try checkCancellation()
+        let directScale = min(
+            Double(baseImage.width) / Double(max(1, sourcePixelWidth)),
+            Double(baseImage.height) / Double(max(1, sourcePixelHeight))
+        )
+        // ImageIO applies EXIF orientation while preparing the bounded
+        // preview. Metadata dimensions can still be reported in the encoded
+        // (unrotated) order, so also consider the transposed aspect ratio.
+        // Taking the larger valid scale keeps preview and final typography
+        // aligned for orientation 5–8 without changing the normal path.
+        let transposedScale = min(
+            Double(baseImage.width) / Double(max(1, sourcePixelHeight)),
+            Double(baseImage.height) / Double(max(1, sourcePixelWidth))
+        )
+        let scale = max(directScale, transposedScale)
+        let previewRecipe = ImageWatermarkRecipe(
+            text: recipe.text,
+            opacity: recipe.opacity,
+            fontSize: max(1, recipe.fontSize * scale),
+            position: recipe.position,
+            color: recipe.color
+        )
+        return try renderWatermark(recipe: previewRecipe, on: baseImage)
+    }
+
     public static func watermarkPreview(
         data: Data,
         sourcePixelWidth: Int,
@@ -304,29 +375,13 @@ public enum ImageProcessor {
         try ImageProcessingBudget.validateInputByteCount(data.count)
         let source = try makeSource(from: data)
         let decoded = try makeImage(from: source, maxPixelLength: nil)
-        let directScale = min(
-            Double(decoded.image.width) / Double(max(1, sourcePixelWidth)),
-            Double(decoded.image.height) / Double(max(1, sourcePixelHeight))
+        let watermarked = try watermarkPreviewImage(
+            baseImage: decoded.image,
+            sourcePixelWidth: sourcePixelWidth,
+            sourcePixelHeight: sourcePixelHeight,
+            recipe: recipe
         )
-        // ImageIO applies EXIF orientation while preparing the bounded
-        // preview. Metadata dimensions can still be reported in the encoded
-        // (unrotated) order, so also consider the transposed aspect ratio.
-        // Taking the larger valid scale keeps preview and final typography
-        // aligned for orientation 5–8 without changing the normal path.
-        let transposedScale = min(
-            Double(decoded.image.width) / Double(max(1, sourcePixelHeight)),
-            Double(decoded.image.height) / Double(max(1, sourcePixelWidth))
-        )
-        let scale = max(directScale, transposedScale)
-        let previewRecipe = ImageWatermarkRecipe(
-            text: recipe.text,
-            opacity: recipe.opacity,
-            fontSize: max(1, recipe.fontSize * scale),
-            position: recipe.position,
-            color: recipe.color
-        )
-        let watermarked = try renderWatermark(recipe: previewRecipe, on: decoded.image)
-        return try encode(image: watermarked, format: .png, quality: nil)
+        return try encode(image: watermarked, format: .png, quality: nil, fastPNG: true)
     }
 
     public static func watermark(

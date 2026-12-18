@@ -290,6 +290,29 @@ struct PerformanceOptimizationRegressionTests {
         #expect(!leftoverFound, "Temporary highlight leaked after editing/clearing")
     }
 
+    @Test func generateIconsEnforcesMaxPixelBudget() throws {
+        // 构造一个 10,000 × 6,000 = 60MP (> 50MP 上限) 但压缩后体积很小的纯色 PNG
+        let width = 10_000
+        let height = 6_000
+        let cs = CGColorSpaceCreateDeviceGray()
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width,
+            space: cs, bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ), let cg = ctx.makeImage() else {
+            Issue.record("Failed to build 60MP test image")
+            return
+        }
+        let data = NSMutableData()
+        let dest = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, cg, nil)
+        #expect(CGImageDestinationFinalize(dest))
+
+        #expect(throws: ImageProcessorError.self) {
+            _ = try ImageProcessor.generateIcons(data: data as Data, sizes: [32, 64])
+        }
+    }
+
     // MARK: - Helpers
 
     private static func naiveLCSLength<T: Equatable>(_ a: [T], _ b: [T]) -> Int {

@@ -18,6 +18,64 @@ final class ImageWatermarkPreviewSession: ObservableObject {
 
     private let workGate = AsyncWorkGate()
 
+    /// 零 PNG 编解码往返的实时预览直出通道：直接基于已解码底图 CGImage 绘制并生成 NSImage。
+    func render(
+        baseImage: CGImage,
+        sourcePixelWidth: Int,
+        sourcePixelHeight: Int,
+        recipe: ImageWatermarkRecipe
+    ) {
+        invalidate(keepingImage: true)
+        isRendering = true
+        let currentGeneration = workGate.token
+
+        struct SendableCGImage: @unchecked Sendable {
+            let image: CGImage
+        }
+        enum DirectPreviewOutcome: Sendable {
+            case success(SendableCGImage)
+            case failure
+            case cancelled
+        }
+
+        let sendableBase = SendableCGImage(image: baseImage)
+        workGate.runDetached {
+            do {
+                try Task.checkCancellation()
+                let cg = try ImageProcessor.watermarkPreviewImage(
+                    baseImage: sendableBase.image,
+                    sourcePixelWidth: sourcePixelWidth,
+                    sourcePixelHeight: sourcePixelHeight,
+                    recipe: recipe
+                )
+                try Task.checkCancellation()
+                return DirectPreviewOutcome.success(SendableCGImage(image: cg))
+            } catch is CancellationError {
+                return .cancelled
+            } catch {
+                return .failure
+            }
+        } publish: { [weak self] outcome in
+            guard let self, self.workGate.isCurrent(currentGeneration) else { return }
+            self.isRendering = false
+            switch outcome {
+            case .success(let box):
+                self.image = NSImage(
+                    cgImage: box.image,
+                    size: NSSize(width: box.image.width, height: box.image.height)
+                )
+                self.data = nil
+                self.error = nil
+            case .failure:
+                self.image = nil
+                self.data = nil
+                self.error = "水印预览生成失败。"
+            case .cancelled:
+                break
+            }
+        }
+    }
+
     func render(
         previewData: Data,
         sourcePixelWidth: Int,
@@ -220,6 +278,15 @@ private extension ImageWatermarkToolWorkspaceModel {
     }
 
     func renderPreview(selection: ImageInputSelection, recipe: ImageWatermarkRecipe) {
+        if let cgBase = selection.image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            previewSession.render(
+                baseImage: cgBase,
+                sourcePixelWidth: selection.metadata.pixelWidth,
+                sourcePixelHeight: selection.metadata.pixelHeight,
+                recipe: recipe
+            )
+            return
+        }
         previewSession.render(
             previewData: selection.previewData,
             sourcePixelWidth: selection.metadata.pixelWidth,

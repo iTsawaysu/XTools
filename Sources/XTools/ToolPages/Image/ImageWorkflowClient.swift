@@ -64,7 +64,7 @@ struct ImageWorkflowClient {
         )
     }
 
-    /// 批量导入用轻量变体：复用单张的校验/inspect/preview 管线，
+    /// 批量与单张转换共用导入变体：保持 1024px 预览清晰度（配合快速无过滤 PNG），
     /// 返回边界处即丢弃原图 data，只留元数据与预览字节。
     nonisolated func prepareImportOverview(
         from url: URL,
