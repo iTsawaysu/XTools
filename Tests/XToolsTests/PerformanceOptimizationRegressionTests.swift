@@ -214,6 +214,16 @@ struct PerformanceOptimizationRegressionTests {
         }
     }
 
+    // MARK: - 5. JSON sortArrays 深层嵌套数组排序等价性
+
+    @Test func jsonNestedSortArraysProducesIdenticalCanonicalOrderBetweenPrettyAndCompact() throws {
+        let input = #"[[[3,1],[2,0]],[[4,2],[1,1]],{"b":[9,1],"a":[3,2]}]"#
+        let pretty = try JSONFormatting.format(input, sortKeys: true, sortArrays: true, indentWidth: 2)
+        let compactFromPretty = try JSONFormatting.minify(pretty)
+        let compactDirect = try JSONFormatting.minifyResult(input, sortKeys: true, sortArrays: true).text
+        #expect(compactFromPretty == compactDirect)
+    }
+
     // MARK: - 6. String.hasNonWhitespaceContent 与 ViewportRangeIndex 精确查询
 
     @Test func hasNonWhitespaceContentMatchesFoundationTrimming() {
@@ -249,6 +259,36 @@ struct PerformanceOptimizationRegressionTests {
     }
 
     // MARK: - 7. HTML 多行行首转义、SQL 组合字符与正则视口零残影（双检查者反例固化）
+
+    @Test func htmlLineStartMarkerEscapingHandlesMultilineListsThematicBreaksAndCRLF() {
+        // 列表标记紧跟换行必须仍触发 (?=\s) 转义
+        let ordered = HTMLToMarkdownConverter.convert("<div><span>1.</span><p>hello</p></div>")
+        #expect(ordered.contains("1\\."))
+        let unordered = HTMLToMarkdownConverter.convert("<div><span>-</span><p>hello</p></div>")
+        #expect(unordered.contains("\\-"))
+        // 跨内联节点拼出多行文本 "---\n\nsecond line\n\n"：首行虽为 "---" 但整串含后续正文，
+        // 不能误触发整串分割线正则。
+        let multilineRule = HTMLToMarkdownConverter.convert("<div><span>--</span><span>-</span><p>second line</p></div>")
+        #expect(!multilineRule.hasPrefix("\\---"))
+        #expect(multilineRule.hasPrefix("---"))
+        // 全角数字有序列表仍走正则转义路径
+        let fullwidth = HTMLToMarkdownConverter.convert("<p>１. hello</p>")
+        #expect(fullwidth.contains("\\."))
+        // 检查者 A 精确反例：CRLF 水平分割线绝不可凭空多出一个 \n，尾随 Unicode 空白仍须正常转义
+        let renderer = HTMLToMarkdownDOMRenderer(options: .manual, shouldCancel: { false })
+        #expect(renderer.escapeLineStartMarkers(in: "---\r\n") == "\\---\r\n")
+        #expect(renderer.escapeLineStartMarkers(in: "***\r\n") == "\\***\r\n")
+        #expect(renderer.escapeLineStartMarkers(in: "---\n\u{3000}") == "\\---\n\u{3000}")
+        #expect(renderer.escapeLineStartMarkers(in: "---\n\u{00A0}") == "\\---\n\u{00A0}")
+        #expect(renderer.escapeLineStartMarkers(in: "---\n中文正文") == "---\n中文正文")
+    }
+
+    @Test func sqlLexerPreservesCombiningMarkAndKeycapEmojiSymbols() throws {
+        let combining = try SQLFormatting.format("SELECT 1 =\u{0338} 2;")
+        #expect(combining.contains("=\u{0338}"))
+        let keycap = try SQLFormatting.format("SELECT #️⃣;")
+        #expect(keycap.contains("#️⃣"))
+    }
 
     @MainActor
     @Test func regexViewportHighlightClipsSpanningRangesAndClearsCleanlyAfterEdits() throws {

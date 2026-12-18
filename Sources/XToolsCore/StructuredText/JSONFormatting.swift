@@ -180,10 +180,80 @@ public enum JSONFormatting {
         level: Int
     ) throws -> String {
         try StructuredTextExecution.validateIndent(indentWidth, format: "JSON")
+        // 启用 sortArrays 时先自底向上一次性排序整棵 AST（每个节点仅 compact 一次），
+        // 避免 pretty-print 递归渲染每一层都重新全子树 compact 导致 O(N * depth) 退化。
+        let normalizedValue = sortArrays
+            ? try canonicalizeForArraySorting(value, sortKeys: sortKeys).value
+            : value
         var output = StructuredTextOutput(format: "JSON")
-        try append(value, to: &output, sortKeys: sortKeys, sortArrays: sortArrays,
+        // canonicalizeForArraySorting 已按 sortKeys 排好对象键，此处不再重复排序。
+        try append(normalizedValue, to: &output, sortKeys: sortArrays ? false : sortKeys, sortArrays: false,
                    indentWidth: indentWidth, level: level, compact: false)
         return output.text
+    }
+
+    private static func canonicalizeForArraySorting(
+        _ value: OrderedJSONValue,
+        sortKeys: Bool
+    ) throws -> (value: OrderedJSONValue, compactKey: String) {
+        try StructuredTextExecution.checkCancellation()
+        switch value {
+        case .object(let pairs):
+            let orderedPairs = try orderedObjectPairs(pairs, sortKeys: sortKeys)
+            var canonicalPairs: [(key: String, value: OrderedJSONValue)] = []
+            canonicalPairs.reserveCapacity(orderedPairs.count)
+            var compact = StructuredTextOutput(format: "JSON")
+            try compact.append("{")
+            for (index, pair) in orderedPairs.enumerated() {
+                if index > 0 { try compact.append(",") }
+                try appendEscaped(pair.key, to: &compact)
+                try compact.append(":")
+                let child = try canonicalizeForArraySorting(pair.value, sortKeys: sortKeys)
+                canonicalPairs.append((key: pair.key, value: child.value))
+                try compact.append(child.compactKey)
+            }
+            try compact.append("}")
+            return (.object(canonicalPairs), compact.text)
+
+        case .array(let values):
+            var entries: [(offset: Int, value: OrderedJSONValue, compactKey: String, identity: ExactUTF8Identity)] = []
+            entries.reserveCapacity(values.count)
+            for (offset, item) in values.enumerated() {
+                let child = try canonicalizeForArraySorting(item, sortKeys: sortKeys)
+                entries.append((offset: offset, value: child.value, compactKey: child.compactKey, identity: ExactUTF8Identity(child.compactKey)))
+            }
+            if entries.count > 1 {
+                try entries.sort { left, right in
+                    try StructuredTextExecution.checkCancellation()
+                    if left.identity == right.identity {
+                        return left.offset < right.offset
+                    }
+                    return left.identity < right.identity
+                }
+            }
+            var sortedValues: [OrderedJSONValue] = []
+            sortedValues.reserveCapacity(entries.count)
+            var compact = StructuredTextOutput(format: "JSON")
+            try compact.append("[")
+            for (index, entry) in entries.enumerated() {
+                if index > 0 { try compact.append(",") }
+                sortedValues.append(entry.value)
+                try compact.append(entry.compactKey)
+            }
+            try compact.append("]")
+            return (.array(sortedValues), compact.text)
+
+        case .string(let string):
+            var compact = StructuredTextOutput(format: "JSON")
+            try appendEscaped(string, to: &compact)
+            return (value, compact.text)
+        case .number(let number):
+            return (value, number)
+        case .bool(let flag):
+            return (value, flag ? "true" : "false")
+        case .null:
+            return (value, "null")
+        }
     }
 
     private static func renderCompact(_ value: OrderedJSONValue, sortKeys: Bool, sortArrays: Bool) throws -> String {

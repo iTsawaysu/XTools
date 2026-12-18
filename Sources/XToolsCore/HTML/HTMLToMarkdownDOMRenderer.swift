@@ -193,11 +193,14 @@ final class HTMLToMarkdownDOMRenderer {
         return isDelimiterPunctuation(inside)
     }
 
+    private static let cachedWhitespaceCharacterSet = CharacterSet.whitespacesAndNewlines
+    private static let cachedPunctuationCharacterSet = CharacterSet.punctuationCharacters
+
     private func isDelimiterPunctuation(_ scalar: Unicode.Scalar) -> Bool {
         // CommonMark adds ASCII symbols to the Unicode punctuation classes.
         switch scalar.value {
         case 33...47, 58...64, 91...96, 123...126: return true
-        default: return CharacterSet.punctuationCharacters.contains(scalar)
+        default: return Self.cachedPunctuationCharacterSet.contains(scalar)
         }
     }
 
@@ -702,11 +705,20 @@ final class HTMLToMarkdownDOMRenderer {
     }
 
     private func collapseWhitespaceRuns(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
         var output = ""
+        output.reserveCapacity(text.utf8.count)
         var previousWasWhitespace = false
 
         for scalar in text.unicodeScalars {
-            if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+            let isWS: Bool
+            if scalar.value < 0x80 {
+                let v = scalar.value
+                isWS = v == 0x20 || (v >= 0x09 && v <= 0x0D)
+            } else {
+                isWS = Self.cachedWhitespaceCharacterSet.contains(scalar)
+            }
+            if isWS {
                 if !previousWasWhitespace {
                     output.append(" ")
                     previousWasWhitespace = true
@@ -794,26 +806,117 @@ final class HTMLToMarkdownDOMRenderer {
         try! NSRegularExpression(pattern: #"^( {0,3})([-*_])(?:\2\2)+\s*$"#),
     ]
 
-    private func escapeLineStartMarkers(in text: String) -> String {
-        let fullRange = NSRange(text.startIndex..., in: text)
-        if let match = Self.orderedListMarkerRegex.firstMatch(in: text, range: fullRange),
-           let range = Range(match.range, in: text),
-           let marker = text[range].last,
-           let markerRange = text.range(of: String(marker), options: .backwards, range: range) {
-            return String(text[..<markerRange.lowerBound]) + "\\\(marker)" + text[markerRange.upperBound...]
+    func escapeLineStartMarkers(in text: String) -> String {
+        // O(1) 首字节快速早退：全部 5 条行首正则均以 ^( {0,3}) 开头，紧随首字符只可能是
+        // '#'、'>'、'-'、'+'、'*'、'_'、ASCII 数字 '0'...'9'，或非 ASCII（如全角数字 \d）。
+        // 同时定位首个 UTF-8 换行字节（兼容 LF 与 CRLF）并检查其后是否还有非空白正文。
+        var mutable = text
+        let scan: (mayMatch: Bool, firstBreakUTF8: Int?, hasTrailingNonWhitespace: Bool) = mutable.withUTF8 { bytes in
+            let count = bytes.count
+            var i = 0
+            while i < count && i < 3 && bytes[i] == 0x20 {
+                i += 1
+            }
+            guard i < count else { return (false, nil, false) }
+            let first = bytes[i]
+            let mayMatch: Bool
+            if first >= 0x80 {
+                mayMatch = true
+            } else {
+                switch first {
+                case UInt8(ascii: "#"), UInt8(ascii: ">"), UInt8(ascii: "-"),
+                     UInt8(ascii: "+"), UInt8(ascii: "*"), UInt8(ascii: "_"),
+                     UInt8(ascii: "0")...UInt8(ascii: "9"):
+                    mayMatch = true
+                default:
+                    mayMatch = false
+                }
+            }
+            guard mayMatch else { return (false, nil, false) }
+
+            // 查找首行末尾换行符（0x0A 或 0x0D），把该换行字节本身保留在切片末尾供 (?=\s) 匹配。
+            var lineBreakIndex: Int?
+            var j = i
+            while j < count {
+                let b = bytes[j]
+                if b == 0x0A || b == 0x0D {
+                    lineBreakIndex = j
+                    break
+                }
+                j += 1
+            }
+            guard let br = lineBreakIndex else {
+                return (true, nil, false)
+            }
+            // 检查换行后是否存在任何非空白内容：若仅含 ASCII/Unicode 空白，水平分割线正则仍须检查整串；
+            // 若存在真实非空白正文，整串匹配 `... \s*$` 的水平分割线正则必不匹配，直接跳过。
+            var k = br + 1
+            var hasNonWS = false
+            while k < count {
+                let b = bytes[k]
+                if b >= 0x80 {
+                    let startIdx = text.utf8.index(text.startIndex, offsetBy: k)
+                    hasNonWS = text[startIdx...].unicodeScalars.contains {
+                        !Self.cachedWhitespaceCharacterSet.contains($0)
+                    }
+                    break
+                }
+                if b != 0x20 && (b < 0x09 || b > 0x0D) {
+                    hasNonWS = true
+                    break
+                }
+                k += 1
+            }
+            return (true, br, hasNonWS)
         }
 
-        for regex in Self.lineStartMarkerRegexes {
-            guard let match = regex.firstMatch(in: text, range: fullRange),
-                  let range = Range(match.range, in: text) else { continue }
-            let marker = String(text[range])
+        guard scan.mayMatch else { return text }
+
+        // 若有后续换行：保留首个换行字节（br + 1）供 (?=\s) 精准匹配 "1.\n" / "-\n"，
+        // 避免对 500KB 多行子树整串 UTF-16 桥接；同时在有后续非空白时跳过末条水平分割线正则。
+        let prefixEndIndex: String.Index
+        if let br = scan.firstBreakUTF8 {
+            prefixEndIndex = text.utf8.index(text.startIndex, offsetBy: br + 1)
+        } else {
+            prefixEndIndex = text.endIndex
+        }
+        let isTruncatedToFirstLine = prefixEndIndex != text.endIndex
+        let prefix = isTruncatedToFirstLine ? String(text[..<prefixEndIndex]) : text
+        let fullRange = NSRange(prefix.startIndex..., in: prefix)
+
+        if let match = Self.orderedListMarkerRegex.firstMatch(in: prefix, range: fullRange),
+           let range = Range(match.range, in: prefix),
+           let marker = prefix[range].last,
+           let markerRange = prefix.range(of: String(marker), options: .backwards, range: range) {
+            let escapedPrefix = String(prefix[..<markerRange.lowerBound]) + "\\\(marker)" + prefix[markerRange.upperBound...]
+            return isTruncatedToFirstLine ? escapedPrefix + text[prefixEndIndex...] : escapedPrefix
+        }
+
+        let regexLimit = (isTruncatedToFirstLine && scan.hasTrailingNonWhitespace)
+            ? (Self.lineStartMarkerRegexes.count - 1)
+            : Self.lineStartMarkerRegexes.count
+
+        for regexIndex in 0..<regexLimit {
+            let regex = Self.lineStartMarkerRegexes[regexIndex]
+            let usesFullText = regexIndex == Self.lineStartMarkerRegexes.count - 1 && isTruncatedToFirstLine
+            let target = usesFullText ? text : prefix
+            let targetRange = usesFullText
+                ? NSRange(text.startIndex..., in: text)
+                : fullRange
+            guard let match = regex.firstMatch(in: target, range: targetRange),
+                  let range = Range(match.range, in: target) else { continue }
+            let marker = String(target[range])
             guard let character = marker.first(where: { !$0.isWhitespace }) else { continue }
             guard let characterRange = marker.range(of: String(character)) else { continue }
             let escapedMarker = marker.replacingCharacters(
                 in: characterRange,
                 with: "\\\(character)"
             )
-            return String(text[..<range.lowerBound]) + escapedMarker + text[range.upperBound...]
+            let escapedTarget = String(target[..<range.lowerBound]) + escapedMarker + target[range.upperBound...]
+            if !usesFullText && isTruncatedToFirstLine {
+                return escapedTarget + text[prefixEndIndex...]
+            }
+            return escapedTarget
         }
 
         return text

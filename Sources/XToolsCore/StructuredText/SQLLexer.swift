@@ -106,9 +106,18 @@ struct SQLLexer {
         Character(character).isLetter || character == "_"
     }
 
+    private static let cachedNonBaseCharacters = CharacterSet.nonBaseCharacters
+
     private func isDollarQuoteTagContinuation(_ character: Unicode.Scalar) -> Bool {
+        let v = character.value
+        if v < 0x80 {
+            return (v >= 0x61 && v <= 0x7A)
+                || (v >= 0x41 && v <= 0x5A)
+                || (v >= 0x30 && v <= 0x39)
+                || v == 0x5F
+        }
         let value = Character(character)
-        return value.isLetter || value.isNumber || CharacterSet.nonBaseCharacters.contains(character) || character == "_"
+        return value.isLetter || value.isNumber || Self.cachedNonBaseCharacters.contains(character)
     }
 
     private func startsAtPrefixedWord() -> Bool {
@@ -289,9 +298,18 @@ struct SQLLexer {
     }
 
     private func isWordContinuation(_ character: Unicode.Scalar) -> Bool {
+        let v = character.value
+        if v < 0x80 {
+            if (v >= 0x61 && v <= 0x7A)
+                || (v >= 0x41 && v <= 0x5A)
+                || (v >= 0x30 && v <= 0x39)
+                || v == 0x5F || v == 0x24 || v == 0x40 {
+                return true
+            }
+            return stringIndex.samePosition(in: input) == nil
+        }
         let value = Character(character)
-        return value.isLetter || value.isNumber || CharacterSet.nonBaseCharacters.contains(character)
-            || character == "_" || character == "$" || character == "@"
+        return value.isLetter || value.isNumber || Self.cachedNonBaseCharacters.contains(character)
             || stringIndex.samePosition(in: input) == nil
     }
 
@@ -382,24 +400,50 @@ struct SQLLexer {
     }
 
     private mutating func readSymbol() throws -> String {
-        let threeCharacterSymbols = ["->>", "#>>"]
-        if let first = peek(), let second = peek(offset: 1), let third = peek(offset: 2) {
-            let value = "\(first)\(second)\(third)"
-            if threeCharacterSymbols.contains(value) {
-                try advance(3)
-                return value
+        if let first = peek() {
+            let f = first.value
+            if let second = peek(offset: 1) {
+                let s = second.value
+                if let third = peek(offset: 2) {
+                    let t = third.value
+                    if f == 0x2D && s == 0x3E && t == 0x3E { // ->>
+                        try advance(3)
+                        return "->>"
+                    }
+                    if f == 0x23 && s == 0x3E && t == 0x3E { // #>>
+                        try advance(3)
+                        return "#>>"
+                    }
+                }
+                let twoChar: String? = switch (f, s) {
+                case (0x3C, 0x3D): "<="
+                case (0x3E, 0x3D): ">="
+                case (0x3C, 0x3E): "<>"
+                case (0x21, 0x3D): "!="
+                case (0x7C, 0x7C): "||"
+                case (0x3A, 0x3A): "::"
+                case (0x2D, 0x3E): "->"
+                case (0x3D, 0x3E): "=>"
+                case (0x40, 0x3E): "@>"
+                case (0x3C, 0x40): "<@"
+                case (0x23, 0x3E): "#>"
+                case (0x3F, 0x26): "?&"
+                case (0x3F, 0x7C): "?|"
+                case (0x26, 0x26): "&&"
+                case (0x3C, 0x3C): "<<"
+                case (0x3E, 0x3E): ">>"
+                default: nil
+                }
+                if let twoChar {
+                    try advance(2)
+                    return twoChar
+                }
             }
-        }
-
-        let twoCharacterSymbols = [
-            "<=", ">=", "<>", "!=", "||", "::", "->", "=>",
-            "@>", "<@", "#>", "?&", "?|", "&&", "<<", ">>"
-        ]
-        if let first = peek(), let second = peek(offset: 1) {
-            let value = "\(first)\(second)"
-            if twoCharacterSymbols.contains(value) {
-                try advance(2)
-                return value
+            // 仅当后续标量不存在或同为 ASCII（不可能形成组合标记或 Keycap Emoji 扩展字素簇）
+            // 时走单标量快路径，避免劈裂 "=\u{0338}" 或 "#️⃣"。
+            if f < 0x80, (peek(offset: 1).map { $0.value < 0x80 } ?? true) {
+                try advance(1)
+                return String(first)
             }
         }
 
