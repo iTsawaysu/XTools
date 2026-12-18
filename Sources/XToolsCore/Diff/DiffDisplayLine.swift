@@ -1,4 +1,38 @@
 import Foundation
+import os
+
+/// 轻量进程级唯一 UUID 生成器：以 64-bit 随机进程种子 + 64-bit 递增序列构造合法 UUID，
+/// 消除 50,000 行 Diff 时每行调用两次加密随机数 CSPRNG `UUID()` 的巨大开销。
+private enum FastDiffRowUUID {
+    private static let seedHigh: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) = {
+        let u = UUID().uuid
+        return (u.0, u.1, u.2, u.3, u.4, u.5, (u.6 & 0x0F) | 0x40, u.7)
+    }()
+    private static let counter = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+
+    static func next() -> UUID {
+        let seq = counter.withLock { value -> UInt64 in
+            value &+= 1
+            return value
+        }
+        return make(sequence: seq)
+    }
+
+    static func make(sequence: UInt64) -> UUID {
+        let s = seedHigh
+        return UUID(uuid: (
+            s.0, s.1, s.2, s.3, s.4, s.5, s.6, s.7,
+            UInt8(truncatingIfNeeded: (sequence >> 56) & 0x3F | 0x80),
+            UInt8(truncatingIfNeeded: sequence >> 48),
+            UInt8(truncatingIfNeeded: sequence >> 40),
+            UInt8(truncatingIfNeeded: sequence >> 32),
+            UInt8(truncatingIfNeeded: sequence >> 24),
+            UInt8(truncatingIfNeeded: sequence >> 16),
+            UInt8(truncatingIfNeeded: sequence >> 8),
+            UInt8(truncatingIfNeeded: sequence)
+        ))
+    }
+}
 
 public enum DiffRowKind: Equatable, Sendable {
     case unchanged
@@ -35,14 +69,14 @@ public struct DiffDisplayLine: Identifiable, Equatable, Sendable {
     public let indent: Int
 
     public init(
-        id: UUID = UUID(),
+        id: UUID? = nil,
         kind: Kind,
         oldLineNumber: Int?,
         newLineNumber: Int?,
         text: String,
         indent: Int
     ) {
-        self.id = id
+        self.id = id ?? FastDiffRowUUID.next()
         self.kind = kind
         self.oldLineNumber = oldLineNumber
         self.newLineNumber = newLineNumber
@@ -52,7 +86,7 @@ public struct DiffDisplayLine: Identifiable, Equatable, Sendable {
     }
 
     init(
-        id: UUID = UUID(),
+        id: UUID? = nil,
         kind: Kind,
         oldLineNumber: Int?,
         newLineNumber: Int?,
@@ -60,7 +94,7 @@ public struct DiffDisplayLine: Identifiable, Equatable, Sendable {
         rightText: String?,
         indent: Int
     ) {
-        self.id = id
+        self.id = id ?? FastDiffRowUUID.next()
         self.kind = kind
         self.oldLineNumber = oldLineNumber
         self.newLineNumber = newLineNumber
@@ -154,13 +188,13 @@ public struct DiffAlignedRow: Identifiable, Equatable, Sendable {
     public let foldRegion: DiffFoldRegion?
 
     public init(
-        id: UUID = UUID(),
+        id: UUID? = nil,
         kind: Kind,
         left: DiffAlignedCell?,
         right: DiffAlignedCell?,
         foldRegion: DiffFoldRegion? = nil
     ) {
-        self.id = id
+        self.id = id ?? FastDiffRowUUID.next()
         self.kind = kind
         self.left = left
         self.right = right

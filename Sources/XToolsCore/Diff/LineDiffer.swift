@@ -341,63 +341,117 @@ public enum LineDiffer {
                 ))
             }
         } else if middleLeftCount > 0 && middleRightCount > 0 {
-            try budget.validate(leftLineCount: middleLeftCount, rightLineCount: middleRightCount)
             try cancellation.check()
 
-            let trimmedLeft = Array(leftLines[prefixCount..<(leftLines.count - suffixCount)])
-            let trimmedRight = Array(rightLines[prefixCount..<(rightLines.count - suffixCount)])
+            // 若原始矩阵规模已在预算内则不启用步数截断（兼容小矩形严格预算测试）；
+            // 超出矩形预算时不再直接拒算，改由线性空间 Myers 按实际探索步数受控执行。
+            let rectFitsBudget: Bool = {
+                guard let cells = LineDiffBudget.estimatedLCSCells(
+                    leftLineCount: middleLeftCount,
+                    rightLineCount: middleRightCount
+                ) else { return false }
+                return cells <= budget.maximumLCSCells
+            }()
+            let workLimit: Int? = rectFitsBudget ? nil : budget.maximumLCSCells
 
-            let lcs = try lcsLengths(
-                leftLines: trimmedLeft,
-                rightLines: trimmedRight,
-                cancellation: cancellation
-            )
+            let middleLeftStart = prefixCount
+            let middleLeftEnd = leftLines.count - suffixCount
+            let middleRightStart = prefixCount
+            let middleRightEnd = rightLines.count - suffixCount
 
-            var oldLineNumber = prefixCount + 1
-            var newLineNumber = prefixCount + 1
-            var leftIndex = 0
-            var rightIndex = 0
+            // 单遍将中间区段所有行整数化为 Int32 ID，使内层 Myers 比较退化为单条整数指令。
+            var internTable: [ExactUTF8Identity: Int32] = [:]
+            internTable.reserveCapacity(middleLeftCount + min(middleRightCount, 1024))
+            var nextID: Int32 = 0
 
-            while leftIndex < trimmedLeft.count || rightIndex < trimmedRight.count {
+            var leftIDs: [Int32] = []
+            leftIDs.reserveCapacity(middleLeftCount)
+            for idx in middleLeftStart..<middleLeftEnd {
+                if (idx - middleLeftStart).isMultiple(of: 256) { try cancellation.check() }
+                let key = leftLines[idx].comparisonKey
+                if let existing = internTable[key] {
+                    leftIDs.append(existing)
+                } else {
+                    internTable[key] = nextID
+                    leftIDs.append(nextID)
+                    nextID += 1
+                }
+            }
+
+            var rightIDs: [Int32] = []
+            rightIDs.reserveCapacity(middleRightCount)
+            for idx in middleRightStart..<middleRightEnd {
+                if (idx - middleRightStart).isMultiple(of: 256) { try cancellation.check() }
+                let key = rightLines[idx].comparisonKey
+                if let existing = internTable[key] {
+                    rightIDs.append(existing)
+                } else {
+                    internTable[key] = nextID
+                    rightIDs.append(nextID)
+                    nextID += 1
+                }
+            }
+
+            let operations: [LinearMyersOperation]
+            do {
+                operations = try LinearMyersDiff.diff(
+                    left: leftIDs,
+                    right: rightIDs,
+                    maxWorkUnits: workLimit,
+                    cancellation: cancellation
+                )
+            } catch LinearMyersBudgetExceeded.exceeded {
+                throw LineDiffError.inputTooLarge(
+                    leftLineCount: middleLeftCount,
+                    rightLineCount: middleRightCount,
+                    maximumLCSCells: budget.maximumLCSCells
+                )
+            }
+
+            for op in operations {
                 try cancellation.check()
-                if leftIndex < trimmedLeft.count,
-                   rightIndex < trimmedRight.count,
-                   trimmedLeft[leftIndex].comparisonKey == trimmedRight[rightIndex].comparisonKey {
-                    result.append(DiffDisplayLine(
-                        kind: .unchanged,
-                        oldLineNumber: oldLineNumber,
-                        newLineNumber: newLineNumber,
-                        leftText: trimmedLeft[leftIndex].rawText,
-                        rightText: trimmedRight[rightIndex].rawText,
-                        indent: 0
-                    ))
-                    leftIndex += 1
-                    rightIndex += 1
-                    oldLineNumber += 1
-                    newLineNumber += 1
-                } else if leftIndex < trimmedLeft.count,
-                          (rightIndex == trimmedRight.count || lcs[leftIndex + 1, rightIndex] >= lcs[leftIndex, rightIndex + 1]) {
-                    result.append(DiffDisplayLine(
-                        kind: .removed,
-                        oldLineNumber: oldLineNumber,
-                        newLineNumber: nil,
-                        leftText: trimmedLeft[leftIndex].rawText,
-                        rightText: nil,
-                        indent: 0
-                    ))
-                    leftIndex += 1
-                    oldLineNumber += 1
-                } else if rightIndex < trimmedRight.count {
-                    result.append(DiffDisplayLine(
-                        kind: .added,
-                        oldLineNumber: nil,
-                        newLineNumber: newLineNumber,
-                        leftText: nil,
-                        rightText: trimmedRight[rightIndex].rawText,
-                        indent: 0
-                    ))
-                    rightIndex += 1
-                    newLineNumber += 1
+                switch op {
+                case let .equal(leftRange, rightRange):
+                    let count = leftRange.count
+                    for offset in 0..<count {
+                        if offset.isMultiple(of: 256) { try cancellation.check() }
+                        let lIdx = middleLeftStart + leftRange.lowerBound + offset
+                        let rIdx = middleRightStart + rightRange.lowerBound + offset
+                        result.append(DiffDisplayLine(
+                            kind: .unchanged,
+                            oldLineNumber: lIdx + 1,
+                            newLineNumber: rIdx + 1,
+                            leftText: leftLines[lIdx].rawText,
+                            rightText: rightLines[rIdx].rawText,
+                            indent: 0
+                        ))
+                    }
+                case let .removed(range):
+                    for offset in range {
+                        if offset.isMultiple(of: 256) { try cancellation.check() }
+                        let lIdx = middleLeftStart + offset
+                        result.append(DiffDisplayLine(
+                            kind: .removed,
+                            oldLineNumber: lIdx + 1,
+                            newLineNumber: nil,
+                            leftText: leftLines[lIdx].rawText,
+                            rightText: nil,
+                            indent: 0
+                        ))
+                    }
+                case let .added(range):
+                    for offset in range {
+                        if offset.isMultiple(of: 256) { try cancellation.check() }
+                        let rIdx = middleRightStart + offset
+                        result.append(DiffDisplayLine(
+                            kind: .added,
+                            oldLineNumber: nil,
+                            newLineNumber: rIdx + 1,
+                            leftText: nil,
+                            rightText: rightLines[rIdx].rawText,
+                            indent: 0
+                        ))
+                    }
                 }
             }
         }
@@ -419,41 +473,6 @@ public enum LineDiffer {
         }
 
         return result
-    }
-
-    private static func lcsLengths(
-        leftLines: [LineInput],
-        rightLines: [LineInput],
-        cancellation: CancellationChecker
-    ) throws -> FlatLCSMatrix {
-        try cancellation.check()
-        let rows = leftLines.count
-        let cols = rightLines.count
-        var table = FlatLCSMatrix(rows: rows, cols: cols)
-
-        guard rows > 0 && cols > 0 else {
-            return table
-        }
-
-        for leftIndex in stride(from: rows - 1, through: 0, by: -1) {
-            try cancellation.check()
-            let leftKey = leftLines[leftIndex].comparisonKey
-            for rightIndex in stride(from: cols - 1, through: 0, by: -1) {
-                if rightIndex.isMultiple(of: 256) {
-                    try cancellation.check()
-                }
-                if leftKey == rightLines[rightIndex].comparisonKey {
-                    table[leftIndex, rightIndex] = table[leftIndex + 1, rightIndex + 1] + 1
-                } else {
-                    table[leftIndex, rightIndex] = max(
-                        table[leftIndex + 1, rightIndex],
-                        table[leftIndex, rightIndex + 1]
-                    )
-                }
-            }
-        }
-
-        return table
     }
 
     private static func prepareLines(
@@ -513,27 +532,5 @@ public enum LineDiffer {
             lineCreated?()
         }
         return lines
-    }
-}
-
-private struct FlatLCSMatrix {
-    let cols: Int
-    // A cell is at most min(rows, cols). The validated cell count fits Int,
-    // so that minimum is below UInt32.max even with an unlimited custom budget.
-    private var storage: [UInt32]
-
-    init(rows: Int, cols: Int) {
-        self.cols = cols
-        self.storage = Array(repeating: 0, count: (rows + 1) * (cols + 1))
-    }
-
-    @inline(__always)
-    subscript(row: Int, col: Int) -> UInt32 {
-        get {
-            storage[row * (cols + 1) + col]
-        }
-        set {
-            storage[row * (cols + 1) + col] = newValue
-        }
     }
 }

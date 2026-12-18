@@ -35,7 +35,7 @@ extension DiffAlignedRow {
         while prefixCount < leftScalars.count,
               prefixCount < rightScalars.count,
               leftScalars[prefixCount] == rightScalars[prefixCount] {
-            try cancellation.check()
+            if prefixCount.isMultiple(of: 256) { try cancellation.check() }
             prefixCount += 1
         }
 
@@ -43,7 +43,7 @@ extension DiffAlignedRow {
         while suffixCount < leftScalars.count - prefixCount,
               suffixCount < rightScalars.count - prefixCount,
               leftScalars[leftScalars.count - suffixCount - 1] == rightScalars[rightScalars.count - suffixCount - 1] {
-            try cancellation.check()
+            if suffixCount.isMultiple(of: 256) { try cancellation.check() }
             suffixCount += 1
         }
 
@@ -96,37 +96,34 @@ extension DiffAlignedRow {
         }
 
         let maxInlineDiffCells = 120_000
-        guard left.count <= maxInlineDiffCells / max(1, right.count) else {
+        let rectFitsBudget = left.count <= maxInlineDiffCells / max(1, right.count)
+        let workLimit: Int? = rectFitsBudget ? nil : maxInlineDiffCells
+
+        let myersOps: [LinearMyersOperation]
+        do {
+            myersOps = try LinearMyersDiff.diff(
+                left: left,
+                right: right,
+                maxWorkUnits: workLimit,
+                cancellation: cancellation
+            )
+        } catch LinearMyersBudgetExceeded.exceeded {
             append(scalarText(left), kind: .removed, to: &leftSegments)
             append(scalarText(right), kind: .added, to: &rightSegments)
             return
         }
 
-        let table = try inlineLCSLengths(
-            left: left,
-            right: right,
-            cancellation: cancellation
-        )
+        // 仅按切片构造每段一次 String，消除原实现逐标量 CoW O(L²) 拼接。
         var operations: [InlineDiffOperation] = []
-        var leftIndex = 0
-        var rightIndex = 0
-
-        while leftIndex < left.count || rightIndex < right.count {
-            try cancellation.check()
-            if leftIndex < left.count,
-               rightIndex < right.count,
-               left[leftIndex] == right[rightIndex] {
-                let value = String(left[leftIndex])
-                appendOperation(.unchanged(value), to: &operations)
-                leftIndex += 1
-                rightIndex += 1
-            } else if rightIndex < right.count,
-                      (leftIndex == left.count || table[leftIndex][rightIndex + 1] >= table[leftIndex + 1][rightIndex]) {
-                appendOperation(.added(String(right[rightIndex])), to: &operations)
-                rightIndex += 1
-            } else if leftIndex < left.count {
-                appendOperation(.removed(String(left[leftIndex])), to: &operations)
-                leftIndex += 1
+        operations.reserveCapacity(myersOps.count)
+        for op in myersOps {
+            switch op {
+            case let .equal(leftRange, _):
+                operations.append(.unchanged(scalarText(left[leftRange])))
+            case let .removed(range):
+                operations.append(.removed(scalarText(left[range])))
+            case let .added(range):
+                operations.append(.added(scalarText(right[range])))
             }
         }
 
@@ -134,7 +131,6 @@ extension DiffAlignedRow {
             operations,
             cancellation: cancellation
         ) {
-            try cancellation.check()
             switch operation {
             case .unchanged(let text):
                 append(text, kind: .unchanged, to: &leftSegments)
@@ -189,17 +185,37 @@ extension DiffAlignedRow {
         _ operations: [InlineDiffOperation],
         cancellation: CancellationChecker
     ) throws -> [InlineDiffOperation] {
+        try cancellation.check()
         let minimumStableIslandLength = 5
+
+        // O(K) 单遍预计算首/尾变更索引及是否同时含插入与删除，替代原 O(K²) 嵌套扫描。
+        var firstChangeIndex: Int?
+        var lastChangeIndex: Int?
+        var anyInsertion = false
+        var anyDeletion = false
+        for (index, op) in operations.enumerated() where op.isChange {
+            if firstChangeIndex == nil { firstChangeIndex = index }
+            lastChangeIndex = index
+            if op.isInsertion { anyInsertion = true }
+            if op.isDeletion { anyDeletion = true }
+        }
+
+        guard let firstChange = firstChangeIndex,
+              let lastChange = lastChangeIndex,
+              anyInsertion,
+              anyDeletion else {
+            return operations
+        }
+
         var cleaned: [InlineDiffOperation] = []
         cleaned.reserveCapacity(operations.count)
 
         for (index, operation) in operations.enumerated() {
-            try cancellation.check()
+            if index.isMultiple(of: 256) { try cancellation.check() }
             guard case .unchanged(let text) = operation,
-                  text.count < minimumStableIslandLength,
-                  hasChange(on: operations[..<index]),
-                  hasChange(on: operations[(index + 1)...]),
-                  surroundingChangesIncludeInsertAndDelete(operations, around: index) else {
+                  index > firstChange,
+                  index < lastChange,
+                  text.count < minimumStableIslandLength else {
                 cleaned.append(operation)
                 continue
             }

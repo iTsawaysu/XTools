@@ -1,0 +1,200 @@
+import AppKit
+import CryptoKit
+import Foundation
+import Testing
+@testable import XTools
+@testable import XToolsCore
+
+/// 验证 Phase 0 / Phase 1 性能优化的黄金等价性、不变量与边界契约。
+struct PerformanceOptimizationRegressionTests {
+    // MARK: - 1. LinearMyersDiff 黄金对拍（重建不变量 + 与朴素二维 LCS DP 最短编辑距离逐例相等）
+
+    @Test func linearMyersDiffMatchesNaiveLCSLengthAndReconstructsRightAcrossRandomInputs() throws {
+        var rng = DeterministicRNG(seed: 0x5EED_1001)
+        for trial in 0..<200 {
+            let alphabetSize = 2 + Int(rng.next() % 6)
+            let leftLen = Int(rng.next() % 28)
+            let rightLen = Int(rng.next() % 28)
+            let left = (0..<leftLen).map { _ in Int32(rng.next() % UInt64(alphabetSize)) }
+            let right = (0..<rightLen).map { _ in Int32(rng.next() % UInt64(alphabetSize)) }
+
+            let ops = try LinearMyersDiff.diff(
+                left: left,
+                right: right,
+                maxWorkUnits: nil,
+                cancellation: .disabled
+            )
+
+            // 不变量 1：应用编辑脚本必须精确还原 right，且消耗全部 left。
+            var rebuiltLeft: [Int32] = []
+            var rebuiltRight: [Int32] = []
+            var equalCount = 0
+            for op in ops {
+                switch op {
+                case let .equal(lRange, rRange):
+                    #expect(lRange.count == rRange.count, "Trial \(trial) equal range length mismatch")
+                    #expect(Array(left[lRange]) == Array(right[rRange]), "Trial \(trial) equal content mismatch")
+                    rebuiltLeft.append(contentsOf: left[lRange])
+                    rebuiltRight.append(contentsOf: right[rRange])
+                    equalCount += lRange.count
+                case let .removed(range):
+                    rebuiltLeft.append(contentsOf: left[range])
+                case let .added(range):
+                    rebuiltRight.append(contentsOf: right[range])
+                }
+            }
+            #expect(rebuiltLeft == left, "Trial \(trial) failed to cover left")
+            #expect(rebuiltRight == right, "Trial \(trial) failed to reconstruct right")
+
+            // 不变量 2：公共元素数必须严格等于朴素二维 DP 算出的精确 LCS 长度（最优最短编辑脚本）。
+            let naiveLCS = Self.naiveLCSLength(left, right)
+            #expect(equalCount == naiveLCS, "Trial \(trial) non-optimal LCS: got \(equalCount), expected \(naiveLCS)")
+        }
+    }
+
+    @Test func linearMyersDivideAndConquerPathAbove512PreservesOptimalLCS() throws {
+        // 独立检查者 A 构造的精确反例：512 对互异前缀强制 D > 512 跳过前向快路径进入 solve/findMiddleSnake，
+        // 尾段 [P, X, Y, B, A] vs [Q, X, Y, A, C] 精确 LCS 必须为 3（[X, Y, A]），绝不可劣化丢掉 A。
+        let prefixLeft = (0..<512).map { Int32(10_000 + $0) }
+        let prefixRight = (0..<512).map { Int32(20_000 + $0) }
+        let tailLeft: [Int32] = [1, 2, 3, 4, 5]   // P, X, Y, B, A
+        let tailRight: [Int32] = [6, 2, 3, 5, 7]  // Q, X, Y, A, C
+        let left = prefixLeft + tailLeft
+        let right = prefixRight + tailRight
+
+        let ops = try LinearMyersDiff.diff(left: left, right: right, maxWorkUnits: nil, cancellation: .disabled)
+        var equalValues: [Int32] = []
+        var rebuiltLeft: [Int32] = []
+        var rebuiltRight: [Int32] = []
+        for op in ops {
+            switch op {
+            case let .equal(lRange, rRange):
+                #expect(Array(left[lRange]) == Array(right[rRange]))
+                equalValues.append(contentsOf: left[lRange])
+                rebuiltLeft.append(contentsOf: left[lRange])
+                rebuiltRight.append(contentsOf: right[rRange])
+            case let .removed(range):
+                rebuiltLeft.append(contentsOf: left[range])
+            case let .added(range):
+                rebuiltRight.append(contentsOf: right[range])
+            }
+        }
+        #expect(rebuiltLeft == left)
+        #expect(rebuiltRight == right)
+        #expect(equalValues == [2, 3, 5])
+
+        // 额外随机 15 组 D > 512 序列与朴素 DP 核验精确 LCS 长度与重建不变量。
+        var rng = DeterministicRNG(seed: 0x5EED_5120)
+        for trial in 0..<15 {
+            let extraLeft = (0..<260).map { Int32(30_000 + $0) }
+            let extraRight = (0..<260).map { Int32(40_000 + $0) }
+            let bodyLeft = (0..<24).map { _ in Int32(rng.next() % 5) }
+            let bodyRight = (0..<24).map { _ in Int32(rng.next() % 5) }
+            let fullLeft = extraLeft + bodyLeft
+            let fullRight = extraRight + bodyRight
+
+            let ops = try LinearMyersDiff.diff(left: fullLeft, right: fullRight, maxWorkUnits: nil, cancellation: .disabled)
+            var eqCount = 0
+            var rL: [Int32] = []
+            var rR: [Int32] = []
+            for op in ops {
+                switch op {
+                case let .equal(lr, rr):
+                    eqCount += lr.count
+                    rL.append(contentsOf: fullLeft[lr])
+                    rR.append(contentsOf: fullRight[rr])
+                case let .removed(r): rL.append(contentsOf: fullLeft[r])
+                case let .added(r): rR.append(contentsOf: fullRight[r])
+                }
+            }
+            #expect(rL == fullLeft)
+            #expect(rR == fullRight)
+            #expect(eqCount == Self.naiveLCSLength(bodyLeft, bodyRight), "D>512 trial \(trial) non-optimal LCS")
+        }
+    }
+
+    @Test func lineDifferHandlesTenThousandLinesWithTopAndBottomEditsUnderStandardBudget() throws {
+        let base = (0..<10_000).map { "let record_\($0) = Payload(id: \($0), tag: \"stable\")" }
+        var modified = base
+        modified[3] = "let record_3 = Payload(id: 3, tag: \"updated_top\")"
+        modified[9_996] = "let record_9996 = Payload(id: 9996, tag: \"updated_bottom\")"
+
+        let rows = try LineDiffer.safeAlignedDiff(
+            left: base.joined(separator: "\n"),
+            right: modified.joined(separator: "\n")
+        )
+        #expect(rows.count == 10_000)
+        let diffs = rows.filter(\.kind.isDifference)
+        #expect(diffs.count == 2)
+        #expect(diffs[0].left?.lineNumber == 4)
+        #expect(diffs[1].left?.lineNumber == 9_997)
+    }
+
+    // MARK: - 2. DiffRowAlignment 位并行 LCS 与朴素二维 DP 逐例等价性
+
+    @Test func rowAlignmentBitParallelSimilarityMatchesNaiveLCSAcross1To128ASCII() throws {
+        var rng = DeterministicRNG(seed: 0x5EED_2002)
+        let chars = Array("abcdefgh012345_")
+        var lcsProbedCount = 0
+        for trial in 0..<250 {
+            let lenA = 1 + Int(rng.next() % 110)
+            let lenB = 1 + Int(rng.next() % 110)
+            guard lenA * lenB <= DiffAlignedRow.maximumLineSimilarityLCSCells else { continue }
+
+            // 构造共享前半段 token 使 cheapSimilarity 稳定落入 [0.45, 0.72) 从而必走单字与双字位并行 LCS。
+            let sharedPrefix = trial.isMultiple(of: 2) ? "tok_a tok_b tok_c " : ""
+            let sA = sharedPrefix + String((0..<lenA).map { _ in chars[Int(rng.next() % UInt64(chars.count))] })
+            let sB = sharedPrefix + String((0..<lenB).map { _ in chars[Int(rng.next() % UInt64(chars.count))] })
+
+            let profileA = DiffAlignedRow.linePairingProfile(for: sA)
+            let profileB = DiffAlignedRow.linePairingProfile(for: sB)
+            let fastSim = try DiffAlignedRow.linePairSimilarity(left: profileA, right: profileB, cancellation: .disabled)
+
+            let lChars = Array(profileA.normalized)
+            let rChars = Array(profileB.normalized)
+            let anchored = try DiffAlignedRow.anchoredLineSimilarity(left: lChars, right: rChars, cancellation: .disabled)
+            let tokenSim = DiffAlignedRow.tokenDiceSimilarity(left: profileA.tokens, right: profileB.tokens)
+            let cheap = max(anchored, tokenSim)
+            let expected: Double
+            if profileA.normalized == profileB.normalized {
+                expected = 1.0
+            } else if cheap >= DiffAlignedRow.highConfidenceLinePairSimilarity
+                || cheap < DiffAlignedRow.minimumSimilarityForLCSProbe
+                || lChars.count * rChars.count > DiffAlignedRow.maximumLineSimilarityLCSCells {
+                expected = cheap
+            } else {
+                lcsProbedCount += 1
+                let lcsLen = Self.naiveLCSLength(lChars, rChars)
+                let lcsSim = (2.0 * Double(lcsLen)) / Double(lChars.count + rChars.count)
+                expected = max(cheap, lcsSim * 0.65 + tokenSim * 0.35)
+            }
+            #expect(abs(fastSim - expected) < 1e-12, "Trial \(trial) similarity mismatch: \(fastSim) vs \(expected)")
+        }
+        #expect(lcsProbedCount > 20, "Expected at least 20 trials to exercise the bit-parallel LCS probe")
+    }
+
+    // MARK: - Helpers
+
+    private static func naiveLCSLength<T: Equatable>(_ a: [T], _ b: [T]) -> Int {
+        var dp = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in stride(from: a.count - 1, through: 0, by: -1) {
+            for j in stride(from: b.count - 1, through: 0, by: -1) {
+                if a[i] == b[j] {
+                    dp[i][j] = dp[i + 1][j + 1] + 1
+                } else {
+                    dp[i][j] = max(dp[i + 1][j], dp[i][j + 1])
+                }
+            }
+        }
+        return dp[0][0]
+    }
+
+    private struct DeterministicRNG {
+        var state: UInt64
+        init(seed: UInt64) { self.state = seed }
+        mutating func next() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state >> 16
+        }
+    }
+}
