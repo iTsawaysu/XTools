@@ -214,6 +214,74 @@ struct PerformanceOptimizationRegressionTests {
         }
     }
 
+    // MARK: - 6. String.hasNonWhitespaceContent 与 ViewportRangeIndex 精确查询
+
+    @Test func viewportRangeIndexMatchesLinearIntersectionWithNestedAndSpanningRanges() {
+        var ranges: [IndexTextAreaStyledRange] = []
+        // 含一个跨越全文档的超长匹配 + 1,000 个分散匹配 + 嵌套捕获组
+        ranges.append(.init(range: NSRange(location: 0, length: 20_000), style: .match))
+        for i in 0..<1_000 {
+            let loc = i * 20 + 2
+            ranges.append(.init(range: NSRange(location: loc, length: 12), style: .match))
+            ranges.append(.init(range: NSRange(location: loc + 2, length: 4), style: .capture(0)))
+            ranges.append(.init(range: NSRange(location: loc + 3, length: 2), style: .capture(1)))
+        }
+
+        let index = ViewportRangeIndex(styledRanges: ranges)
+        let windows = [
+            NSRange(location: 0, length: 50),
+            NSRange(location: 4_000, length: 500),
+            NSRange(location: 19_900, length: 300)
+        ]
+        for win in windows {
+            let indexed = index.intersectingOriginalIndices(in: win)
+            let brute = ranges.indices.filter { NSIntersectionRange(ranges[$0].range, win).length > 0 }
+            #expect(indexed == brute)
+        }
+    }
+
+    // MARK: - 7. HTML 多行行首转义、SQL 组合字符与正则视口零残影（双检查者反例固化）
+
+    @MainActor
+    @Test func regexViewportHighlightClipsSpanningRangesAndClearsCleanlyAfterEdits() throws {
+        let editor = ToolTextEditor(placeholder: "", semantic: .regexResultWorkspace) { _ in }
+        editor.frame = NSRect(x: 0, y: 0, width: 320, height: 120)
+        editor.layoutSubtreeIfNeeded()
+
+        let doc = (0..<400).map { String(format: "line_%04d token_value", $0) }.joined(separator: "\n")
+        editor.display(doc)
+        let tv = editor.textView
+        let lm = try #require(tv.layoutManager)
+        let nsDoc = doc as NSString
+
+        // 包含 1 条跨越整份文档的超长匹配 + 300 条常规匹配，强制触发视口裁剪模式（> 256）
+        var styled: [IndexTextAreaStyledRange] = [
+            .init(range: NSRange(location: 0, length: nsDoc.length), style: .match)
+        ]
+        for i in 0..<300 {
+            styled.append(.init(range: NSRange(location: i * 22, length: 9), style: .capture(i % 3)))
+        }
+        let highlights = IndexTextAreaTemporaryHighlights(sourceText: doc, styledRanges: styled)
+        editor.refreshTemporaryHighlights(highlights)
+
+        // 模拟用户在文档开头插入文字并触发 textDidChange：必须全文档零残影！
+        tv.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 0), with: "INSERTED_PREFIX_TEXT\n")
+        editor.textDidChange(Notification(name: NSText.didChangeNotification, object: tv))
+
+        let newLen = tv.textStorage?.length ?? 0
+        var leftoverFound = false
+        var pos = 0
+        while pos < newLen {
+            var eff = NSRange(location: 0, length: 0)
+            if lm.temporaryAttribute(.backgroundColor, atCharacterIndex: pos, effectiveRange: &eff) != nil {
+                leftoverFound = true
+                break
+            }
+            pos = max(pos + 1, NSMaxRange(eff))
+        }
+        #expect(!leftoverFound, "Temporary highlight leaked after editing/clearing")
+    }
+
     // MARK: - Helpers
 
     private static func naiveLCSLength<T: Equatable>(_ a: [T], _ b: [T]) -> Int {

@@ -87,7 +87,10 @@ enum IndexTextAreaHighlightPalette {
 
 struct IndexTextAreaTemporaryHighlights: Equatable {
     let sourceText: String
-    var styledRanges: [IndexTextAreaStyledRange]
+    var styledRanges: [IndexTextAreaStyledRange] {
+        didSet { viewportIndex = nil }
+    }
+    private var viewportIndex: ViewportRangeIndex?
 
     init(sourceText: String, styledRanges: [IndexTextAreaStyledRange]) {
         self.sourceText = sourceText
@@ -96,6 +99,94 @@ struct IndexTextAreaTemporaryHighlights: Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.styledRanges == rhs.styledRanges && ExactUTF8Identity.isExactlyEqual(lhs.sourceText, rhs.sourceText)
+    }
+
+    /// 仅更新某条记录的样式（range 不变），保留已建好的 `viewportIndex` 以保持 O(1) 差量刷新。
+    mutating func updateStyle(at index: Int, to style: IndexTextAreaHighlightStyle) {
+        guard styledRanges.indices.contains(index) else { return }
+        let savedIndex = viewportIndex
+        let range = styledRanges[index].range
+        styledRanges[index] = .init(range: range, style: style)
+        viewportIndex = savedIndex
+    }
+
+    mutating func ensureViewportIndex() -> ViewportRangeIndex {
+        if let viewportIndex { return viewportIndex }
+        let index = ViewportRangeIndex(styledRanges: styledRanges)
+        viewportIndex = index
+        return index
+    }
+}
+
+/// 将临时高亮区间按 `range.location` 升序索引并维护前缀最大右端点，支持
+/// O(log N + K_visible) 的精确区间相交查询（覆盖任意嵌套重叠与跨视口长匹配），
+/// 同时保留原始叠加绘制顺序（matches 在前、captures 在后）。
+struct ViewportRangeIndex {
+    private struct Entry {
+        let originalOrder: Int
+        let location: Int
+        let upperBound: Int
+        let prefixMaxUpperBound: Int
+    }
+
+    private let entries: [Entry]
+
+    init(styledRanges: [IndexTextAreaStyledRange]) {
+        var order = Array(styledRanges.indices)
+        order.sort { lhs, rhs in
+            let a = styledRanges[lhs].range
+            let b = styledRanges[rhs].range
+            if a.location != b.location { return a.location < b.location }
+            return lhs < rhs
+        }
+        var built: [Entry] = []
+        built.reserveCapacity(order.count)
+        var maxUpper = 0
+        for idx in order {
+            let range = styledRanges[idx].range
+            let upper = range.location + range.length
+            if upper > maxUpper { maxUpper = upper }
+            built.append(Entry(
+                originalOrder: idx,
+                location: range.location,
+                upperBound: upper,
+                prefixMaxUpperBound: maxUpper
+            ))
+        }
+        entries = built
+    }
+
+    func intersectingOriginalIndices(in window: NSRange) -> [Int] {
+        guard !entries.isEmpty, window.length > 0 else { return [] }
+        let winStart = window.location
+        let winEnd = window.location + window.length
+
+        // 二分找到最后一个 location < winEnd 的位置。
+        var low = 0
+        var high = entries.count
+        while low < high {
+            let mid = (low + high) >> 1
+            if entries[mid].location < winEnd {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+
+        var matched: [Int] = []
+        var cursor = low - 1
+        while cursor >= 0 {
+            let entry = entries[cursor]
+            if entry.prefixMaxUpperBound <= winStart {
+                break
+            }
+            if entry.upperBound > winStart {
+                matched.append(entry.originalOrder)
+            }
+            cursor -= 1
+        }
+        matched.sort()
+        return matched
     }
 }
 
@@ -107,41 +198,196 @@ struct IndexTextAreaScrollRequest: Equatable {
 
 @MainActor
 enum IndexTextAreaTemporaryHighlightRenderer {
+    static let viewportCullingThreshold = 256
+
     /// 重涂临时背景高亮。返回值表示是否已到达目标状态（nil = 已清空；
     /// 非 nil = 已按 range 着色）。输入法 marked-text 或文本漂移时返回 false，
     /// 调用方应保持"未达成"状态以便下次刷新时重试。
     @discardableResult
     static func apply(_ highlights: IndexTextAreaTemporaryHighlights?, to textView: NSTextView) -> Bool {
-        clear(in: textView)
-        guard let highlights,
-              ExactUTF8Identity.isExactlyEqual(textView.string, highlights.sourceText),
+        var ignoredWindow: NSRange?
+        var ignoredExtra: NSRange?
+        var copy = highlights
+        return apply(&copy, to: textView, appliedWindow: &ignoredWindow, extraActiveRange: &ignoredExtra, clearEntireDocument: true)
+    }
+
+    @discardableResult
+    static func apply(
+        _ highlights: inout IndexTextAreaTemporaryHighlights?,
+        to textView: NSTextView,
+        appliedWindow: inout NSRange?,
+        extraActiveRange: inout NSRange?,
+        clearEntireDocument: Bool = false
+    ) -> Bool {
+        clear(
+            in: textView,
+            appliedWindow: &appliedWindow,
+            extraActiveRange: &extraActiveRange,
+            entireDocument: clearEntireDocument
+        )
+        guard var target = highlights,
+              ExactUTF8Identity.isExactlyEqual(textView.string, target.sourceText),
               !textView.hasMarkedText(),
               let layoutManager = textView.layoutManager else {
             return highlights == nil
         }
 
-        let textLength = (textView.string as NSString).length
-        for styled in highlights.styledRanges where styled.range.length > 0 {
-            guard styled.range.location >= 0, styled.range.upperBound <= textLength else { continue }
-            layoutManager.addTemporaryAttribute(
-                .backgroundColor,
-                value: backgroundColor(for: styled.style),
-                forCharacterRange: styled.range
-            )
-            if styled.style == .activeMatch {
-                layoutManager.addTemporaryAttribute(
-                    .underlineColor,
-                    value: ToolPalette.accent,
-                    forCharacterRange: styled.range
-                )
-                layoutManager.addTemporaryAttribute(
-                    .underlineStyle,
-                    value: NSUnderlineStyle.single.rawValue,
-                    forCharacterRange: styled.range
-                )
+        let textLength = textView.textStorage?.length ?? (textView.string as NSString).length
+        guard textLength > 0 else { return true }
+
+        if target.styledRanges.count > viewportCullingThreshold,
+           let window = bufferedVisibleCharacterRange(in: textView, textLength: textLength) {
+            let index = target.ensureViewportIndex()
+            highlights = target
+            let visibleIndices = index.intersectingOriginalIndices(in: window)
+            for idx in visibleIndices {
+                let styled = target.styledRanges[idx]
+                // 严格裁剪到 window 之内，确保没有任何跨边界匹配在滚动/清除时留下残影。
+                let clipped = NSIntersectionRange(styled.range, window)
+                guard clipped.length > 0 else { continue }
+                paint(.init(range: clipped, style: styled.style), in: layoutManager, textLength: textLength)
+            }
+            appliedWindow = window
+            extraActiveRange = nil
+            return true
+        }
+
+        for styled in target.styledRanges where styled.range.length > 0 {
+            paint(styled, in: layoutManager, textLength: textLength)
+        }
+        appliedWindow = NSRange(location: 0, length: textLength)
+        extraActiveRange = nil
+        return true
+    }
+
+    /// 仅选中匹配变化时的 O(1) 差量重绘：只刷新旧/新两个匹配所在局部区间，不污染 `appliedWindow`。
+    @discardableResult
+    static func updateActiveSelection(
+        from previousRange: NSRange?,
+        to nextRange: NSRange?,
+        highlights: inout IndexTextAreaTemporaryHighlights,
+        in textView: NSTextView,
+        appliedWindow: NSRange?,
+        extraActiveRange: inout NSRange?
+    ) -> Bool {
+        guard ExactUTF8Identity.isExactlyEqual(textView.string, highlights.sourceText),
+              !textView.hasMarkedText(),
+              let layoutManager = textView.layoutManager else {
+            return false
+        }
+
+        let textLength = textView.textStorage?.length ?? (textView.string as NSString).length
+        guard textLength > 0 else { return true }
+        let fullDoc = NSRange(location: 0, length: textLength)
+
+        // 若之前记录过视口外的选中范围，一并清理。
+        let rawDirty = [previousRange, extraActiveRange, nextRange].compactMap { range -> NSRange? in
+            guard let range, range.length > 0, range.location >= 0, range.location < textLength else {
+                return nil
+            }
+            let clipped = NSIntersectionRange(range, fullDoc)
+            return clipped.length > 0 ? clipped : nil
+        }
+
+        guard !rawDirty.isEmpty else {
+            extraActiveRange = nil
+            return true
+        }
+        let index = highlights.ensureViewportIndex()
+
+        for dirty in rawDirty {
+            layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: dirty)
+            layoutManager.removeTemporaryAttribute(.underlineColor, forCharacterRange: dirty)
+            layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: dirty)
+            // 仅对落在当前 appliedWindow 之内或属于新选中项的区域补绘，避免在窗口外留残影。
+            let paintMask: NSRange
+            if let nextRange, NSEqualRanges(dirty, NSIntersectionRange(nextRange, fullDoc)) {
+                paintMask = dirty
+            } else if let appliedWindow {
+                paintMask = NSIntersectionRange(dirty, appliedWindow)
+            } else {
+                paintMask = dirty
+            }
+            guard paintMask.length > 0 else { continue }
+            for idx in index.intersectingOriginalIndices(in: paintMask) {
+                let styled = highlights.styledRanges[idx]
+                let clipped = NSIntersectionRange(styled.range, paintMask)
+                guard clipped.length > 0 else { continue }
+                paint(.init(range: clipped, style: styled.style), in: layoutManager, textLength: textLength)
             }
         }
+
+        if let nextRange {
+            let validNext = NSIntersectionRange(nextRange, fullDoc)
+            if validNext.length > 0,
+               let appliedWindow,
+               !NSEqualRanges(NSIntersectionRange(validNext, appliedWindow), validNext) {
+                extraActiveRange = validNext
+            } else {
+                extraActiveRange = nil
+            }
+        } else {
+            extraActiveRange = nil
+        }
         return true
+    }
+
+    static func bufferedVisibleCharacterRange(in textView: NSTextView, textLength: Int) -> NSRange? {
+        guard let scrollView = textView.enclosingScrollView,
+              let layoutManager = textView.layoutManager,
+              let textContainer = textView.textContainer else {
+            return nil
+        }
+        let visible = scrollView.documentVisibleRect
+        guard !visible.isEmpty, visible.height > 0 else { return nil }
+        let margin = max(visible.height, 400)
+        var expanded = visible.insetBy(dx: 0, dy: -margin)
+        expanded.origin.x -= textView.textContainerOrigin.x
+        expanded.origin.y -= textView.textContainerOrigin.y
+        var glyphRange = layoutManager.glyphRange(
+            forBoundingRectWithoutAdditionalLayout: expanded,
+            in: textContainer
+        )
+        if glyphRange.length == 0 {
+            // 跳滚到 TextKit 1 尚未生成字形的区域时，仅针对当前屏幕区域触发局部布局，
+            // 绝不回退涂抹文档开头 {0, 4096}。
+            var visibleInContainer = visible
+            visibleInContainer.origin.x -= textView.textContainerOrigin.x
+            visibleInContainer.origin.y -= textView.textContainerOrigin.y
+            glyphRange = layoutManager.glyphRange(forBoundingRect: visibleInContainer, in: textContainer)
+        }
+        let charRange = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+        guard charRange.length > 0 else { return nil }
+        return NSIntersectionRange(charRange, NSRange(location: 0, length: textLength))
+    }
+
+    private static func paint(
+        _ styled: IndexTextAreaStyledRange,
+        in layoutManager: NSLayoutManager,
+        textLength: Int
+    ) {
+        guard styled.range.length > 0,
+              styled.range.location >= 0,
+              styled.range.upperBound <= textLength else {
+            return
+        }
+        layoutManager.addTemporaryAttribute(
+            .backgroundColor,
+            value: backgroundColor(for: styled.style),
+            forCharacterRange: styled.range
+        )
+        if styled.style == .activeMatch {
+            layoutManager.addTemporaryAttribute(
+                .underlineColor,
+                value: ToolPalette.accent,
+                forCharacterRange: styled.range
+            )
+            layoutManager.addTemporaryAttribute(
+                .underlineStyle,
+                value: NSUnderlineStyle.single.rawValue,
+                forCharacterRange: styled.range
+            )
+        }
     }
 
     private static func backgroundColor(for style: IndexTextAreaHighlightStyle) -> NSColor {
@@ -156,11 +402,39 @@ enum IndexTextAreaTemporaryHighlightRenderer {
     }
 
     static func clear(in textView: NSTextView) {
-        guard let layoutManager = textView.layoutManager else { return }
-        let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
-        layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: fullRange)
-        layoutManager.removeTemporaryAttribute(.underlineColor, forCharacterRange: fullRange)
-        layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: fullRange)
+        var full: NSRange?
+        var extra: NSRange?
+        clear(in: textView, appliedWindow: &full, extraActiveRange: &extra, entireDocument: true)
+    }
+
+    static func clear(
+        in textView: NSTextView,
+        appliedWindow: inout NSRange?,
+        extraActiveRange: inout NSRange?,
+        entireDocument: Bool = false
+    ) {
+        guard let layoutManager = textView.layoutManager else {
+            appliedWindow = nil
+            extraActiveRange = nil
+            return
+        }
+        let textLength = textView.textStorage?.length ?? (textView.string as NSString).length
+        let fullDoc = NSRange(location: 0, length: textLength)
+        let clearRange = { (range: NSRange) in
+            let valid = NSIntersectionRange(range, fullDoc)
+            guard valid.length > 0 else { return }
+            layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: valid)
+            layoutManager.removeTemporaryAttribute(.underlineColor, forCharacterRange: valid)
+            layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: valid)
+        }
+        if entireDocument || appliedWindow == nil {
+            clearRange(fullDoc)
+        } else {
+            if let appliedWindow { clearRange(appliedWindow) }
+            if let extraActiveRange { clearRange(extraActiveRange) }
+        }
+        appliedWindow = nil
+        extraActiveRange = nil
     }
 }
 

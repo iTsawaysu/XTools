@@ -175,6 +175,8 @@ final class RegexMatchList: ToolSurface, NSTableViewDataSource, NSTableViewDeleg
     private let table = NSTableView()
     private let column = NSTableColumn(identifier: .init("matches"))
     private var matches: [RegexMatcher.Match] = []
+    private var cachedRowHeights: [CGFloat] = []
+    private var cachedHeightWidth: CGFloat = 0
     var hasResults: Bool { !matches.isEmpty }
     private var selected: Int?
     private var live = false
@@ -185,6 +187,7 @@ final class RegexMatchList: ToolSurface, NSTableViewDataSource, NSTableViewDeleg
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
+        scroll.isHidden = true
         table.autoresizingMask = [.width]
         scroll.documentView = table
         table.headerView = nil
@@ -211,7 +214,10 @@ final class RegexMatchList: ToolSurface, NSTableViewDataSource, NSTableViewDeleg
         let width = floor(scroll.contentSize.width)
         guard width > 0, abs(column.width - width) > 0.5 else { return }
         column.width = width
-        table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: matches.indices))
+        invalidateRowHeights(forWidth: width)
+        if !matches.isEmpty {
+            table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: matches.indices))
+        }
     }
 
     func setLive(_ active: Bool) {
@@ -220,16 +226,27 @@ final class RegexMatchList: ToolSurface, NSTableViewDataSource, NSTableViewDeleg
     }
 
     func display(_ values: [RegexMatcher.Match], selected: Int?) {
+        if matches == values {
+            select(selected)
+            return
+        }
         self.selected = selected
         matches = values
+        invalidateRowHeights(forWidth: column.width)
         scroll.isHidden = values.isEmpty
         table.reloadData()
         if values.isEmpty { scroll.contentView.scroll(to: .zero) }
         needsLayout = true
     }
 
+    private func invalidateRowHeights(forWidth width: CGFloat) {
+        cachedHeightWidth = width
+        cachedRowHeights = Array(repeating: -1, count: matches.count)
+    }
+
     func select(_ index: Int?) {
         let previous = selected
+        guard previous != index else { return }
         selected = index
         for row in [previous, selected].compactMap({ $0 }) where matches.indices.contains(row) {
             (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? RegexMatchRow)?.highlight(row == selected)
@@ -239,7 +256,15 @@ final class RegexMatchList: ToolSurface, NSTableViewDataSource, NSTableViewDeleg
     func numberOfRows(in tableView: NSTableView) -> Int { matches.count }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        RegexMatchRow.height(matches[row], ordinal: row + 1, width: column.width)
+        let width = column.width
+        if abs(cachedHeightWidth - width) > 0.5 || cachedRowHeights.count != matches.count {
+            invalidateRowHeights(forWidth: width)
+        }
+        let cached = cachedRowHeights[row]
+        if cached > 0 { return cached }
+        let computed = RegexMatchRow.height(matches[row], ordinal: row + 1, width: width)
+        cachedRowHeights[row] = computed
+        return computed
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -369,6 +394,25 @@ private final class RegexMatchRow: ToolSurface {
         return result
     }
 
+    private struct FontMetrics {
+        let monoLabelAdvance: CGFloat
+        let monoLabelLineHeight: CGFloat
+        let monoCaptionAdvance: CGFloat
+        let microLineHeight: CGFloat
+    }
+
+    private static let cachedMetrics: FontMetrics = {
+        let monoLabelSize = ("0" as NSString).size(withAttributes: [.font: ToolFonts.monoLabel])
+        let monoCaptionSize = ("0" as NSString).size(withAttributes: [.font: ToolFonts.monoCaption])
+        let microSize = ("Ag" as NSString).size(withAttributes: [.font: ToolFonts.micro])
+        return FontMetrics(
+            monoLabelAdvance: max(1, monoLabelSize.width),
+            monoLabelLineHeight: ceil(monoLabelSize.height),
+            monoCaptionAdvance: max(1, monoCaptionSize.width),
+            microLineHeight: ceil(microSize.height)
+        )
+    }()
+
     private static func width(_ text: String, font: NSFont) -> CGFloat {
         ceil((text as NSString).size(withAttributes: [.font: font]).width) + 3
     }
@@ -378,17 +422,131 @@ private final class RegexMatchRow: ToolSurface {
                                 options: [.usesFontLeading, .usesLineFragmentOrigin]).height) + 2
     }
 
+    private static func digitCount(_ value: Int) -> Int {
+        var n = value
+        var digits = 1
+        while n >= 10 {
+            n /= 10
+            digits += 1
+        }
+        return digits
+    }
+
+    /// 按 UTF-8 字节快速估算单行视觉列宽（ASCII=1 列，非 ASCII 保守按 2 列）。
+    private static func estimatedVisualColumns(_ text: String) -> Int {
+        var columns = 0
+        for byte in text.utf8 {
+            if byte < 0x80 {
+                columns += 1
+            } else if byte >= 0xC0 {
+                columns += 2
+            }
+        }
+        return columns
+    }
+
+    /// 零 CoreText / 零分配的等宽折行估算：O(文本字节长度)，
+    /// 精确处理 `\r\n`、独立 `\r`、`U+0085` (NEL)、`U+2028`/`U+2029` 与 `\t`（按 28pt tab stop ≈ 4 列计）。
+    private static func estimatedWrappedLineCount(_ text: String, maxColumnsPerLine: Int) -> Int {
+        let limit = max(1, maxColumnsPerLine)
+        var lines = 1
+        var currentLineColumns = 0
+        var mutable = text
+        mutable.withUTF8 { bytes in
+            let count = bytes.count
+            var i = 0
+            while i < count {
+                let byte = bytes[i]
+                if byte == 0x0A { // \n
+                    lines += 1
+                    currentLineColumns = 0
+                    i += 1
+                } else if byte == 0x0D { // \r 或 \r\n
+                    lines += 1
+                    currentLineColumns = 0
+                    i += (i + 1 < count && bytes[i + 1] == 0x0A) ? 2 : 1
+                } else if byte == 0x09 { // \t 默认 tab stop ~28pt ≈ 4 个 12pt 等宽字符
+                    let tabColumns = 4 - (currentLineColumns % 4)
+                    if currentLineColumns + tabColumns > limit, currentLineColumns > 0 {
+                        lines += 1
+                        currentLineColumns = tabColumns
+                    } else {
+                        currentLineColumns += tabColumns
+                    }
+                    i += 1
+                } else if byte < 0x80 {
+                    if currentLineColumns + 1 > limit, currentLineColumns > 0 {
+                        lines += 1
+                        currentLineColumns = 1
+                    } else {
+                        currentLineColumns += 1
+                    }
+                    i += 1
+                } else if byte == 0xC2, i + 1 < count, bytes[i + 1] == 0x85 {
+                    // U+0085 (NEL)
+                    lines += 1
+                    currentLineColumns = 0
+                    i += 2
+                } else if byte == 0xE2, i + 2 < count, bytes[i + 1] == 0x80,
+                          (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9) {
+                    // U+2028 (Line Separator) / U+2029 (Paragraph Separator)
+                    lines += 1
+                    currentLineColumns = 0
+                    i += 3
+                } else if byte >= 0xC0 {
+                    // 非 ASCII 字符保守按 2 列估算
+                    if currentLineColumns + 2 > limit, currentLineColumns > 0 {
+                        lines += 1
+                        currentLineColumns = 2
+                    } else {
+                        currentLineColumns += 2
+                    }
+                    i += 1
+                } else {
+                    i += 1
+                }
+            }
+        }
+        return lines
+    }
+
     static func height(_ match: RegexMatcher.Match, ordinal: Int, width: CGFloat) -> CGFloat {
+        let metrics = cachedMetrics
         let contentWidth = max(1, width - 20)
-        let numberWidth = Self.width("#\(ordinal)", font: ToolFonts.monoLabel)
-        let rangeWidth = Self.width(match.displayRange.label, font: ToolFonts.monoCaption)
-        let valueWidth = contentWidth - numberWidth - rangeWidth - 16
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byCharWrapping
-        let attributes: [NSAttributedString.Key: Any] = [.font: ToolFonts.monoLabel, .paragraphStyle: paragraph]
-        let rowHeight = max(16, height(NSAttributedString(string: match.value, attributes: attributes), width: valueWidth))
+        let numberWidth = ceil(CGFloat(digitCount(ordinal) + 1) * metrics.monoLabelAdvance) + 3
+        let rangeCols = estimatedVisualColumns(match.displayRange.label)
+        let rangeWidth = ceil(CGFloat(rangeCols) * metrics.monoCaptionAdvance) + 3
+        let valueWidth = max(1, contentWidth - numberWidth - rangeWidth - 16)
+        let valueMaxCols = max(1, Int(floor(max(1, valueWidth - 4) / metrics.monoLabelAdvance)))
+        let valueLines = estimatedWrappedLineCount(match.value, maxColumnsPerLine: valueMaxCols)
+        let rowHeight = max(16, ceil(CGFloat(valueLines) * metrics.monoLabelLineHeight) + 2)
         if match.captures.isEmpty && match.groups.isEmpty { return 16 + rowHeight }
-        return 24 + rowHeight + height(details(match), width: contentWidth)
+
+        // 估算捕获组与命名组区域高度，彻底避免在 heightOfRow 扫描中构造富文本并调 CoreText。
+        let detailsMaxCols = max(1, Int(floor(max(1, contentWidth - 4) / metrics.monoLabelAdvance)))
+        let lineSpacing: CGFloat = 4
+        var totalHeight: CGFloat = 0
+        var totalLines = 0
+
+        func addSection(group: [RegexMatcher.Capture]) {
+            guard !group.isEmpty else { return }
+            totalHeight += metrics.microLineHeight
+            totalLines += 1
+            for capture in group {
+                let headerCols = 5 + estimatedVisualColumns(capture.name) + estimatedVisualColumns(capture.displayRange.label)
+                let headerLines = max(1, (headerCols + detailsMaxCols - 1) / detailsMaxCols)
+                let valueLines = estimatedWrappedLineCount("  " + capture.value, maxColumnsPerLine: detailsMaxCols)
+                totalHeight += CGFloat(headerLines + valueLines) * metrics.monoLabelLineHeight
+                totalLines += headerLines + valueLines
+            }
+        }
+
+        addSection(group: match.captures)
+        addSection(group: match.groups)
+        if totalLines > 1 {
+            totalHeight += CGFloat(totalLines - 1) * lineSpacing
+        }
+        return 24 + rowHeight + ceil(totalHeight) + 2
     }
 
     override func layout() {

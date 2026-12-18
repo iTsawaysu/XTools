@@ -14,6 +14,9 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
     }
     private var caretPlacement = IndexTextAreaCaretPlacementState()
     private var appliedHighlights: IndexTextAreaTemporaryHighlights?
+    private var appliedHighlightWindow: NSRange?
+    private var extraActiveHighlightRange: NSRange?
+    nonisolated(unsafe) private var viewportHighlightObserver: NSObjectProtocol?
     private var processedScrollToken: Int?
     private let placeholder: NSTextField
     var onNaturalHeightChange: (() -> Void)?
@@ -61,6 +64,12 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let observer = viewportHighlightObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     override func layout() {
         super.layout()
@@ -122,7 +131,100 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
     func refreshTemporaryHighlights(_ highlights: IndexTextAreaTemporaryHighlights?) {
         // 实测高度编辑器首次访问 layoutManager 时才切入 TextKit 1，固定视口须保持 TextKit 2。
         guard renderingMode == .measuredContent, highlights != appliedHighlights else { return }
-        appliedHighlights = IndexTextAreaTemporaryHighlightRenderer.apply(highlights, to: textView) ? highlights : nil
+        var mutable = highlights
+        let reached = IndexTextAreaTemporaryHighlightRenderer.apply(
+            &mutable,
+            to: textView,
+            appliedWindow: &appliedHighlightWindow,
+            extraActiveRange: &extraActiveHighlightRange,
+            clearEntireDocument: highlights == nil
+        )
+        appliedHighlights = reached ? mutable : nil
+        syncViewportHighlightObserver()
+    }
+
+    /// 仅活动匹配项变更时的 O(1) 差量高亮刷新：跳过全量清除与全表扫描，且返回/保留已建好的视口索引。
+    @discardableResult
+    func updateActiveTemporaryHighlight(
+        from previousRange: NSRange?,
+        to nextRange: NSRange?,
+        highlights: inout IndexTextAreaTemporaryHighlights
+    ) -> Bool {
+        guard renderingMode == .measuredContent else { return false }
+        guard appliedHighlights != nil else {
+            var opt: IndexTextAreaTemporaryHighlights? = highlights
+            let reached = IndexTextAreaTemporaryHighlightRenderer.apply(
+                &opt,
+                to: textView,
+                appliedWindow: &appliedHighlightWindow,
+                extraActiveRange: &extraActiveHighlightRange,
+                clearEntireDocument: false
+            )
+            if let updated = opt { highlights = updated }
+            appliedHighlights = reached ? opt : nil
+            syncViewportHighlightObserver()
+            return reached
+        }
+        let reached = IndexTextAreaTemporaryHighlightRenderer.updateActiveSelection(
+            from: previousRange,
+            to: nextRange,
+            highlights: &highlights,
+            in: textView,
+            appliedWindow: appliedHighlightWindow,
+            extraActiveRange: &extraActiveHighlightRange
+        )
+        if reached {
+            appliedHighlights = highlights
+            syncViewportHighlightObserver()
+            return true
+        }
+        refreshTemporaryHighlights(highlights)
+        return appliedHighlights != nil
+    }
+
+    private func syncViewportHighlightObserver() {
+        let needsObserver = (appliedHighlights?.styledRanges.count ?? 0)
+            > IndexTextAreaTemporaryHighlightRenderer.viewportCullingThreshold
+        if needsObserver {
+            guard viewportHighlightObserver == nil else { return }
+            scrollView.contentView.postsBoundsChangedNotifications = true
+            viewportHighlightObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: scrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.reapplyHighlightsForViewportIfNeeded()
+                }
+            }
+        } else if let observer = viewportHighlightObserver {
+            NotificationCenter.default.removeObserver(observer)
+            viewportHighlightObserver = nil
+        }
+    }
+
+    private func reapplyHighlightsForViewportIfNeeded() {
+        let current = appliedHighlights
+        guard var target = current,
+              target.styledRanges.count > IndexTextAreaTemporaryHighlightRenderer.viewportCullingThreshold else {
+            return
+        }
+        let textLength = textView.textStorage?.length ?? (textView.string as NSString).length
+        guard let nextWindow = IndexTextAreaTemporaryHighlightRenderer.bufferedVisibleCharacterRange(
+            in: textView,
+            textLength: textLength
+        ), nextWindow != appliedHighlightWindow else {
+            return
+        }
+        var opt: IndexTextAreaTemporaryHighlights? = target
+        let reached = IndexTextAreaTemporaryHighlightRenderer.apply(
+            &opt,
+            to: textView,
+            appliedWindow: &appliedHighlightWindow,
+            extraActiveRange: &extraActiveHighlightRange,
+            clearEntireDocument: false
+        )
+        appliedHighlights = reached ? opt : nil
     }
 
     func scrollToVisibleIfRequested(_ request: IndexTextAreaScrollRequest?) {
@@ -159,9 +261,16 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
 
     private func clearDecorations() {
         diagnosticController.clear(in: textView, gutter: gutter)
-        if appliedHighlights != nil {
-            IndexTextAreaTemporaryHighlightRenderer.clear(in: textView)
+        if appliedHighlights != nil || appliedHighlightWindow != nil || extraActiveHighlightRange != nil {
+            // 编辑/文本替换会使临时属性随插入文本漂移出旧窗口，此处必须整文档清除杜绝残影。
+            IndexTextAreaTemporaryHighlightRenderer.clear(
+                in: textView,
+                appliedWindow: &appliedHighlightWindow,
+                extraActiveRange: &extraActiveHighlightRange,
+                entireDocument: true
+            )
             appliedHighlights = nil
+            syncViewportHighlightObserver()
         }
         processedScrollToken = nil
     }

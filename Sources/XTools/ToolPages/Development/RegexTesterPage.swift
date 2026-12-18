@@ -105,6 +105,7 @@ final class RegexPageController: ToolPageController {
     private weak var pair: RegexPanePair?
     private var selectedMatchIndex: Int?
     private var scrollRequestToken = 0
+    private var cachedHighlights: (report: RegexMatcher.Report, sourceText: String, highlights: IndexTextAreaTemporaryHighlights, matchToStyledIndex: [Int?])?
 
     private lazy var pattern = ToolInputView(#"示例：\b\w+@\w+\.\w+\b"#) { [weak self] in
         self?.workspace.pattern = $0
@@ -254,16 +255,81 @@ final class RegexPageController: ToolPageController {
     }
 
     private func refreshHighlights() {
-        editor.refreshTemporaryHighlights(matchingResult.map {
-            RegexHighlightProjection.make(report: $0.report, sourceText: $0.sourceText, selectedMatchIndex: selectedMatchIndex)
-        })
+        guard let result = matchingResult else {
+            cachedHighlights = nil
+            editor.refreshTemporaryHighlights(nil)
+            return
+        }
+        let prepared = preparedHighlights(for: result, selectedMatchIndex: selectedMatchIndex)
+        editor.refreshTemporaryHighlights(prepared)
+    }
+
+    private func preparedHighlights(
+        for result: RegexExecutionSession.MatchOutput,
+        selectedMatchIndex: Int?
+    ) -> IndexTextAreaTemporaryHighlights {
+        if let cached = cachedHighlights,
+           cached.report == result.report,
+           ExactUTF8Identity.isExactlyEqual(cached.sourceText, result.sourceText) {
+            return cached.highlights
+        }
+        var styled: [IndexTextAreaStyledRange] = []
+        styled.reserveCapacity(result.report.matches.count + result.report.statistics.captureCount)
+        var map = [Int?](repeating: nil, count: result.report.matches.count)
+        for (index, match) in result.report.matches.enumerated() {
+            if let range = RegexHighlightProjection.range(
+                exact: match.utf16Range, start: match.index, end: match.end, in: result.sourceText
+            ) {
+                map[index] = styled.count
+                styled.append(.init(range: range, style: index == selectedMatchIndex ? .activeMatch : .match))
+            }
+        }
+        for match in result.report.matches {
+            for (groupIndex, capture) in match.captures.enumerated() {
+                if let range = RegexHighlightProjection.range(
+                    exact: capture.utf16Range, start: capture.start, end: capture.end, in: result.sourceText
+                ) {
+                    styled.append(.init(range: range, style: .capture(groupIndex)))
+                }
+            }
+        }
+        let highlights = IndexTextAreaTemporaryHighlights(sourceText: result.sourceText, styledRanges: styled)
+        cachedHighlights = (result.report, result.sourceText, highlights, map)
+        return highlights
     }
 
     private func selectMatch(_ index: Int) {
         guard entryGeneration > 0, let result = matchingResult, result.report.matches.indices.contains(index) else { return }
-        selectedMatchIndex = selectedMatchIndex == index ? nil : index
-        panel.matches.select(selectedMatchIndex)
-        refreshHighlights()
+        let previous = selectedMatchIndex
+        let next = selectedMatchIndex == index ? nil : index
+        selectedMatchIndex = next
+        panel.matches.select(next)
+
+        // 原地 O(1) 切换旧/新两项选中样式（保留 viewportIndex 零重排）并走局部差量重绘。
+        _ = preparedHighlights(for: result, selectedMatchIndex: previous)
+        if var cached = cachedHighlights {
+            var previousRange: NSRange?
+            var nextRange: NSRange?
+            if let previous, previous < cached.matchToStyledIndex.count,
+               let styledIdx = cached.matchToStyledIndex[previous] {
+                previousRange = cached.highlights.styledRanges[styledIdx].range
+                cached.highlights.updateStyle(at: styledIdx, to: .match)
+            }
+            if let next, next < cached.matchToStyledIndex.count,
+               let styledIdx = cached.matchToStyledIndex[next] {
+                nextRange = cached.highlights.styledRanges[styledIdx].range
+                cached.highlights.updateStyle(at: styledIdx, to: .activeMatch)
+            }
+            editor.updateActiveTemporaryHighlight(
+                from: previousRange,
+                to: nextRange,
+                highlights: &cached.highlights
+            )
+            cachedHighlights = cached
+        } else {
+            refreshHighlights()
+        }
+
         guard selectedMatchIndex != nil else { return }
         let match = result.report.matches[index]
         guard let range = RegexHighlightProjection.range(
