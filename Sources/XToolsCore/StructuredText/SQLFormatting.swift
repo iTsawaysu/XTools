@@ -83,8 +83,8 @@ public enum SQLFormatting {
         var openParentheses: [SQLPositionedToken] = []
         var hasStatementKeyword = false
 
-        for positionedToken in tokens {
-            try StructuredTextExecution.checkCancellation()
+        for (tokenOffset, positionedToken) in tokens.enumerated() {
+            try StructuredTextExecution.checkpoint(tokenOffset)
             switch positionedToken.token {
             case .symbol("("):
                 openParentheses.append(positionedToken)
@@ -101,7 +101,7 @@ public enum SQLFormatting {
                 }
                 _ = openParentheses.removeLast()
             case .word(let value):
-                if statementKeywords.contains(value.uppercased()) {
+                if !hasStatementKeyword && isStatementKeyword(value) {
                     hasStatementKeyword = true
                 }
             default:
@@ -292,9 +292,34 @@ public enum SQLFormatting {
         return nil
     }
 
-    private static func isKeyword(_ keyword: String, _ token: SQLToken) -> Bool {
+    private static func isKeyword(_ keyword: StaticString, _ token: SQLToken) -> Bool {
         guard case .word(let value) = token else { return false }
-        return value.uppercased() == keyword
+        return SQLFormatter.asciiEqualsUpper(value, keyword)
+    }
+
+    private static func isStatementKeyword(_ value: String) -> Bool {
+        switch value.utf8.count {
+        case 4:
+            return SQLFormatter.asciiEqualsUpper(value, "WITH") || SQLFormatter.asciiEqualsUpper(value, "DROP")
+        case 5:
+            return SQLFormatter.asciiEqualsUpper(value, "ALTER")
+                || SQLFormatter.asciiEqualsUpper(value, "MERGE")
+                || SQLFormatter.asciiEqualsUpper(value, "BEGIN")
+        case 6:
+            return SQLFormatter.asciiEqualsUpper(value, "SELECT")
+                || SQLFormatter.asciiEqualsUpper(value, "INSERT")
+                || SQLFormatter.asciiEqualsUpper(value, "UPDATE")
+                || SQLFormatter.asciiEqualsUpper(value, "DELETE")
+                || SQLFormatter.asciiEqualsUpper(value, "CREATE")
+                || SQLFormatter.asciiEqualsUpper(value, "COMMIT")
+        case 7:
+            return SQLFormatter.asciiEqualsUpper(value, "EXPLAIN")
+        case 8:
+            return SQLFormatter.asciiEqualsUpper(value, "TRUNCATE")
+                || SQLFormatter.asciiEqualsUpper(value, "ROLLBACK")
+        default:
+            return false
+        }
     }
 
     private static func isClauseBoundary(_ token: SQLToken) -> Bool {
@@ -302,7 +327,24 @@ public enum SQLFormatting {
         case .symbol(";"):
             return true
         case .word(let value):
-            return selectClauseBoundaries.contains(value.uppercased())
+            switch value.utf8.count {
+            case 4:
+                return SQLFormatter.asciiEqualsUpper(value, "FROM")
+            case 5:
+                return SQLFormatter.asciiEqualsUpper(value, "WHERE")
+                    || SQLFormatter.asciiEqualsUpper(value, "GROUP")
+                    || SQLFormatter.asciiEqualsUpper(value, "ORDER")
+                    || SQLFormatter.asciiEqualsUpper(value, "LIMIT")
+                    || SQLFormatter.asciiEqualsUpper(value, "UNION")
+            case 6:
+                return SQLFormatter.asciiEqualsUpper(value, "HAVING")
+                    || SQLFormatter.asciiEqualsUpper(value, "OFFSET")
+                    || SQLFormatter.asciiEqualsUpper(value, "EXCEPT")
+            case 9:
+                return SQLFormatter.asciiEqualsUpper(value, "INTERSECT")
+            default:
+                return false
+            }
         default:
             return false
         }
@@ -376,14 +418,4 @@ public enum SQLFormatting {
     private static func firstNonWhitespaceIndex(in input: String) -> String.Index {
         input.unicodeScalars.firstIndex(where: { !Character($0).isWhitespace }) ?? input.startIndex
     }
-
-    private static let statementKeywords: Set<String> = [
-        "SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "CREATE", "ALTER",
-        "DROP", "MERGE", "TRUNCATE", "EXPLAIN", "BEGIN", "COMMIT", "ROLLBACK"
-    ]
-
-    private static let selectClauseBoundaries: Set<String> = [
-        "FROM", "WHERE", "GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET",
-        "UNION", "EXCEPT", "INTERSECT"
-    ]
 }

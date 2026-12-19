@@ -829,6 +829,76 @@ struct PerformanceOptimizationRegressionTests {
         #expect(!overlapped, "Multi-image import and conversion must never overlap inside Worker")
     }
 
+    // MARK: - 30. Batch 3：SQLFormatter 全关键字集、minify 非 ASCII 边界与 SQLLexer 取消步进
+
+    @Test func sqlFormatterOptimizedLexerAndKeywordsPreserveAllSemantics() throws {
+        let query = """
+        with cte as (
+          select distinct u.id, count(*), t.*, u.meta->'k' as k, u.id::text
+          from users u
+          left outer join orders o on u.id = o.user_id
+          right outer join regions r on u.rid = r.id
+          full outer join logs l on l.uid = u.id
+          where u.status is not null
+            and u.score between 10 and 20
+            and u.id in (1, 2, 3)
+            and exists (select 1 from flags f where f.uid = u.id)
+          group by u.id
+          order by u.id desc
+        )
+        select sum(id) over (partition by k order by id)
+        from cte -- trailing comment
+        union all
+        select 1;
+        insert into audit (a, b) values (1, 'hello'
+        ' world') on conflict do update set a = set default;
+        """
+        let pretty = try SQLFormatting.format(query, options: .init(keywordCase: .upper, indentWidth: 2, minify: false))
+        #expect(pretty.contains("LEFT OUTER JOIN"))
+        #expect(pretty.contains("RIGHT OUTER JOIN"))
+        #expect(pretty.contains("FULL OUTER JOIN"))
+        #expect(pretty.contains("IS NOT NULL"))
+        #expect(pretty.contains("BETWEEN 10 AND 20"))
+        #expect(pretty.contains("IN (1, 2, 3)"))
+        #expect(pretty.contains("PARTITION BY"))
+        #expect(pretty.contains("UNION ALL"))
+        #expect(pretty.contains("ON CONFLICT"))
+        #expect(pretty.contains("SET DEFAULT"))
+        #expect(pretty.contains("count(*)"))
+        #expect(pretty.contains("t.*"))
+        #expect(pretty.contains("u.meta-> 'k'"))
+        #expect(pretty.contains("u.id::text"))
+        #expect(pretty.contains("'hello'\n' world'"))
+
+        let lower = try SQLFormatting.format(query, options: .init(keywordCase: .lower, indentWidth: 2, minify: false))
+        #expect(lower.contains("left outer join"))
+        #expect(lower.contains("union all"))
+        #expect(lower.contains("on conflict"))
+
+        let minified = try SQLFormatting.format(query, options: .init(keywordCase: .upper, indentWidth: 2, minify: true))
+        #expect(minified.contains("-- trailing comment\n"))
+
+        // minify 非 ASCII 空白与组合音标括号边界
+        let unicodeCommentSQL = "SELECT 1 -- note\u{00A0}\nFROM t"
+        let unicodeMinified = try SQLFormatting.format(unicodeCommentSQL, options: .init(minify: true))
+        #expect(unicodeMinified == "SELECT 1 -- note\nFROM t")
+
+        // SQLLexer 面对连续双字节运算符（偶数步长）途中触发取消必须及时抛出 CancellationError
+        let repeatedOperators = " " + String(repeating: "||", count: 8_000)
+        let checks = OSAllocatedUnfairLock(initialState: 0)
+        #expect(throws: CancellationError.self) {
+            try StructuredTextExecution.withCancellation({
+                checks.withLock { c in
+                    c += 1
+                    return c >= 2
+                }
+            }) {
+                var lexer = SQLLexer(repeatedOperators)
+                _ = try lexer.tokenizeWithPositions()
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     private static func naiveLCSLength<T: Equatable>(_ a: [T], _ b: [T]) -> Int {

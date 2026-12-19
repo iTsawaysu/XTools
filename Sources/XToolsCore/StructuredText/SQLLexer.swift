@@ -25,6 +25,7 @@ struct SQLLexer {
     private let characters: [Unicode.Scalar]
     private var index = 0
     private var stringIndex: String.Index
+    private var cancellationSteps = 0
 
     init(_ input: String) {
         self.input = input
@@ -34,13 +35,19 @@ struct SQLLexer {
 
     mutating func tokenizeWithPositions() throws -> [SQLPositionedToken] {
         var tokens: [SQLPositionedToken] = []
+        tokens.reserveCapacity(max(16, characters.count / 5))
+        try StructuredTextExecution.checkCancellation()
 
         while let character = peek() {
-            try StructuredTextExecution.checkCancellation()
+            try StructuredTextExecution.checkpoint(cancellationSteps)
+            cancellationSteps &+= 1
             let startIndex = stringIndex
 
-            if Character(character).isWhitespace {
+            if isWhitespaceScalar(character) {
                 try advance()
+                while let ws = peek(), isWhitespaceScalar(ws) {
+                    try advance()
+                }
             } else if character == "'" || character == "\"" || character == "`" {
                 let usesBackslashEscapes = character != "'" || !followsUnicodeEscapeKeyword(tokens)
                 let literal = try readQuoted(until: character, usesBackslashEscapes: usesBackslashEscapes)
@@ -69,7 +76,7 @@ struct SQLLexer {
                 let prefix = String(input.unicodeScalars[startIndex..<stringIndex])
                 let literal = try readQuoted(until: quote, usesBackslashEscapes: length == 1)
                 tokens.append(SQLPositionedToken(token: .stringLiteral(prefix + literal), sourceIndex: startIndex))
-            } else if Character(character).isLetter || character == "_" || startsAtPrefixedWord() {
+            } else if isLetterScalar(character) || character == "_" || startsAtPrefixedWord() {
                 tokens.append(SQLPositionedToken(token: .word(try readWord()), sourceIndex: startIndex))
             } else if isASCIIDigit(character) {
                 tokens.append(SQLPositionedToken(token: .number(try readNumber()), sourceIndex: startIndex))
@@ -78,7 +85,41 @@ struct SQLLexer {
             }
         }
 
+        try StructuredTextExecution.checkCancellation()
         return tokens
+    }
+
+    @inline(__always)
+    private func isWhitespaceScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        if v < 0x80 {
+            return v == 0x20 || (v >= 0x09 && v <= 0x0D)
+        }
+        return Character(scalar).isWhitespace
+    }
+
+    @inline(__always)
+    private func isNewlineScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        if v < 0x80 {
+            return v >= 0x0A && v <= 0x0D
+        }
+        return Character(scalar).isNewline
+    }
+
+    @inline(__always)
+    private func isLetterScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        if v < 0x80 {
+            return (v >= 0x61 && v <= 0x7A) || (v >= 0x41 && v <= 0x5A)
+        }
+        return Character(scalar).isLetter
+    }
+
+    @inline(__always)
+    private func isASCIIHexScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return (v >= 0x30 && v <= 0x39) || (v >= 0x41 && v <= 0x46) || (v >= 0x61 && v <= 0x66)
     }
 
     private func startsDollarQuotedLiteral() throws -> Bool {
@@ -156,7 +197,8 @@ struct SQLLexer {
     }
 
     private mutating func advance(_ amount: Int = 1) throws {
-        try StructuredTextExecution.checkpoint(index)
+        try StructuredTextExecution.checkpoint(cancellationSteps)
+        cancellationSteps &+= 1
         index += amount
         stringIndex = input.unicodeScalars.index(stringIndex, offsetBy: amount)
     }
@@ -173,30 +215,33 @@ struct SQLLexer {
 
     private mutating func readQuoted(until quote: Unicode.Scalar, usesBackslashEscapes: Bool) throws -> String {
         var startIndex = stringIndex
-        var value = String(quote)
+        let literalStart = stringIndex
         try advance()
 
         while let character = peek() {
-            value.unicodeScalars.append(character)
             try advance()
 
             if character == quote {
                 if peek() == quote {
-                    value.unicodeScalars.append(quote)
                     try advance()
                     continue
                 }
                 if quote == "'", let nextQuote = try continuedStringOffset() {
+                    var value = String(input.unicodeScalars[literalStart..<stringIndex])
                     try advance(nextQuote + 1)
                     startIndex = input.unicodeScalars.index(before: stringIndex)
+                    // 仅跨行单引号续接场景回退逐段拼装，常规单段字符串直接零拷贝切片。
                     value.append("\n'")
-                    continue
+                    return try finishContinuedQuoted(
+                        assembled: value,
+                        lastQuoteStart: startIndex,
+                        usesBackslashEscapes: usesBackslashEscapes
+                    )
                 }
-                return value
+                return String(input.unicodeScalars[literalStart..<stringIndex])
             }
 
-            if usesBackslashEscapes, character == "\\", let escaped = peek() {
-                value.unicodeScalars.append(escaped)
+            if usesBackslashEscapes, character == "\\", peek() != nil {
                 try advance()
             }
         }
@@ -211,10 +256,54 @@ struct SQLLexer {
         )
     }
 
+    private mutating func finishContinuedQuoted(
+        assembled initial: String,
+        lastQuoteStart: String.Index,
+        usesBackslashEscapes: Bool
+    ) throws -> String {
+        var startIndex = lastQuoteStart
+        var value = initial
+        var segmentStart = stringIndex
+
+        while let character = peek() {
+            try advance()
+
+            if character == "'" {
+                if peek() == "'" {
+                    try advance()
+                    continue
+                }
+                if let nextQuote = try continuedStringOffset() {
+                    value += String(input.unicodeScalars[segmentStart..<stringIndex])
+                    try advance(nextQuote + 1)
+                    startIndex = input.unicodeScalars.index(before: stringIndex)
+                    value.append("\n'")
+                    segmentStart = stringIndex
+                    continue
+                }
+                value += String(input.unicodeScalars[segmentStart..<stringIndex])
+                return value
+            }
+
+            if usesBackslashEscapes, character == "\\", peek() != nil {
+                try advance()
+            }
+        }
+
+        throw SQLFormatting.ValidationError.unterminatedString(
+            SQLFormatting.diagnostic(
+                input: input,
+                sourceIndex: startIndex,
+                message: "字符串字面量没有闭合",
+                suggestion: "补上结尾的 '，或检查字符串内部的转义和引号。"
+            )
+        )
+    }
+
     private func continuedStringOffset() throws -> Int? {
         var offset = 0
         var containsLineBreak = false
-        while let scalar = peek(offset: offset), Character(scalar).isWhitespace {
+        while let scalar = peek(offset: offset), isWhitespaceScalar(scalar) {
             try StructuredTextExecution.checkpoint(offset)
             containsLineBreak = containsLineBreak || scalar == "\n" || scalar == "\r"
             offset += 1
@@ -226,20 +315,17 @@ struct SQLLexer {
 
     private mutating func readBracketIdentifier() throws -> String {
         let startIndex = stringIndex
-        var value = "["
         try advance()
 
         while let character = peek() {
-            value.unicodeScalars.append(character)
             try advance()
 
             if character == "]" {
                 if peek() == "]" {
-                    value.append("]")
                     try advance()
                     continue
                 }
-                return value
+                return String(input.unicodeScalars[startIndex..<stringIndex])
             }
         }
 
@@ -254,27 +340,22 @@ struct SQLLexer {
     }
 
     private mutating func readLineComment() throws -> String {
-        var value = ""
-        while let character = peek(), !Character(character).isNewline {
-            value.unicodeScalars.append(character)
+        let startIndex = stringIndex
+        while let character = peek(), !isNewlineScalar(character) {
             try advance()
         }
-        return value
+        return String(input.unicodeScalars[startIndex..<stringIndex])
     }
 
     private mutating func readBlockComment() throws -> String {
         let startIndex = stringIndex
-        var value = "/*"
         try advance(2)
 
         while let character = peek() {
             if character == "*", peek(offset: 1) == "/" {
-                value.append("*/")
                 try advance(2)
-                return value
+                return String(input.unicodeScalars[startIndex..<stringIndex])
             }
-
-            value.unicodeScalars.append(character)
             try advance()
         }
 
@@ -289,12 +370,11 @@ struct SQLLexer {
     }
 
     private mutating func readWord() throws -> String {
-        var value = ""
+        let startIndex = stringIndex
         while let character = peek(), isWordContinuation(character) {
-            value.unicodeScalars.append(character)
             try advance()
         }
-        return value
+        return String(input.unicodeScalars[startIndex..<stringIndex])
     }
 
     private func isWordContinuation(_ character: Unicode.Scalar) -> Bool {
@@ -314,61 +394,52 @@ struct SQLLexer {
     }
 
     private mutating func readPositionalParameter() throws -> String {
-        var value = "$"
+        let startIndex = stringIndex
         try advance()
         while let character = peek(), isASCIIDigit(character) {
-            value.unicodeScalars.append(character)
             try advance()
         }
-        return value
+        return String(input.unicodeScalars[startIndex..<stringIndex])
     }
 
     private mutating func readNamedParameter() throws -> String {
-        var value = ":"
+        let startIndex = stringIndex
         try advance()
         while let character = peek(), isASCIIIdentifierContinuation(character) {
-            value.unicodeScalars.append(character)
             try advance()
         }
-        return value
+        return String(input.unicodeScalars[startIndex..<stringIndex])
     }
 
     private mutating func readNumber() throws -> String {
-        var value = ""
+        let startIndex = stringIndex
 
         if peek() == "0",
            let marker = peek(offset: 1), marker == "x" || marker == "X",
-           let firstDigit = peek(offset: 2), Character(firstDigit).isASCIIHexDigit {
-            value.append("0")
-            value.unicodeScalars.append(marker)
+           let firstDigit = peek(offset: 2), isASCIIHexScalar(firstDigit) {
             try advance(2)
-            while let character = peek(), Character(character).isASCIIHexDigit {
-                value.unicodeScalars.append(character)
+            while let character = peek(), isASCIIHexScalar(character) {
                 try advance()
             }
-            return value
+            return String(input.unicodeScalars[startIndex..<stringIndex])
         }
 
         while let character = peek(), isASCIIDigit(character) || character == "." {
-            value.unicodeScalars.append(character)
             try advance()
         }
 
         if let exponent = peek(), exponent == "e" || exponent == "E",
            hasValidExponent(at: index) {
-            value.unicodeScalars.append(exponent)
             try advance()
             if let sign = peek(), sign == "+" || sign == "-" {
-                value.unicodeScalars.append(sign)
                 try advance()
             }
             while let character = peek(), isASCIIDigit(character) {
-                value.unicodeScalars.append(character)
                 try advance()
             }
         }
 
-        return value
+        return String(input.unicodeScalars[startIndex..<stringIndex])
     }
 
     private func hasValidExponent(at exponentIndex: Int) -> Bool {
