@@ -747,6 +747,47 @@ struct PerformanceOptimizationRegressionTests {
         #expect(copied == [sampleButton.title])
     }
 
+    // MARK: - 24. Batch 2：StructuredSyntaxHighlighter ASCII 快速路径与字符路径等价
+
+    @Test func structuredSyntaxHighlighterASCIIMatchesGeneralPath() {
+        let yamlLines = [
+            "  - key: 'value' # trailing comment",
+            "  - 8080:80",
+            "flags: [true, false, null, -3.14, +42, 1.2.3, .5, 5.]",
+            "\"quoted:key\": \"unclosed"
+        ]
+        for line in yamlLines {
+            // 在末尾附加非 ASCII 注释强制走通用路径，前缀部分 token 必须逐个一致
+            let asciiTokens = StructuredSyntaxHighlighter.yamlTokens(line: line)
+            let generalTokens = StructuredSyntaxHighlighter.yamlTokens(line: line + " # 中")
+            if !line.contains("#") && !line.hasSuffix("\"unclosed") {
+                #expect(asciiTokens == generalTokens.dropLast(), "YAML mismatch on: \(line)")
+            }
+        }
+
+        let sqlLines = [
+            "SELECT id, name FROM users WHERE score >= -12.5 AND active = true -- note",
+            "SELECT /* inline */ 'str', 0, .5, 5., 1.2.3 FROM t;"
+        ]
+        for line in sqlLines {
+            let asciiTokens = StructuredSyntaxHighlighter.sqlTokens(line: line)
+            let generalTokens = StructuredSyntaxHighlighter.sqlTokens(line: line + " -- 中")
+            if !line.contains("--") {
+                #expect(asciiTokens == generalTokens.dropLast(), "SQL mismatch on: \(line)")
+            }
+        }
+
+        let xmlLines = [
+            #"<user id="123" role='admin'/>"#,
+            #"<!-- comment --><root a="x>y">text</root><?pi v="1"?>"#
+        ]
+        for line in xmlLines {
+            let asciiTokens = StructuredSyntaxHighlighter.xmlTokens(line: line)
+            let generalTokens = StructuredSyntaxHighlighter.xmlTokens(line: line + "<!-- 中 -->")
+            #expect(asciiTokens == generalTokens.dropLast(), "XML mismatch on: \(line)")
+        }
+    }
+
     // MARK: - 25. Batch 2：ImageBatchConversionSession Worker 串行不重入（多图导入与转换不并发交叠）
 
     @Test @MainActor func imageBatchConversionSerializesMultiImportAndConversionWithoutReentrancy() async throws {
@@ -827,6 +868,68 @@ struct PerformanceOptimizationRegressionTests {
 
         let overlapped = state.withLock(\.overlapped)
         #expect(!overlapped, "Multi-image import and conversion must never overlap inside Worker")
+    }
+
+    // MARK: - 29. Batch 3：JSONHighlighting 路径等价与 JSONSyntaxHighlighter 精确颜色/偏移/动态主题校验
+
+    @Test @MainActor func jsonHighlightingAndSyntaxHighlighterPreserveOffsetsAndColors() throws {
+        // 1) ASCII 全 token 种类精确 UTF-16 范围与颜色校验
+        let asciiLine = #"  "k": "v", "n": -3.5e+2, "b": true, "z": null"#
+        let asciiAttr = JSONSyntaxHighlighter.highlight(line: asciiLine)
+        #expect(String(asciiAttr.characters) == asciiLine)
+        let asciiNS = NSAttributedString(asciiAttr)
+        let asciiSrc = asciiLine as NSString
+
+        func color(at substring: String, in nsAttr: NSAttributedString, source: NSString) throws -> NSColor {
+            let range = source.range(of: substring)
+            try #require(range.location != NSNotFound)
+            return try #require(nsAttr.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor)
+        }
+
+        #expect(try color(at: "  ", in: asciiNS, source: asciiSrc) == ToolPalette.textPrimary)
+        #expect(try color(at: #""k""#, in: asciiNS, source: asciiSrc) == IndexSyntaxToken.Kind.key.nsColor)
+        #expect(try color(at: ":", in: asciiNS, source: asciiSrc) == IndexSyntaxToken.Kind.punctuation.nsColor)
+        #expect(try color(at: #""v""#, in: asciiNS, source: asciiSrc) == IndexSyntaxToken.Kind.string.nsColor)
+        #expect(try color(at: "-3.5e+2", in: asciiNS, source: asciiSrc) == IndexSyntaxToken.Kind.number.nsColor)
+        #expect(try color(at: "true", in: asciiNS, source: asciiSrc) == IndexSyntaxToken.Kind.literal.nsColor)
+        #expect(try color(at: "null", in: asciiNS, source: asciiSrc) == IndexSyntaxToken.Kind.literal.nsColor)
+
+        // 2) 非 ASCII（组合音标、中文、ZWJ Emoji、CRLF）后方 token 的 UTF-16 范围与颜色必须精确对齐
+        let unicodeLine = "{\"\u{0301}\": \"中文👨‍👩‍👧‍👦🙂\", \"n\": 42}\r\n"
+        let unicodeAttr = JSONSyntaxHighlighter.highlight(line: unicodeLine)
+        #expect(String(unicodeAttr.characters) == unicodeLine)
+        let unicodeNS = NSAttributedString(unicodeAttr)
+        let unicodeSrc = unicodeLine as NSString
+        #expect(try color(at: "\"\u{0301}\"", in: unicodeNS, source: unicodeSrc) == IndexSyntaxToken.Kind.key.nsColor)
+        #expect(try color(at: "\"中文👨‍👩‍👧‍👦🙂\"", in: unicodeNS, source: unicodeSrc) == IndexSyntaxToken.Kind.string.nsColor)
+        #expect(try color(at: #""n""#, in: unicodeNS, source: unicodeSrc) == IndexSyntaxToken.Kind.key.nsColor)
+        #expect(try color(at: "42", in: unicodeNS, source: unicodeSrc) == IndexSyntaxToken.Kind.number.nsColor)
+
+        // 3) 空串、无 token 纯文本与 Light/Dark 动态外观颜色保留
+        #expect(JSONSyntaxHighlighter.highlight(line: "").characters.isEmpty)
+        let plainAttr = NSAttributedString(JSONSyntaxHighlighter.highlight(line: "plain text"))
+        #expect(plainAttr.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == ToolPalette.textPrimary)
+
+        let keyColor = try color(at: #""k""#, in: asciiNS, source: asciiSrc)
+        var lightRGB: NSColor?
+        var darkRGB: NSColor?
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            lightRGB = keyColor.usingColorSpace(.sRGB)
+        }
+        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+            darkRGB = keyColor.usingColorSpace(.sRGB)
+        }
+        #expect(lightRGB != nil && darkRGB != nil && lightRGB != darkRGB, "Dynamic theme color must survive AttributedString conversion")
+
+        // 4) 10KB 单行压缩 JSON 末尾 token 颜色校验
+        let longLine = "{" + (0..<250).map { "\"k\($0)\":{\"v\":\($0),\"ok\":true}" }.joined(separator: ",") + "}"
+        let longNS = NSAttributedString(JSONSyntaxHighlighter.highlight(line: longLine))
+        let longSrc = longLine as NSString
+        #expect(try color(at: #""k249""#, in: longNS, source: longSrc) == IndexSyntaxToken.Kind.key.nsColor)
+        let numPairRange = longSrc.range(of: #""v":249"#)
+        try #require(numPairRange.location != NSNotFound)
+        let numColor = try #require(longNS.attribute(.foregroundColor, at: numPairRange.location + 4, effectiveRange: nil) as? NSColor)
+        #expect(numColor == IndexSyntaxToken.Kind.number.nsColor)
     }
 
     // MARK: - 30. Batch 3：SQLFormatter 全关键字集、minify 非 ASCII 边界与 SQLLexer 取消步进

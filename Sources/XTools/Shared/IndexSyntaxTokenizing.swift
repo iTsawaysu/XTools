@@ -22,10 +22,27 @@ struct IndexSyntaxToken: Equatable {
 
 /// Converts grapheme-cluster token offsets into the UTF-16 ranges AppKit uses.
 /// Build one map per logical line, then reuse it for every token on that line.
+/// Pure-ASCII lines (without `\r\n` cluster fusion) take a zero-allocation O(1)
+/// fast path since character offset equals UTF-16 offset identically.
 struct IndexSyntaxUTF16RangeMap {
+    private let asciiLength: Int?
     private let utf16Offsets: [Int]
 
     init(line: String) {
+        let fastLength: Int? = line.utf8.withContiguousStorageIfAvailable { bytes in
+            for byte in bytes where byte >= 0x80 || byte == 0x0D {
+                return nil
+            }
+            return bytes.count
+        } ?? nil
+
+        if let fastLength {
+            asciiLength = fastLength
+            utf16Offsets = []
+            return
+        }
+
+        asciiLength = nil
         var offsets = [0]
         var utf16Offset = 0
         for character in line {
@@ -41,8 +58,7 @@ struct IndexSyntaxUTF16RangeMap {
     }
 
     func range(for token: IndexSyntaxToken, in lineRange: NSRange) -> NSRange? {
-        guard !utf16Offsets.isEmpty,
-              lineRange.location >= 0,
+        guard lineRange.location >= 0,
               lineRange.location != NSNotFound,
               lineRange.length >= 0,
               token.start >= 0,
@@ -52,15 +68,26 @@ struct IndexSyntaxUTF16RangeMap {
         let (_, lineRangeOverflow) = lineRange.location.addingReportingOverflow(lineRange.length)
         guard !lineRangeOverflow else { return nil }
 
-        let characterCount = utf16Offsets.count - 1
-        guard token.start <= characterCount,
-              token.length <= characterCount - token.start else {
-            return nil
+        let localLocation: Int
+        let localLength: Int
+        if let asciiLength {
+            guard token.start <= asciiLength,
+                  token.length <= asciiLength - token.start else {
+                return nil
+            }
+            localLocation = token.start
+            localLength = token.length
+        } else {
+            guard !utf16Offsets.isEmpty else { return nil }
+            let characterCount = utf16Offsets.count - 1
+            guard token.start <= characterCount,
+                  token.length <= characterCount - token.start else {
+                return nil
+            }
+            localLocation = utf16Offsets[token.start]
+            localLength = utf16Offsets[token.start + token.length] - localLocation
         }
 
-        let localLocation = utf16Offsets[token.start]
-        let localEnd = utf16Offsets[token.start + token.length]
-        let localLength = localEnd - localLocation
         guard localLocation <= lineRange.length,
               localLength <= lineRange.length - localLocation else {
             return nil
