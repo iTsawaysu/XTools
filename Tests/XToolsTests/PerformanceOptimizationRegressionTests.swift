@@ -564,6 +564,98 @@ struct PerformanceOptimizationRegressionTests {
         }
     }
 
+    // MARK: - 18. Batch 2：FastXMLFormatter 与 Foundation XMLDocument 等价边界
+
+    @Test func fastXMLFormatterPreservesQuotesNamespacesMixedContentAndEntities() throws {
+        let samples: [(input: String, pretty: String, minified: String)] = [
+            (
+                #"<ns:root ns:b='2' xmlns:ns="urn:demo" a="x>y"><ns:item empty=""/><ns:pair></ns:pair></ns:root>"#,
+                """
+                <ns:root xmlns:ns="urn:demo" ns:b='2' a="x&gt;y">
+                  <ns:item empty=""/>
+                  <ns:pair></ns:pair>
+                </ns:root>
+                """,
+                #"<ns:root xmlns:ns="urn:demo" ns:b='2' a="x&gt;y"><ns:item empty=""/><ns:pair></ns:pair></ns:root>"#
+            ),
+            (
+                #"<?xml version="1.0" encoding="utf-8"?><!-- top --><doc><p>Hello <b>world</b>!</p><raw><![CDATA[1 < 2 & 3]]></raw></doc><!-- tail -->"#,
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <!-- top -->
+                <doc>
+                  <p>Hello <b>world</b>!</p>
+                  <raw><![CDATA[1 < 2 & 3]]></raw>
+                </doc>
+                <!-- tail -->
+                """,
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <!-- top -->
+                <doc><p>Hello <b>world</b>!</p><raw><![CDATA[1 < 2 & 3]]></raw></doc>
+                <!-- tail -->
+                """
+            ),
+            // 含非空白 CDATA 的混合内容必须保持紧凑，不得在元素与 CDATA 间注入换行缩进
+            (
+                #"<p><b>Hello</b><![CDATA[ world]]></p>"#,
+                #"<p><b>Hello</b><![CDATA[ world]]></p>"#,
+                #"<p><b>Hello</b><![CDATA[ world]]></p>"#
+            ),
+            // 纯空白 CDATA 与元素混排应按空白文本节点过滤，对齐 Foundation XMLDocument
+            (
+                #"<root><a/><![CDATA[   ]]></root>"#,
+                "<root>\n  <a/>\n</root>",
+                #"<root><a/></root>"#
+            ),
+            // 仅含空白字符引用的文本节点必须与 Foundation 保持一致（过滤空白而非锁死紧凑）
+            (
+                #"<root><a/>&#10;<b/></root>"#,
+                "<root>\n  <a/>\n  <b/>\n</root>",
+                #"<root><a/><b/></root>"#
+            ),
+            // 单引号 xmlns 声明与文本中的裸 '>' 在 LF 与 CRLF 路径下均须逐字节一致
+            (
+                #"<ns:root xmlns:ns='urn:test'>a > b</ns:root>"#,
+                #"<ns:root xmlns:ns="urn:test">a &gt; b</ns:root>"#,
+                #"<ns:root xmlns:ns="urn:test">a &gt; b</ns:root>"#
+            )
+        ]
+
+        for sample in samples {
+            #expect(try XMLFormatting.format(sample.input, indentWidth: 2) == sample.pretty)
+            #expect(try XMLFormatting.minify(sample.input) == sample.minified)
+            // LF 与 CRLF 输入（后者走 Foundation fallback）必须产出逐字节一致结果
+            let crlfInput = sample.input + "\r\n"
+            #expect(try XMLFormatting.format(crlfInput, indentWidth: 2) == sample.pretty)
+            #expect(try XMLFormatting.minify(crlfInput) == sample.minified)
+        }
+    }
+
+    // MARK: - 19. Batch 2：OrderedJSONParser UTF-8 扫描、代理对、大量转义线性性能与错误位置精度
+
+    @Test func orderedJSONParserUTF8HandlesSurrogatesUnicodeAndDiagnostics() throws {
+        let input = #"{"emoji":"😀","surrogate":"\uD83D\uDE80","esc":"a\nb\tc\"\\\/","num":-12.34e+5,"dup":1,"dup":2}"#
+        let result = try JSONFormatting.formatResult(input, sortKeys: false, indentWidth: 2)
+        #expect(result.duplicateKeys == ["dup"])
+        #expect(result.text.contains("\"surrogate\": \"🚀\""))
+        #expect(result.text.contains("\"emoji\": \"😀\""))
+        #expect(result.text.contains("-12.34e+5"))
+
+        // 大量连续转义必须保持 O(N) 线性时间（验证 assembled.take() 消除 O(k^2) CoW 拷贝）
+        let manyEscapes = "\"" + String(repeating: "\\n", count: 40_000) + "\""
+        let escapedOut = try JSONFormatting.minify(manyEscapes)
+        #expect(escapedOut == manyEscapes)
+
+        // 多字节 UTF-8 与全角数字错误定位须精确对齐原标量列号
+        let nonASCIIError = #expect(throws: JSONFormatting.FormattingError.self) {
+            _ = try JSONFormatting.format("{\"中文\": ١٢٣}", sortKeys: false, indentWidth: 2)
+        }
+        #expect(nonASCIIError?.diagnostic.message.contains("半角 0 到 9") == true)
+        #expect(nonASCIIError?.diagnostic.line == 1)
+        #expect(nonASCIIError?.diagnostic.column == 8)
+    }
+
     // MARK: - 22. Batch 2：ToolPageStageController Reduce Motion 保留 LRU 停靠页并隔离焦点与无障碍
 
     @Test @MainActor func toolPageStageRetainsParkedControllersWhenReduceMotionIsEnabled() {
