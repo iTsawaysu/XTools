@@ -703,6 +703,36 @@ struct PerformanceOptimizationRegressionTests {
         #expect(parity.contentHTML.contains("and x"))
     }
 
+    // MARK: - 21. Batch 2：SHA3_512.hashInSwift NIST FIPS 202 黄金向量与 CryptoKit 逐字节等价
+
+    @Test func sha3UnrolledSwiftMatchesNISTVectorsAndCryptoKit() {
+        func hex(_ bytes: [UInt8]) -> String {
+            bytes.map { String(format: "%02x", $0) }.joined()
+        }
+
+        // NIST FIPS 202 固定黄金向量（不依赖 macOS 26+ CryptoKit，全平台生效）
+        #expect(
+            hex(SHA3_512.hashInSwift([]))
+                == "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26"
+        )
+        #expect(
+            hex(SHA3_512.hashInSwift(Array("abc".utf8)))
+                == "b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0"
+        )
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let sizes = [0, 1, 7, 71, 72, 73, 143, 144, 145, 1_024, 10_000]
+            for size in sizes {
+                let input = (0..<size).map { UInt8(($0 &* 37 &+ 13) & 0xFF) }
+                let expected = Array(CryptoKit.SHA3_512.hash(data: input))
+                let actual = SHA3_512.hashInSwift(input)
+                #expect(actual == expected, "SHA3-512 mismatch for length \(size)")
+            }
+        }
+        #endif
+    }
+
     // MARK: - 22. Batch 2：ToolPageStageController Reduce Motion 保留 LRU 停靠页并隔离焦点与无障碍
 
     @Test @MainActor func toolPageStageRetainsParkedControllersWhenReduceMotionIsEnabled() {
@@ -1127,6 +1157,68 @@ struct PerformanceOptimizationRegressionTests {
         #expect(fullRendered.contains("Line one\nLine two"))
     }
 
+    // MARK: - 27. Batch 3：CronScheduler 纯公历整数算术与 DST/闰年/跨纪元/极值边界等价
+
+    @Test func cronSchedulerFastCalendarMatchesDSTLeapYearAndHistoricalEdges() throws {
+        var nyCalendar = Calendar(identifier: .gregorian)
+        nyCalendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+
+        // 2024-03-10 美国东部夏令时前跳：02:30 不存在，应跳至 03-11 02:30 EDT
+        let beforeSpringForward = try #require(nyCalendar.date(from: DateComponents(year: 2024, month: 3, day: 10, hour: 1, minute: 0)))
+        let springRuns = CronScheduler.nextRuns("30 2 * * *", count: 2, after: beforeSpringForward, calendar: nyCalendar)
+        try #require(springRuns.count == 2)
+        let c0 = nyCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: springRuns[0])
+        #expect(c0.year == 2024 && c0.month == 3 && c0.day == 11 && c0.hour == 2 && c0.minute == 30)
+
+        // 2024-11-03 美国东部夏令时回拨：01:30 出现两次（EDT 与 EST 相差 3600 秒）
+        let beforeFallBack = try #require(nyCalendar.date(from: DateComponents(year: 2024, month: 11, day: 3, hour: 0, minute: 30)))
+        let fallRuns = CronScheduler.nextRuns("30 1 * * *", count: 2, after: beforeFallBack, calendar: nyCalendar)
+        try #require(fallRuns.count == 2)
+        #expect(fallRuns[1].timeIntervalSince(fallRuns[0]) == 3600)
+
+        // 闰年 2 月 29 日跨月快跳
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let after2024Feb = try #require(utcCalendar.date(from: DateComponents(year: 2024, month: 3, day: 1, hour: 0, minute: 0)))
+        let leapRuns = CronScheduler.nextRuns("0 9 29 2 *", count: 1, after: after2024Feb, calendar: utcCalendar)
+        try #require(leapRuns.count == 1)
+        let lc = utcCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: leapRuns[0])
+        #expect(lc.year == 2028 && lc.month == 2 && lc.day == 29 && lc.hour == 9 && lc.minute == 0)
+
+        // 1970 年前负时间戳（1969-12-30）与小数秒 after 严格大于判断
+        let preEpoch = Date(timeIntervalSince1970: -86_400.5) // 1969-12-30 23:59:59.5 UTC
+        let preEpochRuns = CronScheduler.nextRuns("0 0 31 12 *", count: 1, after: preEpoch, calendar: utcCalendar)
+        try #require(preEpochRuns.count == 1)
+        #expect(preEpochRuns[0].timeIntervalSince1970 == -86_400.0)
+
+        // 1582 年前儒略历回退路径
+        let ancient = try #require(utcCalendar.date(from: DateComponents(year: 1580, month: 1, day: 1, hour: 0, minute: 0)))
+        let ancientRuns = CronScheduler.nextRuns("0 12 2 1 *", count: 1, after: ancient, calendar: utcCalendar)
+        try #require(ancientRuns.count == 1)
+        let ac = utcCalendar.dateComponents([.year, .month, .day, .hour], from: ancientRuns[0])
+        #expect(ac.year == 1580 && ac.month == 1 && ac.day == 2 && ac.hour == 12)
+
+        // 极大负时间戳不得触发 Int64 溢出崩溃
+        let extremePast = Date(timeIntervalSince1970: -1e24)
+        _ = CronScheduler.nextRuns("0 0 1 1 *", count: 1, after: extremePast, calendar: utcCalendar)
+    }
+
+    // MARK: - 28. Batch 3：Base64URL 单遍查表编码全模数与标准实现逐字节等价
+
+    @Test func base64URLEncodeMatchesReferenceAcrossAllRemainders() {
+        let lengths = [0, 1, 2, 3, 4, 5, 6, 7, 15, 16, 17, 63, 64, 65, 255, 256, 257, 4097]
+        for length in lengths {
+            let data = Data((0..<length).map { UInt8(($0 * 131 + 17) & 0xFF) })
+            let actual = Base64Conversion.encodeBase64URL(data)
+            let expected = data.base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+            #expect(actual == expected, "Mismatch at length \(length)")
+            #expect((try? Base64Conversion.decodeBase64URLData(actual)) == data)
+        }
+    }
+
     // MARK: - 29. Batch 3：JSONHighlighting 路径等价与 JSONSyntaxHighlighter 精确颜色/偏移/动态主题校验
 
     @Test @MainActor func jsonHighlightingAndSyntaxHighlighterPreserveOffsetsAndColors() throws {
@@ -1259,6 +1351,53 @@ struct PerformanceOptimizationRegressionTests {
         }
     }
 
+    // MARK: - 31. Batch 3：SmartPasteDetector 严格边界（JSON/XML 非字符与深度/ZWJ Emoji 百分号编码/Base64 规范填充）
+
+    @Test func smartPasteDetectorFastPathsEnforceStrictValidationEdges() {
+        // JSON 深度边界（32 允许，33 拒绝）与代理对校验
+        let depth32 = String(repeating: "[", count: 32) + "1" + String(repeating: "]", count: 32)
+        let depth33 = String(repeating: "[", count: 33) + "1" + String(repeating: "]", count: 33)
+        #expect(SmartPasteDetector.detect(depth32) == .json)
+        #expect(SmartPasteDetector.detect(depth33) == nil)
+        #expect(SmartPasteDetector.detect(#"{"s":"\uD83D\uDE00"}"#) == .json)
+        #expect(SmartPasteDetector.detect(#"{"s":"\uD800"}"#) == nil)
+        #expect(SmartPasteDetector.detect(#"{"a":1,}"#) == nil)
+
+        // XML 良构与非法边界（含 U+FFFE/U+FFFF 非字符、258 层深度、重复属性、注释 --、]]>）
+        #expect(SmartPasteDetector.detect(#"<root a="1" b='2'><!-- ok --><![CDATA[x<y]]>&amp;&#65;&#x42;</root>"#) == .xml)
+        #expect(SmartPasteDetector.detect(#"<?xml version="1.0" encoding="UTF-8"?><root><child/></root>"#) == .xml)
+        #expect(SmartPasteDetector.detect("<根><子>文本</子></根>") == .xml)
+        #expect(SmartPasteDetector.detect(#"<root a="1" a="2"/>"#) == nil)
+        #expect(SmartPasteDetector.detect("<root><!-- bad -- comment --></root>") == nil)
+        #expect(SmartPasteDetector.detect("<root>bad]]>text</root>") == nil)
+        #expect(SmartPasteDetector.detect("<a/><b/>") == nil)
+        #expect(SmartPasteDetector.detect(#"<root a="x<y"/>"#) == nil)
+        #expect(SmartPasteDetector.detect("<a>\u{FFFE}</a>") == nil)
+        #expect(SmartPasteDetector.detect("<a b=\"\u{FFFF}\"/>") == nil)
+        #expect(SmartPasteDetector.detect("<!--\u{FFFF}--><a/>") == nil)
+        #expect(SmartPasteDetector.detect("<a><![CDATA[\u{FFFF}]]></a>") == nil)
+        let deepXML258 = String(repeating: "<a>", count: 258) + String(repeating: "</a>", count: 258)
+        #expect(SmartPasteDetector.detect(deepXML258) == nil)
+        #expect(SmartPasteDetector.detect("<div><p>Hello</p></div>") == .html)
+
+        // 多字节 ZWJ Emoji 百分号编码（字符数 2006 <= 8192，但 UTF-8 超过 32KB）不得误杀
+        let emojiPercentEncoded = "%20%20" + String(repeating: "👨‍👩‍👧‍👦", count: 2_000)
+        #expect(SmartPasteDetector.detect(emojiPercentEncoded) == .urlEncoded)
+
+        // Data URL 组合音标边界
+        #expect(SmartPasteDetector.detect("data:\u{0301};base64,SGVsbG8=") == nil)
+
+        // Base64 严格规范填充位与 UTF-8 合法性
+        let validB64 = Data("Hello SmartPaste UTF-8 世界!".utf8).base64EncodedString()
+        #expect(SmartPasteDetector.detect(validB64) == .base64)
+        let nonCanonicalPad1 = "MTIzNDU2Nzg5MDEyMzR="
+        #expect(SmartPasteDetector.detect(nonCanonicalPad1) == nil)
+        let nonCanonicalPad2 = "MTIzNDU2Nzg5MDEyM0=="
+        #expect(SmartPasteDetector.detect(nonCanonicalPad2) == nil)
+        let invalidUTF8B64 = Data([0xFF, 0xFE, 0x80, 0x81, 0xC0, 0xAF, 0xED, 0xA0, 0x80, 0xF4, 0x90, 0x80]).base64EncodedString()
+        #expect(SmartPasteDetector.detect(invalidUTF8B64) == nil)
+    }
+
     // MARK: - 32. Batch 3：HTMLToMarkdownDOMRenderer 嵌套表格、head/body 安全告警顺序与 <base href>
 
     @Test func htmlToMarkdownDOMRendererHandlesNestedTablesBaseTagAndUnsafeOrder() {
@@ -1318,6 +1457,48 @@ struct PerformanceOptimizationRegressionTests {
             "<a href=\"https://example.com/?ids[]=1\">Arr</a>"
         )
         #expect(schemeNormResult.markdown == "[Arr](https://example.com/?ids%5B%5D=1)")
+    }
+
+    // MARK: - 33. Batch 3：TextStatistics 并行大文本与 CRLF/Unicode 及 YAMLPrettifier 保注释/预检
+
+    @Test func textStatisticsAndYAMLPrettifierFastPathsMatchReference() throws {
+        // TextStatistics: CRLF 合并为单字符单换行、控制符非空白、CJK 混合、>64KB 大文本并行
+        let crlf = "ab\r\ncd\r\n"
+        let crlfStats = TextStatistics.analyze(crlf)
+        #expect(crlfStats.characters == 6)
+        #expect(crlfStats.nonWhitespaceCharacters == 4)
+        #expect(crlfStats.lines == 2)
+        #expect(crlfStats.bytes == 8)
+
+        let unit = "Hello world! Testing fast stats.\n"
+        let smallStats = TextStatistics.analyze(unit)
+        let repeatCount = 2_500 // ~82KB, triggers parallel word+sentence NLTokenizer
+        let largeStats = TextStatistics.analyze(String(repeating: unit, count: repeatCount))
+        #expect(largeStats.characters == smallStats.characters * repeatCount)
+        #expect(largeStats.nonWhitespaceCharacters == smallStats.nonWhitespaceCharacters * repeatCount)
+        #expect(largeStats.lines == smallStats.lines * repeatCount)
+        #expect(largeStats.words == smallStats.words * repeatCount)
+        #expect(largeStats.sentences == smallStats.sentences * repeatCount)
+        #expect(largeStats.bytes == smallStats.bytes * repeatCount)
+
+        // YAMLPrettifier 保注释缩进重排 + 块标量 + 非 ASCII 预检 + Tab 缩进展开
+        let yamlWithComment = """
+        # header comment
+        app:
+          name:   "demo 😀"
+          script: |
+            echo "hello"
+            echo "world"
+        """
+        let formatted = try YAMLPrettifier.formatValidated(yamlWithComment, options: .init(indent: 4))
+        #expect(formatted.contains("# header comment"))
+        #expect(formatted.contains("    name: \"demo 😀\""))
+        #expect(formatted.contains("    script: |"))
+        #expect(formatted.contains("      echo \"hello\""))
+
+        let tabIndented = "app:\n\tkey:   \"a\tb\"\n"
+        let tabExpanded = YAMLPrettifier.format(tabIndented)
+        #expect(tabExpanded == "app:\n  key: \"a\tb\"")
     }
 
     // MARK: - Helpers

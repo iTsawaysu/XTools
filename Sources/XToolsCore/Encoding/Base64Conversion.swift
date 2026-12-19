@@ -360,11 +360,52 @@ public enum Base64Conversion {
         }
     }
 
+    private static let base64URLEncodeTable: [UInt8] = Array(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".utf8
+    )
+
     public static func encodeBase64URL(_ data: Data) -> String {
-        data.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
+        let count = data.count
+        guard count > 0 else { return "" }
+        let fullTriples = count / 3
+        let rem = count - fullTriples * 3
+        let outputLength = fullTriples * 4 + (rem == 0 ? 0 : rem + 1)
+
+        return String(unsafeUninitializedCapacity: outputLength) { dst in
+            data.withUnsafeBytes { rawSrc in
+                let src = rawSrc.bindMemory(to: UInt8.self)
+                base64URLEncodeTable.withUnsafeBufferPointer { table in
+                    var inIdx = 0
+                    var outIdx = 0
+                    let tripleEnd = fullTriples * 3
+                    while inIdx < tripleEnd {
+                        let b0 = Int(src[inIdx])
+                        let b1 = Int(src[inIdx + 1])
+                        let b2 = Int(src[inIdx + 2])
+                        let word = (b0 << 16) | (b1 << 8) | b2
+                        dst[outIdx] = table[(word >> 18) & 0x3F]
+                        dst[outIdx + 1] = table[(word >> 12) & 0x3F]
+                        dst[outIdx + 2] = table[(word >> 6) & 0x3F]
+                        dst[outIdx + 3] = table[word & 0x3F]
+                        inIdx += 3
+                        outIdx += 4
+                    }
+                    if rem == 1 {
+                        let b0 = Int(src[inIdx])
+                        dst[outIdx] = table[b0 >> 2]
+                        dst[outIdx + 1] = table[(b0 & 0x03) << 4]
+                    } else if rem == 2 {
+                        let b0 = Int(src[inIdx])
+                        let b1 = Int(src[inIdx + 1])
+                        let word = (b0 << 8) | b1
+                        dst[outIdx] = table[(word >> 10) & 0x3F]
+                        dst[outIdx + 1] = table[(word >> 4) & 0x3F]
+                        dst[outIdx + 2] = table[(word & 0x0F) << 2]
+                    }
+                }
+            }
+            return outputLength
+        }
     }
 
     public static func decodeBase64URLData(_ value: String) throws -> Data {

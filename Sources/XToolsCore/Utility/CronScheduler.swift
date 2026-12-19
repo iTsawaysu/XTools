@@ -156,71 +156,183 @@ public enum CronScheduler {
         after: Date,
         calendar localCalendar: Calendar
     ) -> [Date] {
+        guard count > 0 else { return [] }
         let resolved = resolveExpression(expression)
         guard !resolved.isEmpty else { return [] }
-        guard let fields = parseFields(resolved) else { return [] }
+        let parts = resolved.split(whereSeparator: \.isWhitespace)
+        guard parts.count == 5, let fields = parseFields(parts: parts) else { return [] }
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = localCalendar.timeZone
 
         // Map cron weekdays (0=Sun...6=Sat, 7=Sun) to Calendar's (1=Sun...7=Sat)
-        let normalizedWeekdays = Set(fields.weekdays.map { ($0 == 0 || $0 == 7) ? 1 : $0 + 1 })
+        var monthMask: UInt16 = 0
+        for m in fields.months where (1...12).contains(m) { monthMask |= 1 << m }
+        var domMask: UInt32 = 0
+        for d in fields.daysOfMonth where (1...31).contains(d) { domMask |= 1 << d }
+        var dowMask: UInt8 = 0
+        for w in fields.weekdays {
+            let normalized = (w == 0 || w == 7) ? 1 : (w + 1)
+            if (1...7).contains(normalized) { dowMask |= 1 << normalized }
+        }
 
-        let parts = resolved.split(whereSeparator: \.isWhitespace).map(String.init)
-        let domWild = isWildcard(parts[2])
-        let dowWild = isWildcard(parts[4])
+        let domWild = parts[2].hasPrefix("*")
+        let dowWild = parts[4].hasPrefix("*")
 
         let sortedMinutes = fields.minutes.sorted()
         let sortedHours = fields.hours.sorted()
+        guard !sortedHours.isEmpty, !sortedMinutes.isEmpty, monthMask != 0 else { return [] }
 
         var results: [Date] = []
+        results.reserveCapacity(min(count, 256))
         let horizon = calendar.date(byAdding: .year, value: 5, to: after) ?? after
+        let afterEpoch = after.timeIntervalSince1970
+        let horizonEpoch = horizon.timeIntervalSince1970
         let timeZone = calendar.timeZone
         var localClock = calendar
-        var cursor = after
-        var nextOffsetChange: Date? = after
+        var cursorEpoch = afterEpoch
+        var currentOffsetSeconds = 0
+        var nextOffsetChangeEpoch: Double? = afterEpoch
 
-        while results.count < count, cursor < horizon {
+        // Foundation.Calendar(.gregorian) 在 1582-10-15 前切换为儒略历；该阈值之后与纯公历算术逐日逐周等价。
+        let gregorianFastFloorDayIndex: Int64 = -141_000
+
+        while results.count < count, cursorEpoch < horizonEpoch {
             // Enumerate one constant-offset interval at a time. A rollback
             // can revisit an earlier local date as well as an earlier hour.
-            if let change = nextOffsetChange, cursor >= change {
-                guard let offset = TimeZone(secondsFromGMT: timeZone.secondsFromGMT(for: cursor)) else { break }
-                localClock.timeZone = offset
-                nextOffsetChange = timeZone.nextDaylightSavingTimeTransition(after: cursor)
+            if let change = nextOffsetChangeEpoch, cursorEpoch >= change {
+                let cursorDate = Date(timeIntervalSince1970: cursorEpoch)
+                currentOffsetSeconds = timeZone.secondsFromGMT(for: cursorDate)
+                guard let offsetZone = TimeZone(secondsFromGMT: currentOffsetSeconds) else { break }
+                localClock.timeZone = offsetZone
+                nextOffsetChangeEpoch = timeZone.nextDaylightSavingTimeTransition(after: cursorDate)?.timeIntervalSince1970
             }
-            guard let dayInterval = localClock.dateInterval(of: .day, for: cursor) else { break }
-            let end = min(dayInterval.end, nextOffsetChange ?? horizon, horizon)
-            guard end > cursor else { break }
-            let comps = localClock.dateComponents([.month, .day, .weekday], from: cursor)
-            guard let month = comps.month, let day = comps.day, let weekday = comps.weekday else { break }
 
+            let intervalLimit = min(nextOffsetChangeEpoch ?? horizonEpoch, horizonEpoch)
+            let localUnix = cursorEpoch + Double(currentOffsetSeconds)
+            let dayFloat = floor(localUnix / 86_400.0)
+            let gregorianFastCeilingDay = Double(Int64.max / 86_400 - 1)
+
+            let dayStartEpoch: Double
+            let dayEndEpoch: Double
+            let month: Int
+            let day: Int
+            let weekday: Int
+            var yearForMonthJump: Int?
+
+            if dayFloat.isFinite,
+               dayFloat >= Double(gregorianFastFloorDayIndex),
+               dayFloat <= gregorianFastCeilingDay {
+                let dayIndex = Int64(dayFloat)
+                dayStartEpoch = Double(dayIndex * 86_400 - Int64(currentOffsetSeconds))
+                dayEndEpoch = dayStartEpoch + 86_400.0
+                let civil = civilFromDays(dayIndex)
+                yearForMonthJump = civil.year
+                month = civil.month
+                day = civil.day
+                // 1970-01-01 (dayIndex == 0) 为周四（Calendar weekday = 5）。
+                let rawMod = (dayIndex + 4) % 7
+                weekday = Int(rawMod >= 0 ? rawMod : rawMod + 7) + 1
+            } else {
+                let cursorDate = Date(timeIntervalSince1970: cursorEpoch)
+                guard let dayInterval = localClock.dateInterval(of: .day, for: cursorDate) else { break }
+                dayStartEpoch = dayInterval.start.timeIntervalSince1970
+                dayEndEpoch = dayInterval.end.timeIntervalSince1970
+                let comps = localClock.dateComponents([.month, .day, .weekday], from: cursorDate)
+                guard let m = comps.month, let d = comps.day, let w = comps.weekday else { break }
+                month = m
+                day = d
+                weekday = w
+            }
+
+            let endEpoch = min(dayEndEpoch, intervalLimit)
+            guard endEpoch > cursorEpoch else { break }
+
+            if (monthMask & (1 << month)) == 0 {
+                if let year = yearForMonthJump {
+                    let remainingDays = daysInGregorianMonth(year: year, month: month) - day + 1
+                    let nextMonthStart = dayStartEpoch + Double(remainingDays) * 86_400.0
+                    cursorEpoch = min(nextMonthStart, intervalLimit)
+                } else {
+                    cursorEpoch = endEpoch
+                }
+                continue
+            }
+
+            let domHit = (domMask & (1 << day)) != 0
+            let dowHit = (dowMask & (1 << weekday)) != 0
             let dayMatches: Bool
             if !domWild && !dowWild {
-                dayMatches = fields.daysOfMonth.contains(day) || normalizedWeekdays.contains(weekday)
+                dayMatches = domHit || dowHit
             } else {
                 // A star prefix chooses AND semantics; */n still limits its field.
-                dayMatches = fields.daysOfMonth.contains(day) && normalizedWeekdays.contains(weekday)
+                dayMatches = domHit && dowHit
             }
 
-            if !fields.months.contains(month) || !dayMatches {
-                cursor = end
+            if !dayMatches {
+                cursorEpoch = endEpoch
                 continue
             }
 
             // 固定偏移区间内按当地午夜计秒，跳过已经过去的时段。回拨后重新计算当天起点。
-            let elapsed = cursor.timeIntervalSince(dayInterval.start)
+            let elapsed = cursorEpoch - dayStartEpoch
             for hour in sortedHours where Double((hour + 1) * 3600) > elapsed {
+                let hourBase = dayStartEpoch + Double(hour * 3600)
+                if hourBase >= endEpoch { break }
                 for minute in sortedMinutes {
-                    let date = dayInterval.start.addingTimeInterval(Double(hour * 3600 + minute * 60))
-                    guard date >= cursor, date > after, date < end else { continue }
-                    results.append(date)
+                    let dateEpoch = hourBase + Double(minute * 60)
+                    guard dateEpoch >= cursorEpoch, dateEpoch > afterEpoch else { continue }
+                    guard dateEpoch < endEpoch else { break }
+                    results.append(Date(timeIntervalSince1970: dateEpoch))
                     if results.count == count { return results }
                 }
             }
-            cursor = end
+            cursorEpoch = endEpoch
         }
 
         return results
+    }
+
+    private static func parseFields(parts: [Substring]) -> ScheduleFields? {
+        guard parts.count == 5,
+              let minutes = expandField(String(parts[0]), min: 0, max: 59),
+              let hours = expandField(String(parts[1]), min: 0, max: 23),
+              let daysOfMonth = expandField(String(parts[2]), min: 1, max: 31),
+              let months = expandField(String(parts[3]), min: 1, max: 12, aliases: monthAliases),
+              let weekdays = expandField(String(parts[4]), min: 0, max: 7, aliases: weekdayAliases, field: .weekday)
+        else { return nil }
+        return ScheduleFields(
+            minutes: minutes,
+            hours: hours,
+            daysOfMonth: daysOfMonth,
+            months: months,
+            weekdays: weekdays
+        )
+    }
+
+    /// Howard Hinnant 公历日期换算：由 1970-01-01 起的整数天数 O(1) 计算年月日。
+    private static func civilFromDays(_ daysSinceEpoch: Int64) -> (year: Int, month: Int, day: Int) {
+        let z = daysSinceEpoch + 719_468
+        let era = (z >= 0 ? z : z - 146_096) / 146_097
+        let doe = UInt64(z - era * 146_097)
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365
+        let y = Int64(yoe) + era * 400
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        let mp = (5 * doy + 2) / 153
+        let d = doy - (153 * mp + 2) / 5 + 1
+        let m = mp < 10 ? mp + 3 : mp - 9
+        return (Int(y + (m <= 2 ? 1 : 0)), Int(m), Int(d))
+    }
+
+    private static func daysInGregorianMonth(year: Int, month: Int) -> Int {
+        switch month {
+        case 1, 3, 5, 7, 8, 10, 12: return 31
+        case 4, 6, 9, 11: return 30
+        case 2:
+            let leap = (year % 4 == 0) && (year % 100 != 0 || year % 400 == 0)
+            return leap ? 29 : 28
+        default: return 30
+        }
     }
 
     // MARK: - Field explanation

@@ -41,28 +41,49 @@ public enum TextStatistics {
         try! analyze(input, shouldCancel: { false })
     }
 
+    private static let cachedAlphanumerics = CharacterSet.alphanumerics
+
     public static func analyze(
         _ input: String,
         shouldCancel: @escaping @Sendable () -> Bool
     ) throws -> Stats {
         if shouldCancel() { throw CancellationError() }
-        var characters = 0
-        var nonWhitespaceCharacters = 0
-        var lineBreaks = 0
-        var endsWithLineBreak = false
-        for character in input {
-            if characters.isMultiple(of: 1_024), shouldCancel() { throw CancellationError() }
-            characters += 1
-            if !character.isWhitespace { nonWhitespaceCharacters += 1 }
-            if character.isNewline { lineBreaks += 1 }
-            endsWithLineBreak = character.isNewline
-        }
+        let bytes = input.utf8.count
+        let (characters, nonWhitespaceCharacters, lineBreaks, endsWithLineBreak) = try scanCharacterMetrics(
+            input,
+            shouldCancel: shouldCancel
+        )
         if shouldCancel() { throw CancellationError() }
 
-        let words = try countTokens(in: input, unit: .word, shouldCancel: shouldCancel)
-        let sentences = try countTokens(in: input, unit: .sentence, shouldCancel: shouldCancel)
-        if shouldCancel() { throw CancellationError() }
-        let bytes = input.utf8.count
+        let words: Int
+        let sentences: Int
+        if bytes >= 32_768 {
+            final class TokenSlot: @unchecked Sendable {
+                var value: Int = 0
+                var cancelled = false
+            }
+            let wordSlot = TokenSlot()
+            let sentenceSlot = TokenSlot()
+            DispatchQueue.concurrentPerform(iterations: 2) { index in
+                do {
+                    if index == 0 {
+                        wordSlot.value = try countTokens(in: input, unit: .word, shouldCancel: shouldCancel)
+                    } else {
+                        sentenceSlot.value = try countTokens(in: input, unit: .sentence, shouldCancel: shouldCancel)
+                    }
+                } catch {
+                    if index == 0 { wordSlot.cancelled = true } else { sentenceSlot.cancelled = true }
+                }
+            }
+            if wordSlot.cancelled || sentenceSlot.cancelled || shouldCancel() {
+                throw CancellationError()
+            }
+            words = wordSlot.value
+            sentences = sentenceSlot.value
+        } else {
+            words = try countTokens(in: input, unit: .word, shouldCancel: shouldCancel)
+            sentences = try countTokens(in: input, unit: .sentence, shouldCancel: shouldCancel)
+        }
         if shouldCancel() { throw CancellationError() }
         return Stats(
             characters: characters,
@@ -74,6 +95,67 @@ public enum TextStatistics {
             sentences: sentences,
             bytes: bytes
         )
+    }
+
+    private static func scanCharacterMetrics(
+        _ input: String,
+        shouldCancel: @escaping @Sendable () -> Bool
+    ) throws -> (characters: Int, nonWhitespace: Int, lineBreaks: Int, endsWithLineBreak: Bool) {
+        guard !input.isEmpty else { return (0, 0, 0, false) }
+        var mutable = input
+        if let ascii = try mutable.withUTF8({ bytes -> (Int, Int, Int, Bool)? in
+            let count = bytes.count
+            var i = 0
+            var characters = 0
+            var nonWhitespace = 0
+            var lineBreaks = 0
+            var endsWithLineBreak = false
+            while i < count {
+                if (characters & 4_095) == 0, shouldCancel() { throw CancellationError() }
+                let b = bytes[i]
+                if b >= 0x80 {
+                    return nil
+                }
+                characters += 1
+                if b > 0x20 {
+                    nonWhitespace += 1
+                    endsWithLineBreak = false
+                    i += 1
+                } else if b == 0x20 || b == 0x09 {
+                    endsWithLineBreak = false
+                    i += 1
+                } else if b >= 0x0A && b <= 0x0D {
+                    lineBreaks += 1
+                    endsWithLineBreak = true
+                    if b == 0x0D && i + 1 < count && bytes[i + 1] == 0x0A {
+                        // Swift 将 CRLF 合并为单个 Character（既是空白也是换行）。
+                        i += 2
+                    } else {
+                        i += 1
+                    }
+                } else {
+                    nonWhitespace += 1
+                    endsWithLineBreak = false
+                    i += 1
+                }
+            }
+            return (characters, nonWhitespace, lineBreaks, endsWithLineBreak)
+        }) {
+            return ascii
+        }
+
+        var characters = 0
+        var nonWhitespaceCharacters = 0
+        var lineBreaks = 0
+        var endsWithLineBreak = false
+        for character in input {
+            if characters.isMultiple(of: 1_024), shouldCancel() { throw CancellationError() }
+            characters += 1
+            if !character.isWhitespace { nonWhitespaceCharacters += 1 }
+            if character.isNewline { lineBreaks += 1 }
+            endsWithLineBreak = character.isNewline
+        }
+        return (characters, nonWhitespaceCharacters, lineBreaks, endsWithLineBreak)
     }
 
     /// wc 风格行数：仅一个换行符的输入（空行内容）为 0 行；以换行结尾时
@@ -94,25 +176,45 @@ public enum TextStatistics {
         unit: NLTokenUnit,
         shouldCancel: @escaping @Sendable () -> Bool
     ) throws -> Int {
+        guard !input.isEmpty else { return 0 }
         let tokenizer = NLTokenizer(unit: unit)
         tokenizer.string = input
 
-        let alphanumerics = CharacterSet.alphanumerics
+        let alphanumerics = Self.cachedAlphanumerics
         var count = 0
+        var visited = 0
         var cancelled = false
         tokenizer.enumerateTokens(in: input.startIndex..<input.endIndex) { range, _ in
-            if shouldCancel() {
+            if (visited & 255) == 0, shouldCancel() {
                 cancelled = true
                 return false
             }
+            visited += 1
             let token = input[range]
-            guard token.unicodeScalars.contains(where: { alphanumerics.contains($0) }) else {
-                return true
+            if Self.containsAlphanumeric(token, alphanumerics: alphanumerics) {
+                count += 1
             }
-            count += 1
             return true
         }
         if cancelled || shouldCancel() { throw CancellationError() }
         return count
+    }
+
+    @inline(__always)
+    private static func containsAlphanumeric(_ token: Substring, alphanumerics: CharacterSet) -> Bool {
+        var sawNonASCII = false
+        for byte in token.utf8 {
+            if (byte >= 0x41 && byte <= 0x5A)
+                || (byte >= 0x61 && byte <= 0x7A)
+                || (byte >= 0x30 && byte <= 0x39) {
+                return true
+            }
+            if byte >= 0x80 {
+                sawNonASCII = true
+                break
+            }
+        }
+        guard sawNonASCII else { return false }
+        return token.unicodeScalars.contains(where: { alphanumerics.contains($0) })
     }
 }
