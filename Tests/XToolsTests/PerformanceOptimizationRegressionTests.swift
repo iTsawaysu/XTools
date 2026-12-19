@@ -1,7 +1,9 @@
 import AppKit
+import CoreImage
 import CryptoKit
 import EmojiModel
 import Foundation
+import os
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -435,6 +437,109 @@ struct PerformanceOptimizationRegressionTests {
         #expect(mapped.search(normalizedQuery: "e", limit: -5) == EmojiSearchResult(entries: [], isTruncated: false))
     }
 
+    // MARK: - 15. Batch 2：16-bit RGBA/ARGB 零拷贝透明度精确边界（对齐 CIContext .A8）
+
+    @Test func sixteenBitDirectAlphaScanMatchesCIContextThresholdAcrossLayouts() throws {
+        let cs = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let ciContext = CIContext(options: [.cacheIntermediates: false])
+        let configs: [(alpha: CGImageAlphaInfo, order: CGBitmapInfo, littleEndian: Bool, alphaSlot: Int, threshold: UInt16)] = [
+            (.premultipliedLast, .byteOrder16Little, true, 3, 65_407),
+            (.last, .byteOrder16Little, true, 3, 65_407),
+            (.premultipliedFirst, .byteOrder16Little, true, 0, 65_407),
+            (.first, .byteOrder16Little, true, 0, 65_407),
+            // 大端回退至 CIContext .A8，精确对齐 Core Image 的 fp16 转换阈值 65_392
+            (.premultipliedLast, .byteOrder16Big, false, 3, 65_392),
+            (.first, .byteOrder16Big, false, 0, 65_392)
+        ]
+
+        func make16BitImage(alphaValue: UInt16, config: (alpha: CGImageAlphaInfo, order: CGBitmapInfo, littleEndian: Bool, alphaSlot: Int, threshold: UInt16)) throws -> CGImage {
+            let width = 8, height = 8
+            var raw = [UInt8](repeating: 0, count: width * height * 8)
+            for pixel in 0..<(width * height) {
+                let sample: UInt16 = (pixel == width * height - 1) ? alphaValue : 0xFFFF
+                let encoded = config.littleEndian ? sample.littleEndian : sample.bigEndian
+                let base = pixel * 8 + config.alphaSlot * 2
+                withUnsafeBytes(of: encoded) { b in
+                    raw[base] = b[0]
+                    raw[base + 1] = b[1]
+                }
+            }
+            let provider = try #require(CGDataProvider(data: Data(raw) as CFData))
+            return try #require(CGImage(
+                width: width,
+                height: height,
+                bitsPerComponent: 16,
+                bitsPerPixel: 64,
+                bytesPerRow: width * 8,
+                space: cs,
+                bitmapInfo: CGBitmapInfo(rawValue: config.alpha.rawValue | config.order.rawValue),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+            ))
+        }
+
+        func ciReferenceState(_ image: CGImage) -> ImageTransparencyState {
+            var alpha = [UInt8](repeating: 0, count: image.width * image.height)
+            alpha.withUnsafeMutableBytes { buf in
+                ciContext.render(
+                    CIImage(cgImage: image),
+                    toBitmap: buf.baseAddress!,
+                    rowBytes: image.width,
+                    bounds: CGRect(x: 0, y: 0, width: image.width, height: image.height),
+                    format: .A8,
+                    colorSpace: nil
+                )
+            }
+            return alpha.allSatisfy({ $0 == 255 }) ? .opaque : .transparent
+        }
+
+        for config in configs {
+            let opaqueImg = try make16BitImage(alphaValue: config.threshold, config: config)
+            let transparentImg = try make16BitImage(alphaValue: config.threshold - 1, config: config)
+            #expect(try ImageProcessor.transparencyState(for: opaqueImg) == ciReferenceState(opaqueImg))
+            #expect(try ImageProcessor.transparencyState(for: transparentImg) == ciReferenceState(transparentImg))
+            #expect(try ImageProcessor.transparencyState(for: opaqueImg) == .opaque)
+            #expect(try ImageProcessor.transparencyState(for: transparentImg) == .transparent)
+        }
+    }
+
+    // MARK: - 16. Batch 2：APFS fclonefileat 零拷贝保存（冲突重命名与独立副本语义）
+
+    @Test func defaultImageFileWriterClonesFromDescriptorWithCollisionHandling() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("xtools-clone-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let sourceURL = dir.appendingPathComponent("spool.bin")
+        let payload = Data((0..<4096).map { UInt8($0 & 0xFF) })
+        try payload.write(to: sourceURL)
+
+        let handle = try FileHandle(forReadingFrom: sourceURL)
+        defer { try? handle.close() }
+
+        let writer = ImageWorkflowFileWriter()
+        let firstDest = dir.appendingPathComponent("out.png")
+        #expect(try writer.cloneFromFileDescriptor(handle.fileDescriptor, to: firstDest, replacingExisting: false))
+        #expect(try Data(contentsOf: firstDest) == payload)
+
+        // replacingExisting == false 遇到已有目标必须报 EEXIST，保障批量保存自动重命名 " 2"
+        #expect(throws: NSError.self) {
+            _ = try writer.cloneFromFileDescriptor(handle.fileDescriptor, to: firstDest, replacingExisting: false)
+        }
+
+        // replacingExisting == true 必须原子覆盖已有目标
+        let updatedPayload = Data("updated-payload".utf8)
+        let secondSource = dir.appendingPathComponent("spool2.bin")
+        try updatedPayload.write(to: secondSource)
+        let secondHandle = try FileHandle(forReadingFrom: secondSource)
+        defer { try? secondHandle.close() }
+        #expect(try writer.cloneFromFileDescriptor(secondHandle.fileDescriptor, to: firstDest, replacingExisting: true))
+        #expect(try Data(contentsOf: firstDest) == updatedPayload)
+    }
+
     // MARK: - 23. Batch 2：EmojiCollectionView 停靠再恢复时已挂载按钮全部恢复可点击与 tooltip
 
     @Test @MainActor func emojiCollectionParkingAndResumeRestoresAllMountedButtons() throws {
@@ -476,6 +581,88 @@ struct PerformanceOptimizationRegressionTests {
         let sampleButton = try #require(visibleButtons.first)
         #expect(sampleButton.accessibilityPerformPress())
         #expect(copied == [sampleButton.title])
+    }
+
+    // MARK: - 25. Batch 2：ImageBatchConversionSession Worker 串行不重入（多图导入与转换不并发交叠）
+
+    @Test @MainActor func imageBatchConversionSerializesMultiImportAndConversionWithoutReentrancy() async throws {
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let ctx = try #require(CGContext(
+            data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        let cg = try #require(ctx.makeImage())
+        let pngData = try ImageProcessor.encode(image: cg, format: .png, quality: nil)
+
+        let url1 = URL(fileURLWithPath: "/tmp/reentry-1.png")
+        let url2 = URL(fileURLWithPath: "/tmp/reentry-2.png")
+        let url3 = URL(fileURLWithPath: "/tmp/reentry-3.png")
+
+        let state = OSAllocatedUnfairLock(initialState: (activeImports: 0, activeConverts: 0, overlapped: false, batchEntered: false))
+        let releaseBatch = DispatchSemaphore(value: 0)
+        defer { releaseBatch.signal(); releaseBatch.signal() }
+
+        let reader = ImageWorkflowFileReader(
+            isRegularFile: { _ in true },
+            byteCount: { _ in pngData.count },
+            readDataWithLimit: { url, _ in
+                if url == url2 || url == url3 {
+                    state.withLock { s in
+                        s.activeImports += 1
+                        s.batchEntered = true
+                        if s.activeConverts > 0 { s.overlapped = true }
+                    }
+                    _ = releaseBatch.wait(timeout: .now() + 5)
+                    state.withLock { $0.activeImports -= 1 }
+                }
+                return pngData
+            }
+        )
+        let client = ImageWorkflowClient(reader: reader)
+        let session = ImageBatchConversionSession()
+
+        // 先导入 1 张并等待完成
+        session.receiveImageURLs([url1], allowedContentTypes: [.png], client: client)
+        for _ in 0..<200 where session.items.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(session.items.count == 1)
+
+        // 启动 2 张多图导入（进入 runBatch TaskGroup）
+        session.receiveImageURLs([url2, url3], allowedContentTypes: [.png], client: client)
+        for _ in 0..<200 where !state.withLock(\.batchEntered) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let entered = state.withLock(\.batchEntered)
+        try #require(entered)
+
+        // 在多图导入尚未结束时触发 convertAll，Worker 必须串行排队而非重入并发
+        let output = ProcessedImage(
+            data: pngData, format: .png, pixelWidth: 16, pixelHeight: 16,
+            originalByteCount: pngData.count, quality: nil, wasResized: false
+        )
+        session.convertAll {
+            { _ in
+                state.withLock { s in
+                    s.activeConverts += 1
+                    if s.activeImports > 0 { s.overlapped = true }
+                }
+                defer { state.withLock { $0.activeConverts -= 1 } }
+                return output
+            }
+        }
+
+        try await Task.sleep(for: .milliseconds(50))
+        releaseBatch.signal()
+        releaseBatch.signal()
+        for _ in 0..<300 where session.isImporting || session.isProcessing {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let overlapped = state.withLock(\.overlapped)
+        #expect(!overlapped, "Multi-image import and conversion must never overlap inside Worker")
     }
 
     // MARK: - Helpers

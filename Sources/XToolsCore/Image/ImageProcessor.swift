@@ -55,6 +55,12 @@ public enum ImageProcessor {
     }
 
     public static func previewImageData(data: Data, maxPixelLength: Int = 1024) throws -> Data {
+        let image = try previewCGImage(data: data, maxPixelLength: maxPixelLength)
+        try checkCancellation()
+        return try encode(image: image, format: .png, quality: nil, fastPNG: true)
+    }
+
+    public static func previewCGImage(data: Data, maxPixelLength: Int = 1024) throws -> CGImage {
         try checkCancellation()
         try ImageProcessingBudget.validateInputByteCount(data.count)
         let source = try makeSource(from: data)
@@ -62,7 +68,62 @@ public enum ImageProcessor {
         try ImageProcessingBudget.validateDimensions(width: properties.width, height: properties.height)
         let decoded = try makeImage(from: source, maxPixelLength: maxPixelLength)
         try checkCancellation()
-        return try encode(image: decoded.image, format: .png, quality: nil, fastPNG: true)
+        return decoded.image
+    }
+
+    /// 单遍 `CGImageSource` 同时完成元数据检查、透明探测与有界预览 `CGImage` 解码，
+    /// 供导入流程直接送入 `NSImage(cgImage:size:)`，彻底省去重复建源与 PNG 编解码往返。
+    public static func inspectAndPreviewCGImage(
+        data: Data,
+        filenameExtension: String?,
+        maxPreviewPixelLength: Int = 1024
+    ) throws -> (metadata: ImageMetadata, previewImage: CGImage) {
+        try checkCancellation()
+        try ImageProcessingBudget.validateInputByteCount(data.count)
+        let source = try makeSource(from: data)
+        let properties = try imageProperties(from: source)
+        try ImageProcessingBudget.validateDimensions(width: properties.width, height: properties.height)
+        let format = detectedFormat(source: source, filenameExtension: filenameExtension)
+
+        if properties.hasAlpha == false {
+            let preview = try makeImage(from: source, maxPixelLength: maxPreviewPixelLength)
+            try checkCancellation()
+            let metadata = ImageMetadata(
+                format: format,
+                pixelWidth: properties.width,
+                pixelHeight: properties.height,
+                byteCount: data.count,
+                hasAlpha: false,
+                transparency: .opaque
+            )
+            return (metadata, preview.image)
+        }
+
+        let fullScanPixelLimit = inspectTransparencyProbeMaxPixelLength * inspectTransparencyProbeMaxPixelLength
+        let pixelCount = properties.width * properties.height
+        let probeLimit = pixelCount > fullScanPixelLimit ? inspectTransparencyProbeMaxPixelLength : nil
+        let decoded = try makeImage(from: source, maxPixelLength: probeLimit)
+        let hasAlpha = properties.hasAlpha ?? decoded.image.hasAlpha
+        let sampledTransparency = try transparencyState(for: decoded.image)
+        let transparency: ImageTransparencyState = decoded.wasResized && sampledTransparency == .opaque
+            ? .unknown : sampledTransparency
+        let metadata = ImageMetadata(
+            format: format,
+            pixelWidth: properties.width,
+            pixelHeight: properties.height,
+            byteCount: data.count,
+            hasAlpha: hasAlpha,
+            transparency: transparency
+        )
+
+        let previewImage: CGImage
+        if max(decoded.image.width, decoded.image.height) <= maxPreviewPixelLength {
+            previewImage = decoded.image
+        } else {
+            previewImage = try makeImage(from: source, maxPixelLength: maxPreviewPixelLength).image
+        }
+        try checkCancellation()
+        return (metadata, previewImage)
     }
 
     public static func generateIcons(data: Data, sizes: [Int]) throws -> [GeneratedIcon] {
