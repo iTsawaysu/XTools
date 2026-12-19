@@ -25,6 +25,10 @@ struct MarkdownFontProperties: Sendable, Equatable, Hashable {
         return merged
     }
 
+    var isEmpty: Bool {
+        size == nil && weight == nil && design == nil && !italic
+    }
+
     private final class FontCacheBox: @unchecked Sendable {
         private let lock = NSLock()
         private var cache: [MarkdownFontProperties: NSFont] = [:]
@@ -105,18 +109,28 @@ extension MarkdownInline {
 }
 
 struct MarkdownAttributedStringInlineRenderer {
-    private(set) var result = NSMutableAttributedString()
+    private(set) var result: NSMutableAttributedString
     private let styleSet: MarkdownInlineStyleSet
     private var fontProperties: MarkdownFontProperties
     private var attributes: [NSAttributedString.Key: Any]
     private var shouldSkipNextWhitespace = false
     var image: ((String, String) -> NSAttributedString)?
 
-    init(styleSet: MarkdownInlineStyleSet) {
+    init(
+        styleSet: MarkdownInlineStyleSet,
+        target: NSMutableAttributedString = NSMutableAttributedString(),
+        baseAttributes: [NSAttributedString.Key: Any]? = nil
+    ) {
+        self.result = target
         self.styleSet = styleSet
         self.fontProperties = styleSet.baseFont
-        self.attributes = [.font: styleSet.baseFont.font]
-        if let color = styleSet.baseForegroundColor { attributes[.foregroundColor] = color }
+        if let baseAttributes {
+            self.attributes = baseAttributes
+        } else {
+            var attrs: [NSAttributedString.Key: Any] = [.font: styleSet.baseFont.font]
+            if let color = styleSet.baseForegroundColor { attrs[.foregroundColor] = color }
+            self.attributes = attrs
+        }
     }
 
     mutating func render(_ inline: MarkdownInline) {
@@ -213,8 +227,13 @@ struct MarkdownAttributedStringInlineRenderer {
     }
 
     private mutating func enter(style: MarkdownInlineStyleSet.Style) {
-        self.fontProperties = self.fontProperties.merging(style.fontProperties)
-        self.attributes[.font] = self.fontProperties.font
+        if !style.fontProperties.isEmpty {
+            let nextProperties = self.fontProperties.merging(style.fontProperties)
+            if nextProperties != self.fontProperties {
+                self.fontProperties = nextProperties
+                self.attributes[.font] = nextProperties.font
+            }
+        }
         if let color = style.foregroundColor {
             self.attributes[.foregroundColor] = color
         }
@@ -233,9 +252,18 @@ struct MarkdownAttributedStringInlineRenderer {
         var text = text
         if self.shouldSkipNextWhitespace {
             self.shouldSkipNextWhitespace = false
-            text = text.replacingOccurrences(of: "^\\s+", with: "", options: .regularExpression)
+            let trimmed = text.unicodeScalars.drop { $0.properties.isWhitespace }
+            if trimmed.startIndex != text.unicodeScalars.startIndex {
+                text = String(trimmed)
+            }
         }
-        result.append(NSAttributedString(string: text, attributes: attributes))
+        guard !text.isEmpty else { return }
+        let start = result.length
+        result.replaceCharacters(in: NSRange(location: start, length: 0), with: text)
+        let addedLength = result.length - start
+        if addedLength > 0 {
+            result.setAttributes(attributes, range: NSRange(location: start, length: addedLength))
+        }
     }
 }
 
@@ -247,6 +275,7 @@ private struct MarkdownHTMLTag {
     }
 
     init?(_ description: String) {
+        guard description.utf8.contains(UInt8(ascii: "<")) else { return nil }
         guard
             let match = Constants.tagExpression.firstMatch(
                 in: description,

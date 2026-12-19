@@ -656,6 +656,53 @@ struct PerformanceOptimizationRegressionTests {
         #expect(nonASCIIError?.diagnostic.column == 8)
     }
 
+    // MARK: - 20. Batch 2：HTMLReadableArticleCleaner 单遍 DFS 精确清理与链接解析
+
+    @Test func htmlReadableArticleCleanerSinglePassMatchesAllRules() throws {
+        let html = """
+        <div id="readability-page-1" class="page">
+          <h1>Article Title</h1>
+          <nav>skip nav</nav>
+          <div class="my-sidebar">skip sidebar</div>
+          <div id="toc">skip toc</div>
+          <div id="TOC">keep uppercase TOC</div>
+          <div class="foo\u{00A0}toc">keep nbsp non-separator toc</div>
+          <div class="foo\r\ntoc">skip crlf toc</div>
+          <div hidden>skip hidden</div>
+          <div aria-hidden="true">skip aria</div>
+          <div aria-hidden="\r\ntrue\r\n">skip crlf aria</div>
+          <p>Keep <a class="header-anchor" href="#h">¶</a><a href="/docs/a">Link</a> and <img src="../img/b.png"/> and <code>x</code></p>
+          <pre>code block</pre>
+        </div>
+        """
+        let baseURL = try #require(URL(string: "https://example.com/blog/post"))
+        let article = HTMLReadableArticle(
+            title: "Article Title", contentHTML: html,
+            excerpt: nil, byline: nil, siteName: nil, language: nil
+        )
+
+        let fidelity = try HTMLReadableArticleCleaner.clean(article, baseURL: baseURL, policy: .sourceFidelity)
+        #expect(!fidelity.contentHTML.contains("skip nav"))
+        #expect(!fidelity.contentHTML.contains("skip sidebar"))
+        #expect(!fidelity.contentHTML.contains("skip toc"))
+        #expect(fidelity.contentHTML.contains("keep uppercase TOC"))
+        #expect(fidelity.contentHTML.contains("keep nbsp non-separator toc"))
+        #expect(!fidelity.contentHTML.contains("skip crlf toc"))
+        #expect(!fidelity.contentHTML.contains("skip hidden"))
+        #expect(!fidelity.contentHTML.contains("skip aria"))
+        #expect(!fidelity.contentHTML.contains("skip crlf aria"))
+        #expect(!fidelity.contentHTML.contains("header-anchor"))
+        #expect(fidelity.contentHTML.contains("https://example.com/docs/a"))
+        #expect(fidelity.contentHTML.contains("https://example.com/img/b.png"))
+        #expect(fidelity.contentHTML.contains("<pre>"))
+        #expect(fidelity.contentHTML.contains("<h2>Article Title</h2>"))
+
+        let parity = try HTMLReadableArticleCleaner.clean(article, baseURL: baseURL, policy: .readableArticleParity)
+        #expect(!parity.contentHTML.contains("<pre>"))
+        #expect(!parity.contentHTML.contains("<code>"))
+        #expect(parity.contentHTML.contains("and x"))
+    }
+
     // MARK: - 22. Batch 2：ToolPageStageController Reduce Motion 保留 LRU 停靠页并隔离焦点与无障碍
 
     @Test @MainActor func toolPageStageRetainsParkedControllersWhenReduceMotionIsEnabled() {
@@ -870,6 +917,216 @@ struct PerformanceOptimizationRegressionTests {
         #expect(!overlapped, "Multi-image import and conversion must never overlap inside Worker")
     }
 
+    // MARK: - 26. Batch 3：Markdown 大文档非均匀后台收敛、图片失效收敛与 GFM 全节点/行内边界
+
+    @Test @MainActor func markdownLargeDocumentIncrementalLayoutConvergesWithoutTruncationOrBlowup() async throws {
+        // 1) 非均匀大文档 A（前密后疏：前 120 段紧凑正文 + 后 260 个 H1 大标题）— 验证绝不发生底部截断
+        var denseHeadParts: [String] = []
+        for i in 0..<120 {
+            denseHeadParts.append("Compact body paragraph \(i) with ordinary text to make the top half dense and low height per character.")
+        }
+        for i in 0..<260 {
+            denseHeadParts.append("# Giant Heading Section \(i) With Extra Vertical Spacing")
+        }
+        let nonUniformA = denseHeadParts.joined(separator: "\n\n")
+        let contentA = IndexMarkdownPreviewContent(blocks: MarkdownDocument.parse(nonUniformA))
+        let storageA = try #require(contentA.textView.textStorage)
+        #expect(storageA.length > 16_384)
+        // 挂载前保持非连续布局，避免 `scroll.documentView = contentA` 触发 0 宽整文档同步排版
+        #expect(contentA.textView.layoutManager?.allowsNonContiguousLayout == true)
+
+        let scrollA = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 300))
+        scrollA.documentView = contentA
+        scrollA.hasVerticalScroller = true
+        #expect(contentA.textView.layoutManager?.firstUnlaidCharacterIndex() == 0)
+        let windowA = NSWindow(contentRect: scrollA.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        windowA.isReleasedWhenClosed = false
+        windowA.contentView = scrollA
+        defer { contentA.cancelImages(); windowA.contentView = nil; windowA.close() }
+
+        var heightNotificationsA = 0
+        contentA.onHeightChange = {
+            heightNotificationsA += 1
+            contentA.fit(to: scrollA.contentSize)
+            contentA.layoutSubtreeIfNeeded()
+        }
+        contentA.fit(to: scrollA.contentSize)
+        contentA.layoutSubtreeIfNeeded()
+        // 首帧 layout 后自动切回连续布局并启动后台渐进收敛，且首帧保持增量（未同步排完整篇）
+        #expect(contentA.textView.layoutManager?.allowsNonContiguousLayout == false)
+        #expect(contentA.textView.layoutManager?.backgroundLayoutEnabled == true)
+        #expect((contentA.textView.layoutManager?.firstUnlaidCharacterIndex() ?? storageA.length) < storageA.length)
+        let initialHeightA = contentA.frame.height
+        #expect(initialHeightA.isFinite && initialHeightA > scrollA.contentSize.height)
+
+        // 泵送主事件循环等待 AppKit 后台排版自然收敛至精确总高
+        let deadlineA = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadlineA {
+            try await Task.sleep(for: .milliseconds(20))
+            if contentA.textView.layoutManager?.firstUnlaidCharacterIndex() == storageA.length {
+                try await Task.sleep(for: .milliseconds(50))
+                break
+            }
+        }
+        #expect(contentA.textView.layoutManager?.firstUnlaidCharacterIndex() == storageA.length)
+        #expect(heightNotificationsA > 0)
+        let exactHeightA = contentA.fittingSize.height
+        #expect(abs(contentA.frame.height - exactHeightA) <= 2,
+                "Expected converged height \(contentA.frame.height) to match exact \(exactHeightA)")
+
+        // 滚至末尾验证末段完全位于文档边界内未被截断
+        let lastRange = NSRange(location: storageA.length - 2, length: 1)
+        contentA.textView.scrollRangeToVisible(lastRange)
+        #expect(scrollA.contentView.bounds.minY > 0)
+        if let managerA = contentA.textView.layoutManager {
+            let lastGlyph = managerA.glyphIndexForCharacter(at: storageA.length - 2)
+            let lastRect = managerA.lineFragmentRect(forGlyphAt: lastGlyph, effectiveRange: nil)
+            #expect(lastRect.maxY + 28 <= contentA.bounds.height + 2)
+        }
+
+        // 宽变缩放也保持增量首帧（不发生整文档同步卡顿）并能再次后台收敛至新精确高度
+        scrollA.frame = NSRect(x: 0, y: 0, width: 640, height: 300)
+        windowA.setContentSize(scrollA.frame.size)
+        contentA.fit(to: scrollA.contentSize)
+        contentA.layoutSubtreeIfNeeded()
+        #expect(contentA.textView.layoutManager?.allowsNonContiguousLayout == false)
+        #expect((contentA.textView.layoutManager?.firstUnlaidCharacterIndex() ?? storageA.length) < storageA.length)
+        let deadlineResize = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadlineResize {
+            try await Task.sleep(for: .milliseconds(20))
+            if contentA.textView.layoutManager?.firstUnlaidCharacterIndex() == storageA.length,
+               contentA.textView.layoutManager?.backgroundLayoutEnabled == false {
+                try await Task.sleep(for: .milliseconds(50))
+                break
+            }
+        }
+        #expect(contentA.textView.layoutManager?.firstUnlaidCharacterIndex() == storageA.length)
+        #expect(abs(contentA.frame.height - contentA.fittingSize.height) <= 2)
+
+        // 2) 非均匀大文档 B（顶部高图 + 30KB 紧凑正文）— 验证初始外推有界不暴冲且后台收敛
+        let tallImage = NSImage(size: NSSize(width: 300, height: 600))
+        tallImage.lockFocus()
+        NSColor.systemBlue.setFill()
+        NSRect(x: 0, y: 0, width: 300, height: 600).fill()
+        tallImage.unlockFocus()
+
+        let bannerDoc = "![Banner](https://example.com/banner.png)\n\n"
+            + (0..<260).map { "Dense body line \($0) with compact text repeated across the entire document body." }.joined(separator: "\n\n")
+        let contentB = IndexMarkdownPreviewContent(
+            blocks: MarkdownDocument.parse(bannerDoc),
+            imageProvider: MarkdownPreviewImageProvider(
+                authorized: true,
+                policy: .httpAndHTTPSOnly,
+                loader: { _ in MarkdownRemoteImageView(image: tallImage) }
+            )
+        )
+        let scrollB = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 300))
+        scrollB.documentView = contentB
+        let windowB = NSWindow(contentRect: scrollB.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        windowB.isReleasedWhenClosed = false
+        windowB.contentView = scrollB
+        defer { contentB.cancelImages(); windowB.contentView = nil; windowB.close() }
+
+        contentB.onHeightChange = {
+            contentB.fit(to: scrollB.contentSize)
+            contentB.layoutSubtreeIfNeeded()
+        }
+        contentB.fit(to: scrollB.contentSize)
+        contentB.layoutSubtreeIfNeeded()
+        let initialHeightB = contentB.frame.height
+        #expect(initialHeightB.isFinite && initialHeightB < 250_000, "Initial height must be bounded even with top banner image")
+
+        let deadlineB = ContinuousClock.now + .seconds(3)
+        let storageB = try #require(contentB.textView.textStorage)
+        while ContinuousClock.now < deadlineB {
+            try await Task.sleep(for: .milliseconds(20))
+            if contentB.textView.layoutManager?.firstUnlaidCharacterIndex() == storageB.length {
+                try await Task.sleep(for: .milliseconds(50))
+                break
+            }
+        }
+        let exactHeightB = contentB.fittingSize.height
+        #expect(abs(contentB.frame.height - exactHeightB) <= 2)
+
+        // 3) 大文档末尾异步远程图片加载完成后 invalidateImageAttachment 必须重新收敛
+        let remoteImage: MarkdownRemoteImage = try {
+            let cs = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            let ctx = try #require(CGContext(data: nil, width: 200, height: 320, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.setFillColor(CGColor(red: 0.1, green: 0.6, blue: 0.4, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 320))
+            let cg = try #require(ctx.makeImage())
+            return MarkdownRemoteImage(image: cg, decodedByteCount: 200 * 320 * 4)
+        }()
+        let remoteSession = MarkdownRemoteImageSession(loader: { _ in remoteImage })
+        defer { remoteSession.cancel() }
+        let trailingImageDoc = (0..<240).map { "Paragraph \($0) filling more than sixteen kilobytes of UTF-16 content cleanly." }.joined(separator: "\n\n")
+            + "\n\n![Tail](https://images.example.com/tail.png)"
+        let contentC = IndexMarkdownPreviewContent(
+            blocks: MarkdownDocument.parse(trailingImageDoc),
+            imageProvider: MarkdownPreviewImageProvider(authorized: true, policy: .httpAndHTTPSOnly, session: remoteSession)
+        )
+        let scrollC = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 300))
+        scrollC.documentView = contentC
+        let windowC = NSWindow(contentRect: scrollC.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        windowC.isReleasedWhenClosed = false
+        windowC.contentView = scrollC
+        defer { contentC.cancelImages(); windowC.contentView = nil; windowC.close() }
+
+        contentC.onHeightChange = {
+            contentC.fit(to: scrollC.contentSize)
+            contentC.layoutSubtreeIfNeeded()
+        }
+        contentC.fit(to: scrollC.contentSize)
+        contentC.layoutSubtreeIfNeeded()
+        let storageC = try #require(contentC.textView.textStorage)
+        let deadlineLoadC = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadlineLoadC {
+            if await remoteSession.resourceUsage.urlCount == 1 { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        #expect(await remoteSession.resourceUsage.urlCount == 1)
+        // 等待 resolve() 主线程续体执行 invalidateImageAttachment 后再等待后台重排完成
+        try await Task.sleep(for: .milliseconds(50))
+        let deadlineC = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadlineC {
+            if contentC.textView.layoutManager?.firstUnlaidCharacterIndex() == storageC.length,
+               contentC.textView.layoutManager?.backgroundLayoutEnabled == false {
+                try await Task.sleep(for: .milliseconds(40))
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(contentC.textView.layoutManager?.firstUnlaidCharacterIndex() == storageC.length)
+        #expect(abs(contentC.frame.height - contentC.fittingSize.height) <= 2)
+
+        // 4) 全节点覆盖（blockquote/thematicBreak/numberedList/html/image/特殊列表项/空串）与 <br> 后 Unicode 空白裁剪
+        #expect(MarkdownDocument.parse("").isEmpty)
+        let fullNodeMD = """
+        > 引用块 中文
+
+        1. 第一项
+           - 嵌套项
+        2.
+        3. ```swift
+           let inList = 1
+           ```
+
+        ---
+
+        <div>raw html block</div>
+
+        Line one<br>\u{00A0}\u{3000}  Line two
+        """
+        let fullContent = IndexMarkdownPreviewContent(blocks: MarkdownDocument.parse(fullNodeMD))
+        let fullRendered = try #require(fullContent.textView.textStorage?.string)
+        #expect(fullRendered.contains("引用块 中文"))
+        #expect(fullRendered.contains("1.\t第一项"))
+        #expect(fullRendered.contains("◦\t嵌套项"))
+        #expect(fullRendered.contains("let inList = 1"))
+        #expect(fullRendered.contains("<div>raw html block</div>"))
+        #expect(fullRendered.contains("Line one\nLine two"))
+    }
+
     // MARK: - 29. Batch 3：JSONHighlighting 路径等价与 JSONSyntaxHighlighter 精确颜色/偏移/动态主题校验
 
     @Test @MainActor func jsonHighlightingAndSyntaxHighlighterPreserveOffsetsAndColors() throws {
@@ -1000,6 +1257,67 @@ struct PerformanceOptimizationRegressionTests {
                 _ = try lexer.tokenizeWithPositions()
             }
         }
+    }
+
+    // MARK: - 32. Batch 3：HTMLToMarkdownDOMRenderer 嵌套表格、head/body 安全告警顺序与 <base href>
+
+    @Test func htmlToMarkdownDOMRendererHandlesNestedTablesBaseTagAndUnsafeOrder() {
+        let html = """
+        <html>
+          <head>
+            <base href="https://docs.example.com/guide/">
+            <script>alert(1)</script>
+          </head>
+          <body>
+            <style>.x{}</style>
+            <template><p>hidden</p></template>
+            <p>Link <a href="intro.html">Intro</a>, email a@b.com, web www.example.org and w\u{0301}ww.keep</p>
+            <p><br></p>
+            <table>
+              <tr><th>Outer</th><th>Nested</th></tr>
+              <tr><td>L1</td><td><table><tr><th>In</th></tr><tr><td>V1</td></tr></table></td></tr>
+            </table>
+          </body>
+        </html>
+        """
+        let result: HTMLToMarkdownConversionResult = HTMLToMarkdownConverter.convert(html)
+        let droppedTags = result.warnings.compactMap { warning -> String? in
+            guard case .droppedUnsafeElement(let tag) = warning else { return nil }
+            return tag
+        }
+        #expect(droppedTags == ["script", "style", "template"])
+        #expect(result.markdown.contains("[Intro](https://docs.example.com/guide/intro.html)"))
+        #expect(result.markdown.contains("a@<!-- -->b.com"))
+        #expect(result.markdown.contains("www\\.example.org"))
+        #expect(result.markdown.contains("w\u{0301}ww.keep"))
+        #expect(result.markdown.contains("<br><!-- -->"))
+        // 外层表格必须严格只有 3 行（表头、分隔行、单条数据行），不把内层表格行提升到外层
+        let tableLines = result.markdown.split(separator: "\n").filter { $0.hasPrefix("|") }
+        #expect(tableLines.count == 3)
+        #expect(tableLines[0] == "| Outer | Nested |")
+        #expect(tableLines[2].contains("L1") && tableLines[2].contains("In") && tableLines[2].contains("V1"))
+
+        // 空相对链接 `href=""` 在 `<base href>` 与 `options.baseURL` 下均按 RFC 3986 解析为文档基址，
+        // 而无 `href` 属性的 `<a>` 仍降级为纯文本；无 baseURL 时含 scheme 的绝对链接保留 CFURL 规范化
+        let baseEmptyHrefHTML = """
+        <base href="https://docs.example.com/guide/page.html"><a href="">Self</a> <a>NoHref</a>
+        """
+        let baseEmptyHrefResult: HTMLToMarkdownConversionResult = HTMLToMarkdownConverter.convert(baseEmptyHrefHTML)
+        #expect(baseEmptyHrefResult.markdown.contains("[Self](https://docs.example.com/guide/page.html)"))
+        #expect(baseEmptyHrefResult.markdown.contains("NoHref"))
+        #expect(!baseEmptyHrefResult.markdown.contains("[NoHref]("))
+
+        let optionBaseURL = URL(string: "https://docs.example.com/guide/page.html")!
+        let optionEmptyHrefResult: HTMLToMarkdownConversionResult = HTMLToMarkdownConverter.convert(
+            "<a href=\"\">Self</a>",
+            options: .init(baseURL: optionBaseURL)
+        )
+        #expect(optionEmptyHrefResult.markdown == "[Self](https://docs.example.com/guide/page.html)")
+
+        let schemeNormResult: HTMLToMarkdownConversionResult = HTMLToMarkdownConverter.convert(
+            "<a href=\"https://example.com/?ids[]=1\">Arr</a>"
+        )
+        #expect(schemeNormResult.markdown == "[Arr](https://example.com/?ids%5B%5D=1)")
     }
 
     // MARK: - Helpers
