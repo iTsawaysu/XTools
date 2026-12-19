@@ -155,7 +155,7 @@ public struct EmojiGroup: Identifiable, Equatable, Sendable, Codable {
         self.entries = uniqueEntries
     }
 
-    private init(name: String, entries: [EmojiEntry], sections: [EmojiSection]) {
+    init(name: String, entries: [EmojiEntry], sections: [EmojiSection]) {
         self.name = name
         self.entries = entries
         self.sections = sections

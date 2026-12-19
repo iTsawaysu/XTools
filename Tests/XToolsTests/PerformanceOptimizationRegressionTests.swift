@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import EmojiModel
 import Foundation
 import Testing
 @testable import XTools
@@ -391,6 +392,90 @@ struct PerformanceOptimizationRegressionTests {
         #expect(throws: ImageProcessorError.self) {
             _ = try ImageProcessor.generateIcons(data: data as Data, sizes: [32, 64])
         }
+    }
+
+    // MARK: - 14. Batch 2：Emoji 扁平二进制零拷贝目录等价性与篡改拒绝
+
+    @Test func emojiBinaryCatalogMatchesPlistAndRejectsCorruptPayloads() throws {
+        let plistData = try #require(EmojiCatalog.bundledPrecompiledCatalogData())
+        let plistGroups = try #require(EmojiCatalog.decodePrecompiledCatalog(plistData))
+        let binData = try #require(EmojiCatalog.bundledBinaryCatalogData())
+        let mapped = try #require(EmojiBinaryCatalog.MappedCatalog(data: binData))
+
+        #expect(mapped.groups == plistGroups)
+        #expect(mapped.allEntries == plistGroups.flatMap(\.entries))
+        #expect(mapped.totalProducible == EmojiCatalog.totalProducible)
+        #expect(mapped.specialSymbolCount == EmojiCatalog.specialSymbolCount)
+        #expect(EmojiCatalog.mappedBinaryCatalog != nil)
+
+        // 篡改 magic、version、checksum 与截断均必须严格返回 nil
+        #expect(EmojiBinaryCatalog.MappedCatalog(data: Data()) == nil)
+        #expect(EmojiBinaryCatalog.MappedCatalog(data: Data(binData.prefix(40))) == nil)
+
+        var badMagic = binData
+        badMagic[0] ^= 0xFF
+        #expect(EmojiBinaryCatalog.MappedCatalog(data: badMagic) == nil)
+
+        var badVersion = binData
+        badVersion[4] = 99
+        #expect(EmojiBinaryCatalog.MappedCatalog(data: badVersion) == nil)
+
+        // Header 中的 totalProducible/specialSymbolCount 被篡改也必须被 checksum 拒绝
+        var badHeaderCount = binData
+        badHeaderCount[8] ^= 0x01
+        #expect(EmojiBinaryCatalog.MappedCatalog(data: badHeaderCount) == nil)
+
+        var badPayloadByte = binData
+        badPayloadByte[binData.count - 1] ^= 0x01
+        #expect(EmojiBinaryCatalog.MappedCatalog(data: badPayloadByte) == nil)
+
+        // MappedCatalog.search 边界守卫：空查询、limit == 0、limit < 0 均安全返回空结果
+        #expect(mapped.search(normalizedQuery: "", limit: 10).entries.isEmpty)
+        #expect(mapped.search(normalizedQuery: "e", limit: 0) == EmojiSearchResult(entries: [], isTruncated: false))
+        #expect(mapped.search(normalizedQuery: "e", limit: -5) == EmojiSearchResult(entries: [], isTruncated: false))
+    }
+
+    // MARK: - 23. Batch 2：EmojiCollectionView 停靠再恢复时已挂载按钮全部恢复可点击与 tooltip
+
+    @Test @MainActor func emojiCollectionParkingAndResumeRestoresAllMountedButtons() throws {
+        var copied: [String] = []
+        let coordinator = IndexEmojiCollectionView.Coordinator(onCopy: { copied.append($0) })
+        let scrollView = coordinator.makeScrollView()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 320),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = scrollView
+        scrollView.frame = window.contentLayoutRect
+        defer { window.close() }
+
+        let entries = Array(EmojiCatalog.allEntries.prefix(240))
+        let snapshot = IndexEmojiCollectionSnapshot.flat(entries: entries, tone: nil)
+        coordinator.update(scrollView: scrollView, snapshot: snapshot, scrollResetIdentity: "all", reduceMotion: false, isLive: true)
+        scrollView.layoutSubtreeIfNeeded()
+
+        let collectionView = try #require(scrollView.documentView as? NSCollectionView)
+        // 停靠并切回活跃，不触发全量重建但必须恢复所有已挂载项（包括屏幕外预渲染项）
+        coordinator.setInteraction(in: scrollView, isLive: false, reduceMotion: false)
+        coordinator.setInteraction(in: scrollView, isLive: true, reduceMotion: false)
+
+        // 向下滚动半屏使原本位于 preparedContentRect 的按钮滑入视口
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: 200))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        scrollView.layoutSubtreeIfNeeded()
+
+        let visibleButtons = collectionView.visibleItems().compactMap { $0.view.subviews.first as? NSButton }
+        #expect(!visibleButtons.isEmpty)
+        for button in visibleButtons {
+            #expect(!button.refusesFirstResponder)
+            #expect(button.toolTip?.isEmpty == false)
+        }
+        let sampleButton = try #require(visibleButtons.first)
+        #expect(sampleButton.accessibilityPerformPress())
+        #expect(copied == [sampleButton.title])
     }
 
     // MARK: - Helpers
