@@ -7,7 +7,6 @@ final class ToolPageStageController: NSViewController {
     private let model = ToolPageStageModel()
     private var slots: [ToolPageKey: PageSlot] = [:]
     private var pressureTask: Task<Void, Never>?
-    private var reducedMotion = false
 
     init(repository: ToolWorkspaceRepository?, memoryPressureEvents: AsyncStream<Void>? = nil) {
         super.init(nibName: nil, bundle: nil)
@@ -59,11 +58,12 @@ final class ToolPageStageController: NSViewController {
         configure: (NSViewController, Int) -> Void
     ) {
         let previous = model.displayed
-        let immediate = previous == nil || reduceMotion
-        let changed = previous != key || (reduceMotion && !reducedMotion)
-        reducedMotion = reduceMotion
+        let isInitialMount = previous == nil
+        let immediate = isInitialMount || reduceMotion
+        let changed = previous != key
         if changed {
-            if immediate {
+            // 减弱动态效果时仅跳过转场动画，仍保留 LRU 停靠缓存，避免每次切页销毁重建整棵视图树。
+            if isInitialMount {
                 NSCursor.arrow.set()
                 model.swapImmediately(to: key)
             } else {
@@ -75,7 +75,11 @@ final class ToolPageStageController: NSViewController {
             if let previous, previous != key, let outgoing = slots[previous] {
                 outgoing.setLive(false)
                 configure(outgoing.controller, 0)
-                if !immediate { outgoing.depart() }
+                if immediate {
+                    outgoing.departImmediately()
+                } else {
+                    outgoing.depart()
+                }
             }
             for victim in slots.keys.filter({ !model.mounted.contains($0) }) {
                 slots.removeValue(forKey: victim)?.unmount()
@@ -194,6 +198,12 @@ private final class PageSlot: NSView {
             guard let self, !self.live else { return }
             self.isHidden = true
         }
+    }
+
+    func departImmediately() {
+        layer?.removeAllAnimations()
+        alphaValue = 0
+        isHidden = true
     }
 
     func unmount() {

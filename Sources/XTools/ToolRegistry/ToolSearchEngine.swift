@@ -145,17 +145,22 @@ final class ToolSearchRecord: Sendable {
         }
 
         for entry in sources {
-            guard entry.source.containsIdeograph,
-                  let latin = entry.source
+            guard entry.source.containsIdeograph else { continue }
+            let aliasWithoutLabel = entry.alias.map { alias in
+                ToolSearchAliasSurface(label: alias.label, segment: alias.segment, labelText: nil)
+            }
+            if let cached = Self.precomputedPinyinTable[entry.source] {
+                append(cached.full, alias: aliasWithoutLabel)
+                append(cached.initials, alias: aliasWithoutLabel)
+                continue
+            }
+            guard let latin = entry.source
                 .applyingTransform(.toLatin, reverse: false)?
                 .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
             else { continue }
             let syllables = latin.split { $0.isWhitespace }
             guard !syllables.isEmpty else { continue }
 
-            let aliasWithoutLabel = entry.alias.map { alias in
-                ToolSearchAliasSurface(label: alias.label, segment: alias.segment, labelText: nil)
-            }
             append(
                 syllables.map(String.init).joined(),
                 alias: aliasWithoutLabel
@@ -173,6 +178,106 @@ final class ToolSearchRecord: Sendable {
             )
         }
     }
+
+    /// 内置 31 个工具与 4 个面板动作的静态预计算拼音表（与 ICU `.toLatin` 逐字符等价），
+    /// 首次打开命令面板或侧栏按拼音搜索时零 ICU 引擎冷启动阻塞；未命中词条仍回退 `.toLatin`。
+    static let precomputedPinyinTable: [String: (full: String, initials: String)] = [
+        "Base64 文件": ("base64wenjian", "bwj"),
+        "文件": ("wenjian", "wj"),
+        "文本编码": ("wenbenbianma", "wbbm"),
+        "ASCII/二进制": ("ascii/erjinzhi", "ajz"),
+        "二进制": ("erjinzhi", "ejz"),
+        "进制转换": ("jinzhizhuanhuan", "jzzh"),
+        "进制": ("jinzhi", "jz"),
+        "八进制": ("bajinzhi", "bjz"),
+        "十进制": ("shijinzhi", "sjz"),
+        "十六进制": ("shiliujinzhi", "sljz"),
+        "罗马数字": ("luomashuzi", "lmsz"),
+        "大小写转换": ("daxiaoxiezhuanhuan", "dxxzh"),
+        "大小写": ("daxiaoxie", "dxx"),
+        "大写": ("daxie", "dx"),
+        "小写": ("xiaoxie", "xx"),
+        "Hash 文本": ("hashwenben", "hwb"),
+        "摘要": ("zhaiyao", "zy"),
+        "文本加密": ("wenbenjiami", "wbjm"),
+        "加密": ("jiami", "jm"),
+        "解密": ("jiemi", "jm"),
+        "字符串遮蔽": ("zifuchuanzhebi", "zfczb"),
+        "混淆": ("hunxiao", "hx"),
+        "脱敏": ("tuomin", "tm"),
+        "遮蔽": ("zhebi", "zb"),
+        "生成器": ("shengchengqi", "scq"),
+        "随机": ("suiji", "sj"),
+        "生成": ("shengcheng", "sc"),
+        "强度": ("qiangdu", "qd"),
+        "密码": ("mima", "mm"),
+        "格式化": ("geshihua", "gsh"),
+        "美化": ("meihua", "mh"),
+        "压缩": ("yasuo", "ys"),
+        "对比": ("duibi", "db"),
+        "文本": ("wenben", "wb"),
+        "正则测试": ("zhengzeceshi", "zzcs"),
+        "正则": ("zhengze", "zz"),
+        "容器": ("rongqi", "rq"),
+        "双向转换": ("shuangxiangzhuanhuan", "sxzh"),
+        "转换": ("zhuanhuan", "zh"),
+        "Crontab 生成": ("crontabshengcheng", "csc"),
+        "定时": ("dingshi", "ds"),
+        "随机端口": ("suijiduankou", "sjdk"),
+        "可用端口": ("keyongduankou", "kydk"),
+        "Chmod 计算器": ("chmodjisuanqi", "cjsq"),
+        "权限": ("quanxian", "qx"),
+        "签名": ("qianming", "qm"),
+        "解析": ("jiexi", "jx"),
+        "解码": ("jiema", "jm"),
+        "HTTP 状态码": ("httpzhuangtaima", "hztm"),
+        "User-Agent 解析": ("user-agentjiexi", "ujx"),
+        "浏览器": ("liulanqi", "llq"),
+        "键盘事件": ("jianpanshijian", "jpsj"),
+        "按键": ("anjian", "aj"),
+        "图片处理": ("tupianchuli", "tpcl"),
+        "图片": ("tupian", "tp"),
+        "水印": ("shuiyin", "sy"),
+        "格式转换": ("geshizhuanhuan", "gszh"),
+        "灰度": ("huidu", "hd"),
+        "图标": ("tubiao", "tb"),
+        "颜色转换": ("yansezhuanhuan", "yszh"),
+        "时间戳转换": ("shijianchuozhuanhuan", "sjczh"),
+        "时间戳": ("shijianchuo", "sjc"),
+        "时区查看器": ("shiquchakanqi", "sqckq"),
+        "时区": ("shiqu", "sq"),
+        "时间": ("shijian", "sj"),
+        "日期计算": ("riqijisuan", "rqjs"),
+        "日期": ("riqi", "rq"),
+        "计时器": ("jishiqi", "jsq"),
+        "计时": ("jishi", "js"),
+        "秒表": ("miaobiao", "mb"),
+        "设备信息": ("shebeixinxi", "sbxx"),
+        "设备": ("shebei", "sb"),
+        "系统": ("xitong", "xt"),
+        "文件类型探测器": ("wenjianleixingtanceqi", "wjlxtcq"),
+        "类型": ("leixing", "lx"),
+        "数学计算": ("shuxuejisuan", "sxjs"),
+        "文本统计": ("wenbentongji", "wbtj"),
+        "统计": ("tongji", "tj"),
+        "Emoji 与符号": ("emojiyufuhao", "eyfh"),
+        "表情": ("biaoqing", "bq"),
+        "符号": ("fuhao", "fh"),
+        "特殊符号": ("teshufuhao", "tsfh"),
+        "切换主题": ("qiehuanzhuti", "qhzt"),
+        "外观": ("waiguan", "wg"),
+        "深色": ("shense", "ss"),
+        "浅色": ("qianse", "qs"),
+        "跟随系统": ("gensuixitong", "gsxt"),
+        "显示侧边栏": ("xianshicebianlan", "xscbl"),
+        "隐藏侧边栏": ("yincangcebianlan", "yccbl"),
+        "侧栏": ("celan", "cl"),
+        "打开设置": ("dakaishezhi", "dksz"),
+        "偏好": ("pianhao", "ph"),
+        "设置": ("shezhi", "sz"),
+        "生成并复制 UUID": ("shengchengbingfuzhiuuid", "scbfzu"),
+        "复制": ("fuzhi", "fz"),
+    ]
 }
 
 /// A folded text plus, per folded character, the originating grapheme's range

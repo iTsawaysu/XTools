@@ -134,7 +134,10 @@ final class CommandPaletteSessionModel: ObservableObject {
             replaceActions(actions)
             return
         }
-        let actionRecords = CommandActionEntry.searchRecords(for: actions)
+        // 动作列表未变化时复用已有 SearchRecord（连带保留其已懒构建的拼音缓存）。
+        let actionRecords = (state.actions == actions)
+            ? state.actionRecords
+            : CommandActionEntry.searchRecords(for: actions)
         let snapshot = makeSnapshot(
             query: "",
             actions: actions,
@@ -202,6 +205,10 @@ final class CommandPaletteSessionModel: ObservableObject {
             let position: Int
         }
 
+        let scoresByToolID = usage.frecencyScores(
+            for: projection.entries.map(\.toolID),
+            now: now
+        )
         let boosted = zip(projection.entries, projection.matches).enumerated()
             .map { position, pair -> Boosted in
                 let (entry, match) = pair
@@ -215,7 +222,7 @@ final class CommandPaletteSessionModel: ObservableObject {
                     )
                 }
                 let boost = min(
-                    Int(usage.frecencyScore(for: entry.toolID, now: now) * FrecencyBoost.perScorePoint),
+                    Int((scoresByToolID[entry.toolID] ?? 0) * FrecencyBoost.perScorePoint),
                     FrecencyBoost.cap
                 )
                 return Boosted(

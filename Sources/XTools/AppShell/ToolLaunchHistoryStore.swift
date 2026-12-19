@@ -173,6 +173,19 @@ final class ToolLaunchHistoryStore: ObservableObject, PaletteUsageScoring {
         }
     }
 
+    func frecencyScores(for toolIDs: [ToolID], now: Date) -> [ToolID: Double] {
+        let nowSeconds = now.timeIntervalSince1970
+        guard nowSeconds.isFinite, !toolIDs.isEmpty else { return [:] }
+        let halfLifeSeconds: Double = 7 * 24 * 3600
+        var scores: [ToolID: Double] = [:]
+        scores.reserveCapacity(toolIDs.count)
+        for event in paletteWindow {
+            let age = max(0, nowSeconds - event.epochSeconds)
+            scores[ToolID(rawValue: event.toolID), default: 0] += pow(0.5, age / halfLifeSeconds)
+        }
+        return scores
+    }
+
     func recentToolIDs(limit: Int, now: Date) -> [ToolID] {
         guard limit > 0, now.timeIntervalSince1970.isFinite else { return [] }
         var latest: [String: LegacyPaletteLaunch] = [:]

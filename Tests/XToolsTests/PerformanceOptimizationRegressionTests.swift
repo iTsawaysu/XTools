@@ -540,6 +540,78 @@ struct PerformanceOptimizationRegressionTests {
         #expect(try Data(contentsOf: firstDest) == updatedPayload)
     }
 
+    // MARK: - 17. Batch 2：ToolSearchRecord 静态拼音表与 ICU .toLatin 零漂移校验
+
+    @Test func precomputedPinyinTableMatchesICUTransliterationExactly() throws {
+        let posix = Locale(identifier: "en_US_POSIX")
+        for (source, cached) in ToolSearchRecord.precomputedPinyinTable {
+            let latin = try #require(
+                source.applyingTransform(.toLatin, reverse: false)?
+                    .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posix)
+            )
+            let syllables = latin.split { $0.isWhitespace }
+            let expectedFull = syllables.map(String.init).joined()
+            let expectedInitials = syllables.compactMap { $0.first { $0.isLetter } }.map(String.init).joined()
+            #expect(cached.full == expectedFull, "full mismatch for \(source)")
+            #expect(cached.initials == expectedInitials, "initials mismatch for \(source)")
+        }
+
+        // 验证默认注册表全部中文工具标题均命中静态表
+        for group in ToolRegistry.default.categoryGroups() {
+            for tool in group.tools where tool.title.unicodeScalars.contains(where: { $0.properties.isIdeographic }) {
+                #expect(ToolSearchRecord.precomputedPinyinTable[tool.title] != nil, "missing title \(tool.title)")
+            }
+        }
+    }
+
+    // MARK: - 22. Batch 2：ToolPageStageController Reduce Motion 保留 LRU 停靠页并隔离焦点与无障碍
+
+    @Test @MainActor func toolPageStageRetainsParkedControllersWhenReduceMotionIsEnabled() {
+        let stage = ToolPageStageController(repository: nil)
+        stage.view.frame = NSRect(x: 0, y: 0, width: 640, height: 480)
+        var created: [ToolPageKey: Int] = [:]
+        var generations: [(ToolPageKey, Int)] = []
+        func make(_ key: ToolPageKey) -> NSViewController {
+            created[key, default: 0] += 1
+            let vc = NSViewController()
+            let v = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+            v.setAccessibilityElement(true)
+            v.setAccessibilityLabel("\(key.payload)")
+            vc.view = v
+            return vc
+        }
+
+        let a = ToolPageKey.tool("a")
+        let b = ToolPageKey.tool("b")
+        stage.show(a, reduceMotion: true, make: make, configure: { _, gen in generations.append((a, gen)) })
+        let controllerA = stage.controller(for: a)
+        #expect(controllerA?.view.superview?.isHidden == false)
+        #expect(controllerA?.view.superview?.alphaValue == 1)
+
+        stage.show(b, reduceMotion: true, make: make, configure: { vc, gen in
+            generations.append((vc === controllerA ? a : b, gen))
+        })
+        let controllerB = stage.controller(for: b)
+        // 退场页保留在 LRU 槽位中，但同步隐藏、透明并屏蔽无障碍与命中测试
+        #expect(controllerA?.view.superview?.isHidden == true)
+        #expect(controllerA?.view.superview?.alphaValue == 0)
+        #expect(controllerA?.view.superview?.isAccessibilityHidden() == true)
+        #expect(controllerB?.view.superview?.isHidden == false)
+        #expect(controllerB?.view.superview?.alphaValue == 1)
+        #expect(stage.view.accessibilityChildren()?.count == 1)
+
+        stage.show(a, reduceMotion: true, make: make, configure: { vc, gen in
+            generations.append((vc === controllerA ? a : b, gen))
+        })
+        #expect(stage.controller(for: a) === controllerA)
+        #expect(controllerA?.view.superview?.isHidden == false)
+        #expect(controllerA?.view.superview?.alphaValue == 1)
+        #expect(controllerB?.view.superview?.isHidden == true)
+        #expect(created[a] == 1)
+        #expect(created[b] == 1)
+        stage.dismantle()
+    }
+
     // MARK: - 23. Batch 2：EmojiCollectionView 停靠再恢复时已挂载按钮全部恢复可点击与 tooltip
 
     @Test @MainActor func emojiCollectionParkingAndResumeRestoresAllMountedButtons() throws {

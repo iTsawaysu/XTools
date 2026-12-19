@@ -25,6 +25,7 @@ final class CommandPaletteView: ToolSurface {
     private let document = ToolSurface()
     private let hints = CommandPaletteHintsBar()
     private var views: [String: NSView] = [:]
+    private var sectionLabelCache: [String: (title: String, count: Int?)] = [:]
     private weak var selectedRow: CommandPaletteRow?
     private var keyboardDriven = false
     private var renderedSession: Int?
@@ -161,11 +162,15 @@ final class CommandPaletteView: ToolSurface {
                 let label = views[item.id] as? NSTextField ?? NSTextField.toolLabel(
                     "", font: ToolFonts.groupHeader, color: ToolPalette.textTertiary
                 )
-                let value = NSMutableAttributedString(string: title, attributes: [.font: ToolFonts.groupHeader])
-                if let count = snapshot.sectionCountsByTitle[title] {
-                    value.append(NSAttributedString(string: "  " + count.formatted(), attributes: [.font: ToolFonts.caption()]))
+                let count = snapshot.sectionCountsByTitle[title]
+                if sectionLabelCache[item.id]?.title != title || sectionLabelCache[item.id]?.count != count {
+                    let value = NSMutableAttributedString(string: title, attributes: [.font: ToolFonts.groupHeader])
+                    if let count {
+                        value.append(NSAttributedString(string: "  " + count.formatted(), attributes: [.font: ToolFonts.caption()]))
+                    }
+                    label.attributedStringValue = value
+                    sectionLabelCache[item.id] = (title, count)
                 }
-                label.attributedStringValue = value
                 label.frame = NSRect(x: 15, y: y + 11, width: width - 30, height: 16)
                 y += 30
                 view = label
@@ -185,6 +190,7 @@ final class CommandPaletteView: ToolSurface {
             next[item.id] = view
         }
         for (id, view) in views where next[id] == nil {
+            sectionLabelCache.removeValue(forKey: id)
             if let row = view as? CommandPaletteRow {
                 row.reveal.unregister()
                 CommandPaletteTrace.count(.revealDismantle, session: session)
