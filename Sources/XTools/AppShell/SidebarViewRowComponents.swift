@@ -29,9 +29,17 @@ final class SidebarLabelButton: NSButton {
             disclosure.setAccessibilityElement(false)
             addSubview(disclosure)
         }
-        if position == .footer {
+        if position == .footer || position == .dashboard {
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
                                            owner: self, userInfo: nil))
+        }
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            ToolMotion.AppKitPreset.applyPressScale(to: self, pressed: isHighlighted && isEnabled, reduceMotion: false)
+            needsDisplay = true
         }
     }
 
@@ -57,8 +65,12 @@ final class SidebarLabelButton: NSButton {
     override func mouseExited(with event: NSEvent) { setHovered(false) }
 
     func setHovered(_ value: Bool) {
+        guard hovered != value else { return }
         hovered = value
         disclosure?.contentTintColor = foreground
+        if position == .footer || position == .dashboard {
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
+        }
         needsDisplay = true
     }
 
@@ -94,15 +106,15 @@ final class SidebarLabelButton: NSButton {
             if selected { return ToolPalette.textPrimary }
             return hovered || expanded == true ? ToolPalette.textSecondary : ToolPalette.textTertiary
         case .tool: return selected ? ToolPalette.textPrimary : ToolPalette.textSecondary
-        case .dashboard: return selected ? ToolPalette.accent : ToolPalette.textSecondary
+        case .dashboard: return selected || hovered ? ToolPalette.textPrimary : ToolPalette.textSecondary
         case .footer: return hovered ? ToolPalette.textPrimary : ToolPalette.textSecondary
         }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let radius = SidebarMetrics.rowCornerRadius
-        if isHighlighted || (position == .footer && hovered) || (position == .dashboard && selected) {
-            let fill = position == .dashboard ? ToolPalette.accent.withAlphaComponent(0.12) : ToolPalette.hoverFill
+        if isHighlighted || ((position == .footer || position == .dashboard) && hovered) || (position == .dashboard && selected) {
+            let fill = (position == .dashboard && selected) ? ToolPalette.selectionFill : ToolPalette.hoverFill
             (isHighlighted ? ToolPalette.activeFill : fill).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         }
@@ -122,19 +134,18 @@ final class SidebarLabelButton: NSButton {
             right -= 8
             weight = .medium
             if !selected { textFont = ToolFonts.compactBody }
-            if favoriteSection { iconColor = ToolPalette.accent.withAlphaComponent(hovered || selected ? 1 : 0.85) }
         case .tool:
             left = SidebarMetrics.toolRowHorizontalPadding + SidebarMetrics.toolRowHierarchyIndent
             iconWidth = 18
             size = ToolMetrics.IconSize.large
-            iconColor = selected ? ToolPalette.accentHover : ToolPalette.textSecondary
+            iconColor = selected ? ToolPalette.textPrimary : ToolPalette.textSecondary
             textFont = ToolFonts.bodyLarge(weight: selected ? .medium : .regular)
             minScale = 0.72
         case .dashboard:
             left = SidebarMetrics.toolRowHorizontalPadding
             spacing = 9
             size = ToolMetrics.IconSize.small
-            weight = .semibold
+            weight = selected ? .semibold : .medium
             right -= left + 33 + spacing
             AppKitKeycap.draw("⌘0", in: NSRect(x: right + spacing, y: bounds.midY - 9, width: 33, height: 18))
         case .footer:

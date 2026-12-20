@@ -35,11 +35,9 @@ final class SidebarContentView: NSView {
         scrollView = list.makeScrollView()
         super.init(frame: frame)
         setAccessibilityElement(false)
-        let name = NSMutableAttributedString(string: "~/devtools", attributes: [
-            .font: ToolFonts.brandMark, .foregroundColor: ToolPalette.accent
-        ])
-        name.addAttribute(.foregroundColor, value: ToolPalette.textTertiary, range: NSRange(location: 0, length: 2))
-        brand.attributedStringValue = name
+        brand.font = ToolFonts.sectionTitle
+        brand.textColor = ToolPalette.textPrimary
+        brand.stringValue = "XTools"
         addSubview(brand)
         addSubview(search)
         dashboard.setAccessibilityIdentifier("sidebar.dashboard")
@@ -54,9 +52,9 @@ final class SidebarContentView: NSView {
         settings.target = self
         settings.action = #selector(openSettings)
         addSubview(settings)
-        empty.fill = ToolPalette.panelBackground
-        empty.stroke = ToolPalette.border
-        empty.radius = ToolMetrics.CornerRadius.field
+        empty.fill = .clear
+        empty.stroke = .clear
+        empty.strokeWidth = 0
         empty.isHidden = true
         let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
@@ -88,9 +86,9 @@ final class SidebarContentView: NSView {
         super.layout()
         let width = bounds.width
         let brandHeight = brand.intrinsicContentSize.height
-        brand.frame = NSRect(x: SidebarMetrics.brandHorizontalPadding + 28,
+        brand.frame = NSRect(x: SidebarMetrics.brandHorizontalPadding,
                              y: (SidebarMetrics.titlebarHeight - brandHeight) / 2,
-                             width: max(0, width - 56), height: brandHeight)
+                             width: max(0, width - SidebarMetrics.brandHorizontalPadding * 2), height: brandHeight)
         let searchInset = SidebarMetrics.searchHorizontalPadding
         search.frame = NSRect(x: searchInset, y: SidebarMetrics.titlebarHeight + SidebarMetrics.searchTopPadding,
                               width: max(0, width - searchInset * 2), height: SidebarMetrics.searchSurfaceHeight)
@@ -100,28 +98,17 @@ final class SidebarContentView: NSView {
         let listY = dashboard.frame.maxY + 4
         scrollView.frame = NSRect(x: 0, y: listY, width: width, height: max(0, footerOrigin - listY))
         empty.frame = NSRect(x: 12, y: listY + 12, width: max(0, width - 24), height: 72)
-        let buttonWidth = max(0, (width - 26) / 2)
-        themeButton.frame = NSRect(x: 10, y: footerOrigin + 8.5, width: buttonWidth, height: 30)
-        settings.frame = NSRect(x: themeButton.frame.maxX + 6, y: themeButton.frame.minY, width: buttonWidth, height: 30)
+        let footerWidth = max(0, width - 26)
+        let themeWidth = floor(footerWidth * 0.62)
+        let settingsWidth = max(0, footerWidth - themeWidth)
+        let footerHeight = ToolMetrics.ControlHeight.compact28
+        themeButton.frame = NSRect(x: 10, y: footerOrigin + (46.5 - footerHeight) / 2, width: themeWidth, height: footerHeight)
+        settings.frame = NSRect(x: themeButton.frame.maxX + 6, y: themeButton.frame.minY, width: settingsWidth, height: footerHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        ToolPalette.border.setFill()
-        NSRect(x: 0, y: headerHeight - 0.5, width: bounds.width, height: 0.5).fill()
-        NSRect(x: 0, y: footerOrigin, width: bounds.width, height: 0.5).fill()
-        NSRect(x: bounds.width - 0.5, y: 0, width: 0.5, height: bounds.height).fill()
-        let mark = NSRect(x: SidebarMetrics.brandHorizontalPadding, y: (SidebarMetrics.titlebarHeight - 22) / 2,
-                          width: 22, height: 22)
-        let radius = ToolMetrics.CornerRadius.nestedControl
-        ToolPalette.accent.setFill()
-        NSBezierPath(roundedRect: mark, xRadius: radius, yRadius: radius).fill()
-        let symbol = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.small, weight: .bold)
-            .applying(.init(paletteColors: [ToolPalette.onAccent]))
-        if let image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?.withSymbolConfiguration(symbol) {
-            let origin = NSPoint(x: mark.midX - image.size.width / 2, y: mark.midY - image.size.height / 2)
-            image.draw(in: NSRect(origin: origin, size: image.size), from: .zero, operation: .sourceOver,
-                       fraction: 1, respectFlipped: true, hints: nil)
-        }
+        // 侧栏依靠 sidebarBackground 与主画布自然分层，不额外绘制四周细分割线与彩色图标盒。
+        _ = dirtyRect
     }
 
     func update(_ configuration: SidebarNavigationListConfiguration, theme: AppThemePreference, enabled: Bool) {
