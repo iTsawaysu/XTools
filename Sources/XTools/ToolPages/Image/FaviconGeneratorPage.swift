@@ -210,7 +210,7 @@ private final class FaviconArtifactRow: ToolSurface {
     init(artifact: FaviconArtifact, preview: NSImage?, save: @escaping () -> Void) {
         fileName = artifact.filename
         title = .toolLabel(artifact.filename, font: ToolFonts.bodyMedium())
-        detail = .toolLabel("\(artifact.purpose) · \(artifact.details)", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
+        detail = .toolLabel("\(artifact.purpose)  \(artifact.details)", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
         button = ToolActionButton("保存 \(artifact.filename)", symbol: IndexActionSymbol.save, style: .icon, action: save)
         super.init(frame: .zero)
         fill = ToolPalette.panelBackground

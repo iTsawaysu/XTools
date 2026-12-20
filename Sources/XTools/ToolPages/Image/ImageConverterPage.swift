@@ -203,7 +203,7 @@ private extension ImageConverterToolWorkspaceModel {
 final class ImageConverterContent: ImageWorkflowContent {
     private let workspace: ImageConverterToolWorkspaceModel
     private var session: ImageBatchConversionSession { workspace.session }
-    private let formats = NSSegmentedControl()
+    private let formats: NumberConversionOptions
     private var targets = [ImageFileFormat]()
     private let missing = NSTextField.toolLabel("无可转换目标", font: ToolFonts.label, color: ToolPalette.warning)
     private let qualityLabel = ImageInspectorFactRow()
@@ -229,12 +229,18 @@ final class ImageConverterContent: ImageWorkflowContent {
             workspace.transparencyFillMode = value
             workspace.convert()
         }
+        formats = NumberConversionOptions(items: [], compact: true, accessibilityLabel: "目标格式") { key in
+            guard let target = ImageFileFormat(rawValue: key), target != workspace.targetFormat else { return }
+            workspace.targetFormat = target
+            workspace.applyDefaultQualityForTarget()
+            workspace.convert()
+        }
         super.init(owner: owner, empty: "选择图片开始转换", title: "转换设置",
                    replace: "添加要转换的图片", clear: "清除全部转换图片", multiple: true)
         aggregate.setAccessibilityLabel("批量输出摘要")
         inspector.source.append(aggregate, height: 18)
         let add = ToolActionButton("添加图片", symbol: "photo", style: .secondary) { [weak self] in self?.select() }
-        let clear = ToolActionButton("清空队列", symbol: IndexActionSymbol.removeResource, style: .secondary) {
+        let clear = ToolActionButton("清空队列", symbol: IndexActionSymbol.removeResource, style: .quiet) {
             [weak self] in self?.clear()
         }
         add.setActionLabel("添加要转换的图片")
@@ -242,13 +248,8 @@ final class ImageConverterContent: ImageWorkflowContent {
         actions.addSubview(add)
         actions.addSubview(clear)
         inspector.source.append(actions)
-        formats.segmentDistribution = .fillEqually
-        formats.font = ToolFonts.caption()
-        formats.target = self
-        formats.action = #selector(formatChanged)
-        formats.setAccessibilityLabel("目标格式")
         inspector.settings.label("目标格式")
-        inspector.settings.append(formats, height: 28)
+        inspector.settings.append(formats)
         inspector.settings.append(missing, height: 18)
         inspector.settings.append(qualityLabel, height: 18)
         inspector.settings.append(quality, height: 24)
@@ -280,15 +281,6 @@ final class ImageConverterContent: ImageWorkflowContent {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func formatChanged() {
-        guard isLive, targets.indices.contains(formats.selectedSegment) else { return }
-        let target = targets[formats.selectedSegment]
-        guard target != workspace.targetFormat else { return }
-        workspace.targetFormat = target
-        workspace.applyDefaultQualityForTarget()
-        workspace.convert()
-    }
-
     override func select() {
         guard let owner else { return }
         session.selectImages(filePanel: owner.fileInputPanelClient, allowedContentTypes: ImageWorkflowClient.standardImageContentTypes,
@@ -319,20 +311,19 @@ final class ImageConverterContent: ImageWorkflowContent {
     override func refresh() {
         let single = session.singleItem
         let count = session.items.count
-        let progress = "已完成 \(session.completedCount) / \(count)" + (session.failedCount > 0 ? " · 失败 \(session.failedCount)" : "")
+        let progress = "已完成 \(session.completedCount) / \(count)" + (session.failedCount > 0 ? "  失败 \(session.failedCount)" : "")
         display(name: single?.filename ?? (count > 0 ? "\(count) 张图片" : nil),
                 summary: single.map { ImageOutputPresentation.sourceSummary($0.metadata) } ?? progress,
                 format: single?.metadata.format?.displayName ?? workspace.targetFormat.displayName,
                 busy: session.isImporting, error: session.error ?? workspace.transparencyError,
                 title: single == nil ? "转换队列" : "预览", queue: single == nil)
-        formats.isEnabled = isLive && count > 0
         let choices = workspace.outputFormats
         if targets != choices {
             targets = choices
-            if !targets.isEmpty { formats.segmentCount = targets.count }
-            for (index, choice) in targets.enumerated() { formats.setLabel(choice.displayName, forSegment: index) }
+            formats.updateItems(targets.map { ($0.rawValue, $0.displayName) })
         }
-        if !targets.isEmpty { formats.selectedSegment = targets.firstIndex(of: workspace.targetFormat) ?? -1 }
+        formats.setEnabled(isLive && count > 0)
+        formats.select(workspace.targetFormat.rawValue, reduceMotion: owner?.reduceMotion == true || !isLive)
         formats.isHidden = targets.isEmpty
         missing.isHidden = !targets.isEmpty
         formats.setAccessibilityValue(workspace.targetFormat.displayName)
@@ -516,7 +507,7 @@ private final class ImageConversionRow: ToolSurface {
             status.stringValue = error
             status.textColor = ToolPalette.error
         case .done(let output):
-            status.stringValue = "\(output.format.displayName) · \(ByteSizeFormatter.format(bytes: output.byteCount))"
+            status.stringValue = "\(output.format.displayName)  \(ByteSizeFormatter.format(bytes: output.byteCount))"
             delta.stringValue = ImageOutputPresentation.sizeChangeText(sourceBytes: item.metadata.byteCount, outputBytes: output.byteCount)
             delta.textColor = output.byteCount <= item.metadata.byteCount ? ToolPalette.success : ToolPalette.warning
         }

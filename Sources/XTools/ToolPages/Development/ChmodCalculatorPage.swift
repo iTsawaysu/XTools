@@ -105,19 +105,14 @@ final class ChmodPageController: ToolPageController {
 }
 
 private final class ChmodMatrix: ToolSurface {
-    static let height: CGFloat = 4 * 24 + 4 * 14 + 0.5
+    static let height: CGFloat = 4 * 24 + 4 * 14
     private let rows = ["所有者", "所属组", "其他"].map {
         NSTextField.toolLabel($0, font: ToolFonts.body, color: ToolPalette.textSecondary)
     }
-    private let divider = ToolSurface()
     private var toggles: [ChmodToggle] = []
 
     init(workspace: ChmodToolWorkspaceModel) {
         super.init(frame: .zero)
-        divider.fill = ToolPalette.border
-        divider.strokeWidth = 0
-        divider.setAccessibilityElement(false)
-        addSubview(divider)
         let triads: [WritableKeyPath<ChmodMode, ChmodMode.PermissionTriad>] = [\.owner, \.group, \.other]
         let permissions: [(String, WritableKeyPath<ChmodMode.PermissionTriad, Bool>)] =
             [("读 r", \.read), ("写 w", \.write), ("执行 x", \.execute)]
@@ -167,82 +162,33 @@ private final class ChmodMatrix: ToolSurface {
                 toggle.frame = NSRect(x: 86 + CGFloat(column) * step, y: y, width: toggle.intrinsicContentSize.width, height: 24)
             }
         }
-        divider.frame = NSRect(x: 0, y: 114, width: bounds.width, height: 0.5)
         var x: CGFloat = 0
         for toggle in toggles.suffix(3) {
-            toggle.frame = NSRect(x: x, y: divider.frame.maxY + 14, width: toggle.intrinsicContentSize.width, height: 24)
+            toggle.frame = NSRect(x: x, y: 128, width: toggle.intrinsicContentSize.width, height: 24)
             x = toggle.frame.maxX + 14
         }
     }
 }
 
-private final class ChmodToggle: NSButton {
+private final class ChmodToggle: ToolCapsuleSwitch {
     let key: WritableKeyPath<ChmodMode, Bool>
     private let workspace: ChmodToolWorkspaceModel
-    private let thumb = ToolSurface()
     var hint: String?
 
     init(_ title: String, key: WritableKeyPath<ChmodMode, Bool>, workspace: ChmodToolWorkspaceModel, label: String) {
         self.key = key
         self.workspace = workspace
-        super.init(frame: .zero)
-        self.title = title
-        isBordered = false
-        setButtonType(.switch)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.checkBox)
-        setAccessibilityLabel(label)
+        super.init(title: title, accessibilityLabel: label, role: .checkBox)
         action = #selector(change)
         target = self
-        thumb.radius = 7
-        thumb.strokeWidth = 0
-        thumb.setAccessibilityElement(false)
-        addSubview(thumb)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil((title as NSString).size(withAttributes: [.font: ToolFonts.body]).width) + 43, height: 24)
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
-    }
-
-    override func accessibilityPerformPress() -> Bool {
-        guard isEnabled, window != nil else { return false }
-        state = state == .on ? .off : .on
-        return sendAction(action, to: target)
-    }
-
     @objc private func change() {
         guard isEnabled, window != nil else { return }
         workspace.set(state == .on, for: key)
-    }
-
-    func display(_ enabled: Bool, animated: Bool) {
-        state = enabled ? .on : .off
-        thumb.fill = enabled ? ToolPalette.accent : ToolPalette.textSecondary
-        let next = NSRect(x: enabled ? 17 : 3, y: 5, width: 14, height: 14)
-        if animated && next != thumb.frame {
-            ToolMotion.AppKitPreset.controlFeedback.animate { thumb.animator().frame = next }
-        } else {
-            thumb.frame = next
-        }
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let track = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 2.5, width: 33, height: 19), xRadius: 10, yRadius: 10)
-        (state == .on ? ToolPalette.accentSoft : ToolPalette.editorBackground).setFill()
-        track.fill()
-        (state == .on ? ToolPalette.accentBorder : ToolPalette.border).setStroke()
-        track.stroke()
-        let attributes: [NSAttributedString.Key: Any] = [.font: ToolFonts.body, .foregroundColor: ToolPalette.textSecondary]
-        let height = (title as NSString).size(withAttributes: attributes).height
-        (title as NSString).draw(at: NSPoint(x: 43, y: bounds.midY - height / 2), withAttributes: attributes)
     }
 }
 

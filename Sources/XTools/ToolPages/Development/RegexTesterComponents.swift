@@ -20,12 +20,24 @@ extension ToolPageController {
 final class RegexOptionsMenu: NSPopUpButton {
     private let choose: (String) -> Void
     private let options: [(String, String)]
+    private var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
+            needsDisplay = true
+        }
+    }
 
     init(title: String, options: [(String, String)], choose: @escaping (String) -> Void) {
         self.choose = choose
         self.options = options
         super.init(frame: .zero, pullsDown: true)
+        isBordered = false
+        focusRingType = .exterior
+        wantsLayer = true
         font = ToolFonts.buttonSmall
+        contentTintColor = ToolPalette.textPrimary
+        (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         addItem(withTitle: title)
         for (index, option) in options.enumerated() {
             let item = NSMenuItem(title: option.1, action: #selector(selectOption(_:)), keyEquivalent: "")
@@ -33,15 +45,43 @@ final class RegexOptionsMenu: NSPopUpButton {
             item.target = self
             menu?.addItem(item)
         }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                       owner: self, userInfo: nil))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                     xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control).fill()
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = isEnabled }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: ToolMetrics.CornerRadius.control,
+                                 yRadius: ToolMetrics.CornerRadius.control)
+        ((isHighlighted || hovering) && isEnabled ? ToolPalette.activeFill : ToolPalette.utilityBackground).setFill()
+        shape.fill()
+        let title = item(at: 0)?.title ?? ""
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font ?? ToolFonts.buttonSmall, .foregroundColor: isEnabled ? ToolPalette.textPrimary : ToolPalette.textTertiary
+        ]
+        let size = (title as NSString).size(withAttributes: attributes)
+        (title as NSString).draw(at: NSPoint(x: 10, y: (bounds.height - size.height) / 2), withAttributes: attributes)
+        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.micro, weight: .semibold)
+            .applying(.init(paletteColors: [ToolPalette.textSecondary]))
+        NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(config)?
+            .draw(in: NSRect(x: bounds.width - 18, y: bounds.midY - 3.5, width: 10, height: 7),
+                  from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+
     override var intrinsicContentSize: NSSize {
         let text = item(at: 0)?.title ?? ""
         let width = ceil((text as NSString).size(withAttributes: [.font: font ?? ToolFonts.buttonSmall]).width)
-        return NSSize(width: max(52, width + 36), height: ToolMetrics.ControlHeight.compact28)
+        return NSSize(width: max(52, width + 32), height: ToolMetrics.ControlHeight.compact28)
     }
 
     func display(title: String, label: String, selected: (String) -> Bool) {
@@ -67,7 +107,6 @@ final class RegexPatternPanel: ToolSurface {
     private let flags: RegexOptionsMenu
     private let leadingSlash = NSTextField.toolLabel("/", font: ToolFonts.body, color: ToolPalette.textSecondary)
     private let trailingSlash = NSTextField.toolLabel("/", font: ToolFonts.body, color: ToolPalette.textSecondary)
-    private let dot = ToolSurface()
     private let status = NSTextField(wrappingLabelWithString: "")
     private let metrics = ToolSurface()
     private let banner: IndexDiagnosticBanner
@@ -77,9 +116,8 @@ final class RegexPatternPanel: ToolSurface {
         self.flags = flags
         banner = IndexDiagnosticBanner(owner: owner)
         super.init(frame: .zero)
-        dot.radius = 3
         status.font = ToolFonts.compactBody
-        for item in [input, flags, leadingSlash, trailingSlash, dot, status, metrics, banner, matches] as [NSView] {
+        for item in [input, flags, leadingSlash, trailingSlash, status, metrics, banner, matches] as [NSView] {
             addSubview(item)
         }
     }
@@ -91,7 +129,6 @@ final class RegexPatternPanel: ToolSurface {
         banner.display(diagnostic: nil, message: error)
         status.stringValue = message
         status.textColor = tint
-        dot.fill = tint
         metrics.subviews = stats.map { name, value in
             let label = NSTextField.toolLabel("", font: ToolFonts.caption())
             let text = NSMutableAttributedString(string: value, attributes: [
@@ -143,12 +180,11 @@ final class RegexPatternPanel: ToolSurface {
         banner.frame = NSRect(x: 0, y: height, width: width, height: banner.isHidden ? 0 : 36)
         let y = banner.frame.maxY + 10
         let metricsWidth = metrics.subviews.reduce(CGFloat.zero) { $0 + $1.intrinsicContentSize.width + 16 } - 16
-        let lineWidth = max(1, width - 13)
+        let lineWidth = max(1, width)
         status.preferredMaxLayoutWidth = lineWidth
         let statusSize = status.intrinsicContentSize
         let sameLine = statusSize.width + 16 + metricsWidth <= lineWidth
-        dot.frame = NSRect(x: 0, y: y + 5, width: 6, height: 6)
-        status.frame = NSRect(x: 13, y: y, width: min(lineWidth, statusSize.width + 1), height: statusSize.height)
+        status.frame = NSRect(x: 0, y: y, width: min(lineWidth, statusSize.width + 1), height: statusSize.height)
         var x: CGFloat = 0
         var row: CGFloat = 0
         for item in metrics.subviews {
@@ -292,8 +328,10 @@ private final class RegexMatchRow: ToolSurface {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        wantsLayer = true
+        focusRingType = .exterior
         radius = ToolMetrics.CornerRadius.field
-        strokeWidth = 1
+        strokeWidth = 0
         value.font = ToolFonts.monoLabel
         range.font = ToolFonts.monoCaption
         range.textColor = ToolPalette.textSecondary
@@ -317,6 +355,11 @@ private final class RegexMatchRow: ToolSurface {
     }
 
     override var acceptsFirstResponder: Bool { live }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                     xRadius: ToolMetrics.CornerRadius.field, yRadius: ToolMetrics.CornerRadius.field).fill()
+    }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 49 {
@@ -343,15 +386,24 @@ private final class RegexMatchRow: ToolSurface {
         hover = tracking
     }
 
-    override func mouseEntered(with event: NSEvent) { hovered = true; highlight(selected) }
-    override func mouseExited(with event: NSEvent) { hovered = false; highlight(selected) }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !live)
+        highlight(selected)
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !live)
+        highlight(selected)
+    }
 
     func highlight(_ active: Bool) {
         selected = active
         setAccessibilitySelected(active)
-        number.textColor = active ? ToolPalette.accentHover : ToolPalette.textSecondary
+        number.textColor = active ? ToolPalette.accent : ToolPalette.textSecondary
         fill = active ? ToolPalette.selectionFill : hovered ? ToolPalette.hoverFill : .clear
-        stroke = active ? ToolPalette.accent.withAlphaComponent(0.55) : .clear
+        stroke = .clear
+        strokeWidth = 0
     }
 
     func display(_ match: RegexMatcher.Match, ordinal: Int, selected: Bool) {
@@ -374,7 +426,7 @@ private final class RegexMatchRow: ToolSurface {
             ]))
             for (index, capture) in group.enumerated() {
                 let tint = IndexTextAreaHighlightPalette.captureForeground(index)
-                result.append(NSAttributedString(string: "\n│ \(capture.name)   ", attributes: [
+                result.append(NSAttributedString(string: "\n  \(capture.name)   ", attributes: [
                     .font: ToolFonts.monoLabel, .foregroundColor: tint
                 ]))
                 result.append(NSAttributedString(string: capture.displayRange.label, attributes: [

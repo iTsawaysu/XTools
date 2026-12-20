@@ -82,9 +82,9 @@ class ImageColumn: ToolSurface {
     }
 
     func divider() {
-        let divider = ToolSurface()
-        divider.fill = ToolPalette.border
-        append(divider, height: 0.5)
+        let spacer = ToolSurface()
+        spacer.setAccessibilityElement(false)
+        append(spacer, height: ToolMetrics.Spacing.xs)
     }
 
     @discardableResult
@@ -109,9 +109,6 @@ final class ImageWorkflowSettingsPanel: ToolSurface {
     let status = NSTextField(wrappingLabelWithString: "")
     private let scroll = NSScrollView()
     private let column = ImageColumn()
-    private let line = ToolSurface()
-    private let sectionLine = ToolSurface()
-    private let outputLine = ToolSurface()
 
     init(primaryTitle: String, primaryHelp: String, isPrimaryDisabled: Bool, onPrimary: @escaping () -> Void) {
         primary = ToolActionButton(primaryTitle, symbol: IndexActionSymbol.save, style: .primary, keycap: "⌘S", action: onPrimary)
@@ -122,18 +119,13 @@ final class ImageWorkflowSettingsPanel: ToolSurface {
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.documentView = column
-        column.spacing = 12
+        column.spacing = 14
         column.append(source)
-        column.append(sectionLine, height: 0.5)
         column.append(settings)
-        column.append(outputLine, height: 0.5)
         column.append(output)
         status.font = ToolFonts.caption()
         status.textColor = ToolPalette.warning
-        line.fill = ToolPalette.border
-        sectionLine.fill = ToolPalette.border
-        outputLine.fill = ToolPalette.border
-        [scroll, line, primary, status].forEach { addSubview($0) }
+        [scroll, primary, status].forEach { addSubview($0) }
     }
 
     @available(*, unavailable)
@@ -159,8 +151,6 @@ final class ImageWorkflowSettingsPanel: ToolSurface {
 
     private func measure(_ width: CGFloat) -> (rows: CGFloat, action: CGFloat) {
         status.preferredMaxLayoutWidth = width
-        sectionLine.isHidden = settings.isHidden
-        outputLine.isHidden = output.isHidden
         let action = 57 + (status.stringValue.isEmpty ? 0 : status.intrinsicContentSize.height + 8)
         return (column.arrange(width), action)
     }
@@ -177,7 +167,6 @@ final class ImageWorkflowSettingsPanel: ToolSurface {
         scroll.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
         let width = scroll.contentSize.width
         column.frame = CGRect(x: 0, y: 0, width: width, height: column.arrange(width))
-        line.frame = CGRect(x: 0, y: h + 12, width: bounds.width, height: 0.5)
         primary.frame = CGRect(x: 0, y: h + 25, width: bounds.width, height: 32)
         status.frame = CGRect(x: 0, y: h + 65, width: bounds.width, height: max(0, measured.action - 65))
     }

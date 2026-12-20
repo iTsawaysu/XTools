@@ -135,12 +135,13 @@ private final class MarkdownURLBar: ToolSurface {
             if !session.isURLProcessing { session.urlText = "" }
         }
         clear = ToolActionButton("清空 URL 地址", symbol: "xmark.circle.fill", style: .icon, action: clearURL)
-        fetch = ToolActionButton("获取", symbol: "arrow.down.doc", style: .secondary, action: session.fetchURL)
+        fetch = ToolActionButton("获取", symbol: "arrow.down.doc", style: .primary, action: session.fetchURL)
         stop = ToolActionButton("停止", symbol: IndexActionSymbol.stop, style: .secondary, action: session.cancelURLFetch)
         super.init(frame: .zero)
         radius = ToolMetrics.CornerRadius.field
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         icon.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
         icon.contentTintColor = ToolPalette.textTertiary
         icon.setAccessibilityElement(false)

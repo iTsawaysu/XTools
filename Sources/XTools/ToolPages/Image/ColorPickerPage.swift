@@ -88,7 +88,6 @@ private final class ColorControls: ToolSurface {
     private let gamut = NSTextField.toolLabel("超出 sRGB；HSL 调整将从映射后的显示颜色开始。",
                                               font: ToolFonts.caption(), color: ToolPalette.warning)
     private let panel = ToolSurface()
-    private let divider = ToolSurface()
     private var channels: [(label: NSTextField, slider: IndexSlider, value: NSTextField)] = []
 
     init(workspace: ColorToolWorkspaceModel) {
@@ -109,12 +108,11 @@ private final class ColorControls: ToolSurface {
         warning.setAccessibilityLabel("上次有效颜色提示")
         gamut.setAccessibilityLabel("当前颜色超出 sRGB，HSL 调整将从映射后的显示颜色开始")
         panel.radius = ToolMetrics.CornerRadius.field
-        panel.fill = ToolPalette.editorBackground
-        panel.stroke = ToolPalette.border
-        divider.fill = ToolPalette.border
+        panel.fill = .clear
+        panel.stroke = .clear
+        panel.strokeWidth = 0
         [swatch, pick, input, warning, panel].forEach { addSubview($0) }
         panel.addSubview(gamut)
-        panel.addSubview(divider)
         for (index, title) in ["色相", "饱和度", "亮度", "Alpha"].enumerated() {
             let slider = IndexSlider(index == 3 ? "Alpha 透明度" : title, range: 0...(index == 0 ? 360 : 100), step: 1) {
                 value in
@@ -232,14 +230,11 @@ private final class ColorControls: ToolSurface {
             rowY += 28
         }
         for (index, row) in channels.enumerated() {
-            if index == 3 {
-                divider.frame = CGRect(x: 12, y: rowY, width: max(0, w - 24), height: 1)
-                rowY += 12
-            }
-            row.label.frame = CGRect(x: 12, y: rowY + 4, width: 64, height: 18)
-            row.slider.frame = CGRect(x: 88, y: rowY, width: max(0, w - 160), height: 24)
-            row.value.frame = CGRect(x: w - 60, y: rowY + 4, width: 48, height: 18)
-            rowY += 36
+            if index == 3 { rowY += 8 }
+            row.label.frame = CGRect(x: 0, y: rowY + 4, width: 64, height: 18)
+            row.slider.frame = CGRect(x: 76, y: rowY, width: max(0, w - 136), height: 24)
+            row.value.frame = CGRect(x: w - 48, y: rowY + 4, width: 48, height: 18)
+            rowY += 34
         }
         panel.frame = CGRect(x: x, y: y, width: w, height: rowY)
         return panel.frame.maxY
@@ -364,11 +359,5 @@ private final class ColorResultRow: ToolSurface {
         mapped.frame = CGRect(x: width - 114, y: h / 2 - 8, width: 80, height: 16)
         copyButton.frame = CGRect(x: width - 24, y: h / 2 - 12, width: 24, height: 24)
         return h
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        ToolPalette.border.setFill()
-        CGRect(x: 0, y: bounds.height - 0.5, width: bounds.width, height: 0.5).fill()
     }
 }

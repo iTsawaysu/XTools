@@ -299,12 +299,12 @@ private final class CronField: ToolSurface {
     func display(_ field: CronScheduler.CronFieldExplanation) {
         name.stringValue = field.label.components(separatedBy: " ").first ?? field.label
         token.stringValue = field.token
-        token.textColor = field.isWildcard ? ToolPalette.textTertiary : ToolPalette.accentHover
+        token.textColor = field.isWildcard ? ToolPalette.textTertiary : ToolPalette.textPrimary
         detail.stringValue = field.explanation
         detail.textColor = field.isWildcard ? ToolPalette.textTertiary : ToolPalette.textSecondary
-        let tint = ToolPalette.accentSoft
-        fill = field.isWildcard ? ToolPalette.editorBackground : tint.withAlphaComponent(tint.alphaComponent * 0.45)
-        stroke = field.isWildcard ? .clear : ToolPalette.accent.withAlphaComponent(0.40)
+        fill = field.isWildcard ? ToolPalette.editorBackground : ToolPalette.utilityBackground
+        stroke = .clear
+        strokeWidth = 0
         setAccessibilityLabel("\(field.label)：\(field.token)，\(field.explanation)")
         toolTip = token.isSelectable ? field.explanation : nil
         needsLayout = true
@@ -336,18 +336,16 @@ private extension NSTextField {
 
 private final class CronPreview: ToolSurface {
     let zone = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
-    private let clock = NSImageView()
-    private let info = NSImageView()
-    private let summary = NSTextField.toolLabel("", font: ToolFonts.sectionTitle, color: ToolPalette.accentHover)
+    private let summary = NSTextField.toolLabel("", font: ToolFonts.sectionTitle, color: ToolPalette.textPrimary)
     private let note = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
     private let empty = NSTextField.toolLabel("", font: ToolFonts.compactBody, color: ToolPalette.textTertiary)
     private let upcoming = NSTextField.toolLabel("下次运行", font: ToolFonts.micro, color: ToolPalette.textSecondary)
     private let rows = (0..<5).map { index in
         let first = index == 0
         let local = NSTextField.toolLabel("", font: first ? ToolFonts.monoValueSmall : ToolFonts.monoLabel,
-                                        color: first ? ToolPalette.accentHover : ToolPalette.textSecondary)
+                                        color: first ? ToolPalette.textPrimary : ToolPalette.textSecondary)
         let offset = NSTextField.toolLabel("", font: first ? ToolFonts.monoLabel : ToolFonts.monoCaption,
-                                         color: first ? ToolPalette.accentHover : ToolPalette.textTertiary)
+                                         color: first ? ToolPalette.accent : ToolPalette.textTertiary)
         local.setAccessibilityElement(false)
         offset.setAccessibilityElement(false)
         let row = CronPair(local, offset, spacing: 12)
@@ -359,14 +357,6 @@ private final class CronPreview: ToolSurface {
     override init(frame: NSRect) {
         super.init(frame: frame)
         summary.setAccessibilityRole(.init(rawValue: "AXHeading"))
-        clock.image = NSImage(systemSymbolName: "clock", accessibilityDescription: nil)
-        clock.contentTintColor = ToolPalette.accentHover
-        info.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
-        info.contentTintColor = ToolPalette.textSecondary
-        for icon in [clock, info] {
-            icon.setAccessibilityElement(false)
-            addSubview(icon)
-        }
         for label in [summary, note, empty, upcoming] {
             label.maximumNumberOfLines = 0
             label.lineBreakMode = .byWordWrapping
@@ -393,10 +383,8 @@ private final class CronPreview: ToolSurface {
         zone.superview?.superview?.needsLayout = true
         summary.stringValue = CronScheduler.expressionSummary(expression) ?? ""
         summary.isHidden = summary.stringValue.isEmpty
-        clock.isHidden = summary.isHidden
         note.stringValue = CronScheduler.dayMatchingExplanation(expression) ?? ""
         note.isHidden = note.stringValue.isEmpty
-        info.isHidden = note.isHidden
         let trimmed = expression.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             empty.stringValue = "输入 cron 表达式后显示解析与下次运行。"
@@ -451,8 +439,8 @@ private final class CronPreview: ToolSurface {
             }
             y += max(size.height, imageSize.height)
         }
-        append(summary, icon: clock, gap: 8)
-        append(note, icon: info, gap: 6)
+        append(summary)
+        append(note)
         append(upcoming)
         for (index, row) in rows.enumerated() where !row.isHidden {
             y += index == 0 ? ToolMetrics.Spacing.sm : 6

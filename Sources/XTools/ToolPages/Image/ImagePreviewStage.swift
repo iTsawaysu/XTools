@@ -22,7 +22,6 @@ final class IndexImagePreviewStage: ToolSurface {
         imageView.wantsLayer = true
         imageView.layer?.cornerRadius = ToolMetrics.CornerRadius.field
         imageView.layer?.masksToBounds = true
-        imageView.layer?.borderWidth = 0.5
         placeholder.alignment = .center
         addSubview(imageView)
         addSubview(placeholder)
@@ -30,11 +29,6 @@ final class IndexImagePreviewStage: ToolSurface {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        imageView.layer?.borderColor = ToolPalette.border.cgColor
-    }
 
     func display(_ image: NSImage?, label: String, value: String, placeholder: String,
                  motion: IndexImagePreviewReplacementMotion = .animated) {
@@ -58,7 +52,6 @@ final class IndexImagePreviewStage: ToolSurface {
             scale.timingFunction = reveal.timingFunction
             imageView.layer?.add(scale, forKey: "imageScale")
         }
-        imageView.layer?.borderColor = ToolPalette.border.cgColor
         imageView.isHidden = image == nil
         imageView.setAccessibilityLabel(label)
         imageView.setAccessibilityValue(value)
