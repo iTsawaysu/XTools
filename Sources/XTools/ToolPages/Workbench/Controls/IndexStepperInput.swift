@@ -16,7 +16,8 @@ final class IndexStepperInput: ToolSurface {
         super.init(frame: .zero)
         radius = ToolMetrics.CornerRadius.field
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         label.alignment = .center
         addSubview(minus)
         addSubview(label)

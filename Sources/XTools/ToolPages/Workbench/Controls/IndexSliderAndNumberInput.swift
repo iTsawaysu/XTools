@@ -35,6 +35,7 @@ final class IndexSlider: ToolSurface {
         self.onChange = onChange
         value = range.lowerBound
         super.init(frame: .zero)
+        focusRingType = .exterior
         setAccessibilityElement(true)
         setAccessibilityRole(.slider)
         setAccessibilityLabel(label)
@@ -53,6 +54,11 @@ final class IndexSlider: ToolSurface {
     }
 
     override var acceptsFirstResponder: Bool { isLive }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 2),
+                     xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control).fill()
+    }
     override func mouseDown(with event: NSEvent) { mouseDragged(with: event) }
     override func mouseDragged(with event: NSEvent) {
         let x = convert(event.locationInWindow, from: nil).x
@@ -105,8 +111,6 @@ final class IndexSlider: ToolSurface {
             IndexSliderTrack.checkerboard(in: rect)
             NSGradient(starting: color.withAlphaComponent(0), ending: color)?.draw(in: rect, angle: 0)
         }
-        ToolPalette.border.setStroke()
-        path.stroke()
         NSGraphicsContext.restoreGraphicsState()
         let thumb = NSBezierPath(ovalIn: CGRect(x: x, y: bounds.midY - knob / 2, width: knob, height: knob).insetBy(dx: 0.75, dy: 0.75))
         ToolPalette.accent.setFill()

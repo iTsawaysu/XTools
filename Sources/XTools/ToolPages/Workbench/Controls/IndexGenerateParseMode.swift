@@ -26,7 +26,7 @@ final class IndexGenerateParseModeBar: ToolSurface {
         modes = NumberConversionOptions(items: IndexGenerateParseMode.segmentedItems, accessibilityLabel: "操作模式") { id in
             if let mode = IndexGenerateParseMode(rawValue: id) { onSelect(mode) }
         }
-        clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary, action: onClearAll)
+        clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet, action: onClearAll)
         super.init(frame: .zero)
         clear.setActionLabel("清空所有内容")
         addSubview(modes)

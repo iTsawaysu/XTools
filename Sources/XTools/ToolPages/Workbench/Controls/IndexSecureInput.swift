@@ -21,7 +21,8 @@ final class ToolSecureInput: ToolSurface, NSTextFieldDelegate {
         self.onChange = onChange
         super.init(frame: .zero)
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
         addSubview(eye)
         installField()
@@ -138,8 +139,8 @@ final class ToolSecureInput: ToolSurface, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
-        stroke = ToolPalette.border
-        strokeWidth = 0.5
+        stroke = .clear
+        strokeWidth = 0
     }
 
     func controlTextDidChange(_ notification: Notification) {
