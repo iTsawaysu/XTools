@@ -238,30 +238,27 @@ final class KeyCaptureNSView: ToolSurface {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let border: CGFloat = isListening ? 1.5 : 0.5
-        let radius = ToolMetrics.CornerRadius.field
-        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: border / 2, dy: border / 2),
-                                xRadius: radius, yRadius: radius)
-        ToolPalette.editorBackground.setFill()
+        let radius = ToolMetrics.CornerRadius.panel
+        let card = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        ToolPalette.panelBackground.setFill()
         card.fill()
-        (isListening ? ToolPalette.focusRing : ToolPalette.strongBorder).setStroke()
-        card.lineWidth = border
-        card.stroke()
+        if isListening {
+            let line = ToolMetrics.BorderWidth.focus
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: line / 2, dy: line / 2), xRadius: radius, yRadius: radius)
+            ToolPalette.focusRing.setStroke()
+            ring.lineWidth = line
+            ring.stroke()
+        }
         let inset = ToolMetrics.Spacing.base
-        (isListening ? ToolPalette.success : ToolPalette.textSecondary).setFill()
-        NSBezierPath(ovalIn: NSRect(x: inset, y: inset + 4, width: 8, height: 8)).fill()
         let title = isListening ? "正在监听" : "监听已暂停"
         let help = isListening ? "按下任意键；Esc 结束监听" : "点击此区域继续监听"
-        title.draw(at: NSPoint(x: inset + 18, y: inset), withAttributes: [
-            .font: ToolFonts.bodyMedium(), .foregroundColor: ToolPalette.textPrimary
+        title.draw(at: NSPoint(x: inset, y: inset), withAttributes: [
+            .font: ToolFonts.bodyMedium(),
+            .foregroundColor: isListening ? ToolPalette.textPrimary : ToolPalette.textSecondary
         ])
-        help.draw(at: NSPoint(x: inset + 18, y: inset + 19), withAttributes: [
+        help.draw(at: NSPoint(x: inset, y: inset + 19), withAttributes: [
             .font: ToolFonts.caption(), .foregroundColor: ToolPalette.textSecondary
         ])
-        if isListening {
-            let stop = "Esc 停止"
-            drawBadge(stop, active: false, x: bounds.width - inset - badgeWidth(stop), y: inset)
-        }
         let key = snapshot?.displayKey ?? "按下任意键"
         let width = key.size(withAttributes: [.font: ToolFonts.heroValue]).width
         let scale = min(1, max(0.65, (bounds.width - 2 * inset) / max(1, width)))
@@ -286,13 +283,11 @@ final class KeyCaptureNSView: ToolSurface {
 
     private func drawBadge(_ name: String, active: Bool, x: CGFloat, y: CGFloat) {
         let rect = NSRect(x: x, y: y, width: badgeWidth(name), height: 21)
-        let radius = ToolMetrics.CornerRadius.control
-        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        let color = active ? ToolPalette.accentHover : ToolPalette.textSecondary
-        (active ? ToolPalette.accentSoft : ToolPalette.editorBackground).setFill()
+        let radius = ToolMetrics.CornerRadius.nestedControl
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let color = active ? ToolPalette.accent : ToolPalette.textTertiary
+        (active ? ToolPalette.selectionFill : ToolPalette.utilityBackground).setFill()
         path.fill()
-        (active ? color.withAlphaComponent(0.26) : ToolPalette.border).setStroke()
-        path.stroke()
         name.draw(at: NSPoint(x: x + 8, y: y + 3), withAttributes: [.font: ToolFonts.monoValueSmall, .foregroundColor: color])
     }
 

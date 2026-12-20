@@ -130,7 +130,7 @@ final class MathPageController: ToolPageController {
         let page = ToolPageView("数学计算", subtitle: "输入数学表达式即时求值；三角函数按弧度计算。",
                                 semantic: .naturalHeightShortResultPanel)
         view = page
-        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary, action: workspace.clear)
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet, action: workspace.clear)
         page.addSection(ToolPanelView("表达式", content: editor, accessory: clear)) { [editor] width in
             ToolPanelView.height(forContent: editor.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
         }
@@ -138,8 +138,7 @@ final class MathPageController: ToolPageController {
             ToolPanelView.height(forContent: result.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
         }
         let usage = MathUsageView()
-        let badge = NSTextField.toolLabel("实时求值", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
-        page.addSection(ToolPanelView("用法", content: usage, accessory: badge)) { width in
+        page.addSection(ToolPanelView("用法", content: usage)) { width in
             ToolPanelView.height(forContent: usage.height(forWidth: max(0, width - 2 * IndexPanelMetrics.contentPadding)))
         }
         workspace.$expression.combineLatest(workspace.$evaluation).sink { [weak self, weak page, weak clear] text, evaluation in
@@ -225,7 +224,6 @@ private final class MathExpressionView: ToolSurface {
 
 private final class MathResultView: ToolSurface {
     private let empty = ToolResultStatus()
-    private let heading = NSTextField.toolLabel("计算结果", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
     private let result = ToolResultLabel(labelWithString: "")
     private let expression = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
 
@@ -239,7 +237,7 @@ private final class MathResultView: ToolSurface {
         expression.maximumNumberOfLines = 2
         expression.lineBreakMode = .byTruncatingMiddle
         expression.cell?.wraps = true
-        for child in [empty as NSView, heading, result, expression] { addSubview(child) }
+        for child in [empty as NSView, result, expression] { addSubview(child) }
     }
 
     @available(*, unavailable)
@@ -247,9 +245,10 @@ private final class MathResultView: ToolSurface {
 
     private func showResult(_ visible: Bool) {
         empty.isHidden = visible
-        for label in [heading, result, expression] { label.isHidden = !visible }
+        for label in [result, expression] { label.isHidden = !visible }
         fill = visible ? ToolPalette.editorBackground : .clear
-        stroke = visible ? ToolPalette.border : .clear
+        stroke = .clear
+        strokeWidth = 0
         needsLayout = true
     }
 
@@ -272,7 +271,7 @@ private final class MathResultView: ToolSurface {
 
     func height(forWidth width: CGFloat) -> CGFloat {
         if !empty.isHidden { return max(96, empty.intrinsicContentSize.height) }
-        return 48 + heading.intrinsicContentSize.height + 36 + expressionHeight(width: width)
+        return 36 + 36 + expressionHeight(width: width)
     }
 
     private func expressionHeight(width: CGFloat) -> CGFloat {
@@ -289,9 +288,8 @@ private final class MathResultView: ToolSurface {
         let valueWidth = (result.stringValue as NSString).size(withAttributes: [.font: ToolFonts.heroValue]).width
         let scale = max(0.5, min(1, width / max(1, valueWidth)))
         result.font = NSFontManager.shared.convert(ToolFonts.heroValue, toSize: ToolFonts.heroValue.pointSize * scale)
-        heading.frame = NSRect(x: 14, y: 14, width: width, height: heading.intrinsicContentSize.height)
-        result.frame = NSRect(x: 14, y: heading.frame.maxY + 10, width: width, height: 36)
-        expression.frame = NSRect(x: 14, y: result.frame.maxY + 10, width: width, height: expressionHeight(width: bounds.width))
+        result.frame = NSRect(x: 14, y: 14, width: width, height: 36)
+        expression.frame = NSRect(x: 14, y: result.frame.maxY + 8, width: width, height: expressionHeight(width: bounds.width))
     }
 }
 

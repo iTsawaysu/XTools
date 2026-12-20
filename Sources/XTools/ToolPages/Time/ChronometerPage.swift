@@ -85,7 +85,7 @@ private final class ChronometerFace: ToolSurface {
     init(workspace: ChronometerToolWorkspaceModel, now: @escaping () -> TimeInterval) {
         toggle = ToolActionButton("开始", symbol: "play.fill", style: .primary) { workspace.chronometer.toggle(at: now()) }
         lap = ToolActionButton("计次", symbol: "flag", style: .secondary) { workspace.chronometer.recordLap(at: now()) }
-        reset = ToolActionButton("重置", symbol: IndexActionSymbol.reset, style: .secondary) { workspace.chronometer.reset() }
+        reset = ToolActionButton("重置", symbol: IndexActionSymbol.reset, style: .quiet) { workspace.chronometer.reset() }
         super.init(frame: .zero)
         elapsed.alignment = .center
         elapsed.setAccessibilityLabel("已用时间")
@@ -137,7 +137,6 @@ private final class ChronometerFace: ToolSurface {
 private final class ChronometerRecords: ToolSurface, NSTableViewDataSource, NSTableViewDelegate {
     private let scroll = NSScrollView()
     private let table = NSTableView()
-    private let outline = ToolSurface()
     private let empty = NSTextField.toolLabel(IndexEmptyStateCopy.noRecords, font: ToolFonts.bodyPlain, color: ToolPalette.textTertiary)
     private var laps: [ChronometerLap] = []
     private var rowWidth: CGFloat = 0
@@ -162,11 +161,6 @@ private final class ChronometerRecords: ToolSurface, NSTableViewDataSource, NSTa
         scroll.autohidesScrollers = true
         scroll.documentView = table
         scroll.isHidden = true
-        outline.radius = ToolMetrics.CornerRadius.field
-        outline.stroke = ToolPalette.border
-        outline.setAccessibilityElement(false)
-        outline.isHidden = true
-        addSubview(outline)
         addSubview(scroll)
         addSubview(empty)
     }
@@ -181,7 +175,6 @@ private final class ChronometerRecords: ToolSurface, NSTableViewDataSource, NSTa
         let animate = animated && window != nil && !ToolMotion.systemReduceMotionEnabled
         empty.isHidden = !values.isEmpty
         scroll.isHidden = values.isEmpty
-        outline.isHidden = values.isEmpty
         if insert {
             table.insertRows(at: IndexSet(integer: 0), withAnimation: animate ? [.slideDown, .effectFade] : [])
         } else {
@@ -207,8 +200,6 @@ private final class ChronometerRecords: ToolSurface, NSTableViewDataSource, NSTa
             column.width = width
             table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: laps.indices))
         }
-        let end = laps.isEmpty ? 0 : table.rect(ofRow: laps.count - 1).maxY
-        outline.frame = NSRect(x: 0, y: 0, width: width, height: min(bounds.height, end))
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { laps.count }
@@ -267,11 +258,6 @@ private final class ChronometerRecordRow: ToolSurface {
         super.layout()
         key.frame = NSRect(x: 11, y: 9, width: 134, height: key.intrinsicContentSize.height)
         value.frame = NSRect(x: Self.valueX - 2, y: 9, width: max(0, bounds.width - Self.valueX - 9), height: max(0, bounds.height - 19))
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        ToolPalette.border.setFill()
-        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 }
 

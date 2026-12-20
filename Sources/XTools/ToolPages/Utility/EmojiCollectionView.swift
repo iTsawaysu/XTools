@@ -713,16 +713,9 @@ private final class IndexEmojiCollectionButton: NSButton {
             isHovering ? ToolPalette.hoverFill : .clear
         )
         layer?.backgroundColor = fillColor.cgColor
-        layer?.borderColor = (
-            isHovering ? ToolPalette.strongBorder : .clear
-        ).cgColor
-        layer?.borderWidth = 0.5
-        layer?.setAffineTransform(
-            CGAffineTransform(
-                scaleX: isHighlighted ? ToolMotion.Scale.pressed : 1,
-                y: isHighlighted ? ToolMotion.Scale.pressed : 1
-            )
-        )
+        layer?.borderWidth = 0
+        let scale: CGFloat = (isHighlighted && !reduceMotion) ? ToolMotion.Scale.pressed : 1
+        layer?.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
         CATransaction.commit()
     }
 }

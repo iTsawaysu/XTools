@@ -63,7 +63,7 @@ final class UserAgentParserPageController: ToolPageController {
             "User-Agent 解析", subtitle: "本地尽力识别浏览器、操作系统与设备类型，仅供调试，不用于能力判断或安全决策。",
             semantic: .longTextNaturalInput
         )
-        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary, action: workspace.clear)
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet, action: workspace.clear)
         let input = UserAgentInput(editor: editor)
         let panel = ToolPanelView("输入", content: input, accessory: clear)
         editor.onNaturalHeightChange = { [weak page] in page?.needsLayout = true }
@@ -80,14 +80,12 @@ final class UserAgentParserPageController: ToolPageController {
             .sink { [weak clear] input, result, error in
                 clear?.isEnabled = !input.isEmpty || result != nil || error != nil
             }.store(in: &observations)
-        workspace.$error.sink { [weak self, weak page, weak panel, weak input] error in
+        workspace.$error.sink { [weak self, weak page, weak input] error in
             guard let self, let input else { return }
             if let error, input.diagnostic == nil, self.entryGeneration > 0 {
                 self.toastCenter?.announce(error)
             }
             input.display(error)
-            panel?.stroke = error == nil ? .clear : ToolPalette.error.withAlphaComponent(0.55)
-            panel?.strokeWidth = error == nil ? 0.5 : 1
             page?.needsLayout = true
         }.store(in: &observations)
         workspace.$result.combineLatest(workspace.$error)

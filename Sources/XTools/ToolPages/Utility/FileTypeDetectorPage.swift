@@ -9,7 +9,7 @@ final class FileTypeDetectorPageController: ToolPageController {
     }
     private lazy var results = ToolKeyValueResults(layout: .list, controller: self)
     private let warning = NSTextField.toolLabel("", font: ToolFonts.body, color: ToolPalette.warning)
-    private lazy var clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary) {
+    private lazy var clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) {
         [weak self] in self?.session.reset()
     }
 
@@ -74,7 +74,7 @@ private final class FileInspectionUpload: IndexDropZone {
     private let name = NSTextField(wrappingLabelWithString: "")
 
     init(select: @escaping () -> Void) {
-        button = ToolActionButton("选择文件", symbol: "doc", style: .secondary, action: select)
+        button = ToolActionButton("选择文件", symbol: "doc", style: .primary, action: select)
         super.init(frame: .zero)
         name.alignment = .center
         name.lineBreakMode = .byCharWrapping

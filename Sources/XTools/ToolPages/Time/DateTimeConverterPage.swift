@@ -136,7 +136,7 @@ final class DateTimePageController: ToolPageController {
             ToolPanelView.height(forContent: human.intrinsicContentSize.height)
         }
         let results = ToolKeyValueResults(layout: .table, controller: self)
-        let clear = ToolActionButton("全部清空", symbol: IndexActionSymbol.clear, style: .secondary, action: workspace.clearAll)
+        let clear = ToolActionButton("全部清空", symbol: IndexActionSymbol.clear, style: .quiet, action: workspace.clearAll)
         let actions = ToolButtonStrip()
         actions.addSubview(clear)
         actions.addSubview(copyAll)
