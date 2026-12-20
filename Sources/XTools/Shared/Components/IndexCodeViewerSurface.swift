@@ -57,7 +57,8 @@ final class IndexCodeViewerSurface: ToolSurface {
         if !embedsFlat {
             radius = ToolMetrics.CornerRadius.field
             fill = ToolPalette.editorBackground
-            stroke = ToolPalette.border
+            stroke = .clear
+            strokeWidth = 0
         }
         setAccessibilityRole(.group)
         setAccessibilityElement(true)
