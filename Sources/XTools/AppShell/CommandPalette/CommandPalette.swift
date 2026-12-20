@@ -52,7 +52,8 @@ final class CommandPaletteView: ToolSurface {
         super.init(frame: NSRect(x: 0, y: 0, width: Metrics.width, height: 501))
         wantsLayer = true
         fill = ToolPalette.popoverBackground
-        stroke = ToolPalette.strongBorder
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.modal
         let shadow = NSShadow()
         shadow.shadowColor = ToolPalette.subtleShadow
@@ -79,13 +80,8 @@ final class CommandPaletteView: ToolSurface {
         clear.contentTintColor = ToolPalette.textSecondary
         clear.setAccessibilityIdentifier("command-palette.search.clear")
         addSubview(clear)
-        let divider = ToolSurface(frame: NSRect(x: 0, y: 48, width: bounds.width, height: 0.5))
-        divider.fill = ToolPalette.border
-        divider.strokeWidth = 0
-        divider.setAccessibilityElement(false)
-        addSubview(divider)
 
-        scroll.frame = NSRect(x: 0, y: 48.5, width: bounds.width, height: Metrics.listHeight)
+        scroll.frame = NSRect(x: 0, y: 48, width: bounds.width, height: Metrics.listHeight)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -162,14 +158,9 @@ final class CommandPaletteView: ToolSurface {
                 let label = views[item.id] as? NSTextField ?? NSTextField.toolLabel(
                     "", font: ToolFonts.groupHeader, color: ToolPalette.textTertiary
                 )
-                let count = snapshot.sectionCountsByTitle[title]
-                if sectionLabelCache[item.id]?.title != title || sectionLabelCache[item.id]?.count != count {
-                    let value = NSMutableAttributedString(string: title, attributes: [.font: ToolFonts.groupHeader])
-                    if let count {
-                        value.append(NSAttributedString(string: "  " + count.formatted(), attributes: [.font: ToolFonts.caption()]))
-                    }
-                    label.attributedStringValue = value
-                    sectionLabelCache[item.id] = (title, count)
+                if sectionLabelCache[item.id]?.title != title {
+                    label.stringValue = title
+                    sectionLabelCache[item.id] = (title, nil)
                 }
                 label.frame = NSRect(x: 15, y: y + 11, width: width - 30, height: 16)
                 y += 30
@@ -208,12 +199,11 @@ final class CommandPaletteView: ToolSurface {
         label.alignment = .center
         label.frame = NSRect(x: 0, y: 190, width: Metrics.width, height: 16)
         group.addSubview(label)
-        let button = NSButton(title: "清除搜索", target: self, action: #selector(clearSearch))
-        button.isBordered = false
-        button.attributedTitle = NSAttributedString(string: button.title, attributes: [
-            .font: ToolFonts.caption(), .foregroundColor: ToolPalette.accentHover
-        ])
-        button.frame = NSRect(x: Metrics.width / 2 - 40, y: 214, width: 80, height: 20)
+        let button = ToolActionButton("清除搜索", style: .quiet) { [weak self] in
+            self?.clearSearch()
+        }
+        let size = button.intrinsicContentSize
+        button.frame = NSRect(x: (Metrics.width - size.width) / 2, y: 214, width: size.width, height: size.height)
         button.setAccessibilityIdentifier("command-palette.empty.clear")
         group.addSubview(button)
         return group

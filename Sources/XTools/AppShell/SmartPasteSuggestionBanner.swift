@@ -6,7 +6,10 @@ final class SmartPasteSuggestionView: ToolSurface {
     private let lifetime: Duration
     private let icon = NSImageView()
     private let message = NSTextField.toolLabel("", font: ToolFonts.body)
-    private let open = DashboardButton("")
+    private lazy var open = ToolActionButton("", style: .secondary) { [weak self] in
+        guard let self, self.live else { return }
+        self.onOpen?()
+    }
     private lazy var close = ToolActionButton("忽略这个建议", symbol: "xmark", style: .icon) { [weak self] in
         guard let self, self.live else { return }
         self.dismiss()
@@ -26,17 +29,17 @@ final class SmartPasteSuggestionView: ToolSurface {
         remaining = lifetime
         super.init(frame: .zero)
         fill = floating ? ToolPalette.popoverBackground : ToolPalette.panelBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = floating ? ToolMetrics.CornerRadius.modal : ToolMetrics.CornerRadius.field
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         icon.image = NSImage(systemSymbolName: "lightbulb", accessibilityDescription: nil)
         icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.medium, weight: .medium)
-        icon.contentTintColor = ToolPalette.accent
+        icon.contentTintColor = ToolPalette.textSecondary
         icon.setAccessibilityElement(false)
         addSubview(icon)
         addSubview(message)
-        open.onPress = { [weak self] _ in self?.onOpen?() }
         open.setAccessibilityHelp("切换到该工具")
         addSubview(open)
         close.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.small, weight: .medium)
@@ -77,7 +80,8 @@ final class SmartPasteSuggestionView: ToolSurface {
     func setLive(_ enabled: Bool) {
         live = enabled
         setAccessibilityHidden(!enabled)
-        open.setLive(enabled)
+        open.isEnabled = enabled
+        open.toolTip = enabled ? open.accessibilityHelp() : nil
         close.isEnabled = enabled
         close.toolTip = enabled ? close.accessibilityLabel() : nil
         if enabled {
