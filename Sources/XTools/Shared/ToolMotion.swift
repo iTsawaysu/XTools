@@ -30,11 +30,6 @@ enum ToolMotion {
         /// Hover transition: shared across all buttons and interactive rows.
         static let hoverIn: TimeInterval = micro
         static let hoverOut: TimeInterval = micro
-        static let outputBreathDelay: TimeInterval = 0.08
-        static let outputBreathHalfArc: TimeInterval = base
-        static let errorTintIn: TimeInterval = base
-        static let errorTintOut: TimeInterval = micro
-        static let errorTintDelay: TimeInterval = 0.08
         /// Stagger interval for generated row list entries.
         static let rowStagger: TimeInterval = 0.030
         /// Subtle delay for secondary readout value hand-off.
@@ -229,10 +224,6 @@ enum ToolMotion {
         static var favoriteReorder: AppKitMotion { motion(Duration.base, Curve.standardControlPoints) }
         static var favoriteReducedMotion: AppKitMotion { motion(Duration.micro, Curve.standardControlPoints) }
         static var favoriteToggle: AppKitMotion { motion(Duration.base, Curve.standardControlPoints) }
-
-        static func applyErrorTint(to layer: CALayer, color: CGColor, active: Bool, animated: Bool) {
-            layer.borderColor = color
-        }
 
         /// 统一的控件悬停/状态切换微过渡，让按钮和行背景平滑切换而非瞬切。
         static func applySurfaceTransition(to layer: CALayer?, reduceMotion: Bool) {

@@ -109,7 +109,7 @@ struct NativeTextResultPageTests {
         let banner = try #require(all(ToolInputDiagnostic.self, in: input).first)
         let box = try #require(all(ToolTextEditor.self, in: input).first)
         #expect(input.frame.height == normalHeight + ToolInputDiagnostic.height)
-        #expect(input.strokeWidth == 1 && input.stroke == ToolPalette.error.withAlphaComponent(0.55))
+        #expect(input.stroke == .clear)
         #expect(banner.frame.maxY == box.frame.minY)
         #expect(all(NSTextField.self, in: banner).contains { $0.stringValue == model.error })
         let detail = try #require(all(ToolActionButton.self, in: banner).first {
@@ -137,7 +137,7 @@ struct NativeTextResultPageTests {
         model.input = "Unrecognized/1"
         root.layoutSubtreeIfNeeded()
         #expect(all(ToolInputDiagnostic.self, in: input).isEmpty)
-        #expect(input.strokeWidth == 0.5 && input.stroke == .clear)
+        #expect(input.stroke == .clear)
         #expect(input.frame.height == normalHeight)
         #expect(!detail.accessibilityPerformPress())
         #expect(model.error == nil && model.browser == "(未知)")

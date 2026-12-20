@@ -11,10 +11,6 @@ enum ToolTheme {
     enum Palette {
         static let chipBed = dynamicNSColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.055, darkAlpha: 0.09)
         static let subtleShadow = dynamicNSColor(light: 0x09090B, dark: 0x000000, alpha: 0.12, darkAlpha: 0.36)
-        static let cardShadow = dynamicNSColor(light: 0x09090B, dark: 0x000000, alpha: 0.08, darkAlpha: 0.36)
-        static let paneHoverShadowResting = dynamicNSColor(light: 0x09090B, dark: 0x000000, alpha: 0.05, darkAlpha: 0.18)
-        static let paneHoverShadowLifted = dynamicNSColor(light: 0x09090B, dark: 0x000000, alpha: 0.12, darkAlpha: 0.34)
-        static let panelShadow = dynamicNSColor(light: 0x09090B, dark: 0x000000, alpha: 0.05, darkAlpha: 0.32)
         static let scrim = dynamicNSColor(light: 0x09090B, dark: 0x000000, alpha: 0.16, darkAlpha: 0.44)
         static let popoverBackground = dynamicNSColor(light: 0xFFFFFF, dark: 0x232328)
         static let elevatedBackground = dynamicNSColor(light: 0xFFFFFF, dark: 0x2D2D34)
@@ -70,18 +66,12 @@ enum ToolTheme {
 
     enum Shadow {
         /// Resting surfaces separate by surface luminance ladder, never shadow.
-        static let panel = ShadowRecipe(color: Palette.panelShadow, radius: 1, y: 1)
         static let keycap = ShadowRecipe(color: Palette.subtleShadow, radius: 1, y: 1)
-        static let paneHoverResting = ShadowRecipe(color: Palette.paneHoverShadowResting, radius: 6, y: 2)
-        static let paneHoverLifted = ShadowRecipe(color: Palette.paneHoverShadowLifted, radius: 20, y: 6)
-        static let card = ShadowRecipe(color: Palette.cardShadow, radius: 5, y: 2)
         /// Floating feedback surfaces (toast / floating suggestion).
         static let floating = ShadowRecipe(color: Palette.subtleShadow, radius: 8, y: 3)
         /// Modal layers (command palette).
         static let modal = ShadowRecipe(color: Palette.subtleShadow, radius: 16, y: 6)
     }
-
-    static func categoryNSGradient(_ id: ToolCategoryID) -> NSGradient? { nil }
 
     enum SynNSColor {
         static let key = Palette.synKey
