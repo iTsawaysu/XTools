@@ -60,20 +60,21 @@ final class IndexShortResultCardList: ToolSurface {
             rows[index].display(item, animate: animate && indexGeneratedResultValueMotion(index: index, limit: 8) == .textSwap)
         }
         empty.isHidden = !items.isEmpty
-        fill = items.isEmpty ? ToolPalette.editorBackground : .clear
-        stroke = items.isEmpty ? ToolPalette.border : .clear
+        fill = .clear
+        stroke = .clear
+        strokeWidth = 0
         needsLayout = true
     }
 
     func height(for width: CGFloat) -> CGFloat {
         guard !rows.isEmpty else { return 70 }
-        var y: CGFloat = 8
-        let available = max(0, width - 16)
+        var y: CGFloat = 4
+        let available = max(0, width)
         for row in rows {
-            row.frame = NSRect(x: 8, y: y, width: available, height: row.height(for: available))
-            y = row.frame.maxY + 8
+            row.frame = NSRect(x: 0, y: y, width: available, height: row.height(for: available))
+            y = row.frame.maxY + 10
         }
-        return y
+        return max(0, y - 6)
     }
 
     override func layout() {
@@ -84,11 +85,11 @@ final class IndexShortResultCardList: ToolSurface {
 }
 
 private final class IndexResultCard: ToolSurface {
-    private let name = NSTextField.toolLabel("", font: ToolFonts.micro, color: ToolPalette.textTertiary)
-    private let badge = ToolSurface()
-    private let badgeText = NSTextField.toolLabel("", font: ToolFonts.monoValueSmall, color: ToolPalette.warning)
+    private let name = NSTextField.toolLabel("", font: ToolFonts.label, color: ToolPalette.textSecondary)
+    private let badgeText = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.warning)
     private let value = ToolResultLabel(wrappingLabelWithString: "")
     private weak var owner: ToolPageController?
+    private var hover: NSTrackingArea?
     private lazy var copy: ToolActionButton = ToolActionButton("复制", symbol: IndexActionSymbol.copy, style: .icon) { [weak self] in
         guard let self else { return }
         self.owner?.copyText(self.value.stringValue, from: self.copy)
@@ -97,19 +98,16 @@ private final class IndexResultCard: ToolSurface {
     init(owner: ToolPageController) {
         self.owner = owner
         super.init(frame: .zero)
-        fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
-        radius = ToolMetrics.CornerRadius.field
-        badge.fill = ToolPalette.warningSoft
-        badge.stroke = ToolPalette.warning.withAlphaComponent(0.26)
-        badge.strokeWidth = 1
-        badge.radius = ToolMetrics.CornerRadius.control
-        badge.addSubview(badgeText)
+        wantsLayer = true
+        fill = .clear
+        stroke = .clear
+        strokeWidth = 0
+        radius = ToolMetrics.CornerRadius.control
         value.maximumNumberOfLines = 0
         value.lineBreakMode = .byCharWrapping
         value.wantsLayer = true
         addSubview(name)
-        addSubview(badge)
+        addSubview(badgeText)
         addSubview(value)
         addSubview(copy)
     }
@@ -117,9 +115,28 @@ private final class IndexResultCard: ToolSurface {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hover { removeTrackingArea(hover) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hover = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: false)
+        fill = ToolPalette.hoverFill
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: false)
+        fill = .clear
+    }
+
     func display(_ item: IndexResultCardItem, animate: Bool) {
         name.stringValue = item.label
-        badge.isHidden = item.badgeText == nil
+        badgeText.isHidden = item.badgeText == nil
         badgeText.stringValue = item.badgeText ?? ""
         copy.resetCopyFeedback()
         copy.setActionLabel(item.copyHelp)
@@ -140,18 +157,17 @@ private final class IndexResultCard: ToolSurface {
     }
 
     func height(for width: CGFloat) -> CGFloat {
-        value.preferredMaxLayoutWidth = max(1, width - 24)
-        return 8 + 24 + 6 + ceil(value.intrinsicContentSize.height) + 8
+        value.preferredMaxLayoutWidth = max(1, width - 20)
+        return 8 + 22 + 4 + ceil(value.intrinsicContentSize.height) + 8
     }
 
     override func layout() {
         super.layout()
         let size = name.intrinsicContentSize
-        name.frame = NSRect(origin: NSPoint(x: 10, y: 20 - size.height / 2), size: size)
+        name.frame = NSRect(origin: NSPoint(x: 10, y: 19 - size.height / 2), size: size)
         let tag = badgeText.intrinsicContentSize
-        badgeText.frame = NSRect(origin: NSPoint(x: 8, y: 3), size: tag)
-        badge.frame = NSRect(x: name.frame.maxX + 8, y: 17 - tag.height / 2, width: tag.width + 16, height: tag.height + 6)
-        copy.frame = NSRect(x: bounds.width - 36, y: 8, width: 24, height: 24)
-        value.frame = NSRect(x: 10, y: 38, width: max(0, bounds.width - 20), height: max(0, bounds.height - 46))
+        badgeText.frame = NSRect(x: name.frame.maxX + 8, y: 19 - tag.height / 2, width: tag.width, height: tag.height)
+        copy.frame = NSRect(x: bounds.width - 34, y: 7, width: 24, height: 24)
+        value.frame = NSRect(x: 10, y: 34, width: max(0, bounds.width - 20), height: max(0, bounds.height - 42))
     }
 }

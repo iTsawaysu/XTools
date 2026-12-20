@@ -25,7 +25,8 @@ final class ToolTextOutput: ToolSurface {
         highlighting = json ? IndexViewportHighlighting() : nil
         super.init(frame: .zero)
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
         textView.isEditable = false
         textView.isSelectable = false

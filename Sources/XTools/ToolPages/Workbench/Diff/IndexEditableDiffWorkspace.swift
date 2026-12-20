@@ -19,18 +19,15 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
     private let banner: IndexDiagnosticBanner
     private let inputTitle = ToolConversionTitle("STDIN")
     private let outputTitle = ToolConversionTitle("STDOUT")
-    private let separator = ToolSurface()
     private let status = NSTextField.toolLabel("", font: ToolFonts.caption())
-    private let statusIcon = NSImageView()
-    private let counter = ToolSurface()
-    private let counterText = NSTextField.toolLabel("", font: ToolFonts.keycap, color: ToolPalette.accent)
+    private let counterText = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
     private var options: [ToolActionButton] = []
-    private lazy var fold = ToolActionButton("", symbol: "chevron.up.chevron.down", style: .secondary) { [weak self] in
+    private lazy var fold = ToolActionButton("", symbol: "chevron.up.chevron.down", style: .quiet) { [weak self] in
         self?.workspace.foldUnchanged.toggle()
     }
     private lazy var previous = navigationButton(forward: false)
     private lazy var next = navigationButton(forward: true)
-    private lazy var clear = ToolActionButton("清空对比", style: .secondary) { [weak self] in
+    private lazy var clear = ToolActionButton("清空对比", style: .quiet) { [weak self] in
         guard let self else { return }
         editor.coordinator.endEditsBeforeClearing()
         droppedFileDiagnostic = nil
@@ -76,27 +73,17 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
         banner = IndexDiagnosticBanner(owner: owner)
         super.init(frame: .zero)
         fill = ToolPalette.panelBackground
-        wantsLayer = true
-        let panelShadow = NSShadow()
-        panelShadow.shadowColor = ToolPalette.panelShadow
-        panelShadow.shadowBlurRadius = ToolTheme.Shadow.panel.radius
-        panelShadow.shadowOffset = NSSize(width: 0, height: -ToolTheme.Shadow.panel.y)
-        shadow = panelShadow
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.panel
-        strokeWidth = 1
-        separator.fill = ToolPalette.border
-        separator.strokeWidth = 0
-        counter.fill = ToolPalette.accentSoft
-        counter.radius = 9
-        counter.addSubview(counterText)
-        statusIcon.setAccessibilityElement(false)
+        counterText.isHidden = true
         options = json
-            ? [ToolActionButton("忽略数组顺序", style: .secondary) { workspace.ignoreArrayOrder.toggle() }]
-            : [ToolActionButton("忽略空白", style: .secondary) { workspace.ignoreWhitespace.toggle() },
-               ToolActionButton("忽略大小写", style: .secondary) { workspace.ignoreCase.toggle() }]
+            ? [ToolActionButton("忽略数组顺序", style: .quiet) { workspace.ignoreArrayOrder.toggle() }]
+            : [ToolActionButton("忽略空白", style: .quiet) { workspace.ignoreWhitespace.toggle() },
+               ToolActionButton("忽略大小写", style: .quiet) { workspace.ignoreCase.toggle() }]
         fold.setActionLabel("折叠未变更行")
         for control in options + [fold, previous, next, clear] { addSubview(control) }
-        for item in [inputTitle, outputTitle, statusIcon, status, counter, separator, banner, editor] as [NSView] {
+        for item in [inputTitle, outputTitle, status, counterText, banner, editor] as [NSView] {
             addSubview(item)
         }
         editor.onNavigateDifference = { [weak self] in self?.navigate(forward: $0) }
@@ -126,7 +113,7 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
     }
 
     private func navigationButton(forward: Bool) -> ToolActionButton {
-        let button = ToolActionButton("", symbol: forward ? "chevron.down" : "chevron.up", style: .secondary) {
+        let button = ToolActionButton("", symbol: forward ? "chevron.down" : "chevron.up", style: .quiet) {
             [weak self] in self?.navigate(forward: forward)
         }
         button.setActionLabel(forward ? "下一处差异（⌥⌘↓）" : "上一处差异（⌥⌘↑）")
@@ -180,9 +167,9 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
         if let current = navigationProgress.current, navigationProgress.total == diffSummary.differenceBlockCount {
             counterText.stringValue = "\(current) / \(navigationProgress.total)"
             counterText.setAccessibilityLabel("当前差异块 \(current)，共 \(navigationProgress.total) 个")
-            counter.isHidden = false
+            counterText.isHidden = false
         } else {
-            counter.isHidden = true
+            counterText.isHidden = true
         }
         needsLayout = true
     }
@@ -196,10 +183,7 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
             self?.refreshStatus()
         }
         banner.display(diagnostic: nil, message: needsBanner ? text : nil, tone: tone, onDismiss: dismiss)
-        stroke = tone == .error ? ToolPalette.error.withAlphaComponent(0.55) : .clear
-        statusIcon.image = NSImage(systemSymbolName: tone.systemImage, accessibilityDescription: nil)
-        statusIcon.contentTintColor = tone.nativeTint
-        status.textColor = tone.nativeTint
+        status.textColor = tone == .info ? ToolPalette.textSecondary : tone.nativeTint
         status.stringValue = needsBanner ? "" : text ?? ""
         status.setAccessibilityLabel("\(tone.accessibilityPrefix)：\(status.stringValue)")
         needsLayout = true
@@ -227,22 +211,18 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
             button.frame = NSRect(x: trailing - width, y: 8, width: width, height: 28)
             trailing -= width + gap
         }
-        if !counter.isHidden {
-            let size = counterText.intrinsicContentSize
-            let width = size.width + 14
-            counter.frame = NSRect(x: trailing - width, y: 13, width: width, height: 18)
-            counterText.frame = NSRect(origin: NSPoint(x: 7, y: 9 - size.height / 2), size: size)
-            trailing -= width + gap
+        if !counterText.isHidden {
+            let size = counterText.toolFittingSize
+            counterText.frame = NSRect(x: trailing - size.width, y: (bar - size.height) / 2, width: size.width, height: size.height)
+            trailing -= size.width + gap
         }
         x = max(middle, x)
         outputTitle.isHidden = outputTitle.intrinsicContentSize.width > trailing - x
         outputTitle.frame = NSRect(origin: NSPoint(x: x, y: 12), size: outputTitle.intrinsicContentSize)
         if !outputTitle.isHidden { x = outputTitle.frame.maxX + gap }
         status.isHidden = status.stringValue.isEmpty || trailing - x < 32
-        statusIcon.isHidden = status.isHidden
-        statusIcon.frame = NSRect(x: x, y: 16, width: 12, height: 12)
-        status.frame = NSRect(x: x + 16, y: 13, width: max(0, trailing - x - 16), height: 18)
-        separator.frame = NSRect(x: 0, y: bar - 0.5, width: bounds.width, height: 0.5)
+        let statusHeight = status.intrinsicContentSize.height
+        status.frame = NSRect(x: x, y: (bar - statusHeight) / 2, width: max(0, trailing - x), height: statusHeight)
         banner.frame = NSRect(x: inset, y: bar, width: contentWidth, height: banner.isHidden ? 0 : 36)
         let top = banner.frame.maxY + ToolMetrics.Spacing.sm
         editor.frame = NSRect(x: inset, y: top, width: contentWidth, height: max(0, bounds.height - top - inset))

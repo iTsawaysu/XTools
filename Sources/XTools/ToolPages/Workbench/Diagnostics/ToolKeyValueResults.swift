@@ -37,7 +37,8 @@ final class ToolKeyValueResults: ToolSurface {
         self.controller = controller
         super.init(frame: .zero)
         radius = ToolMetrics.CornerRadius.field
-        if layout != .list { stroke = ToolPalette.border }
+        stroke = .clear
+        strokeWidth = 0
         if layout == .table {
             title.font = ToolFonts.bodyPlain
             title.textColor = ToolPalette.textTertiary
@@ -86,8 +87,8 @@ final class ToolKeyValueResults: ToolSurface {
 
     func height(for width: CGFloat) -> CGFloat {
         if rows.isEmpty { return mode == .table ? 70 : 102 }
-        let padding: CGFloat = mode == .list ? ToolMetrics.Spacing.sm : 0
-        let gap: CGFloat = mode == .list ? 16 : 1
+        let padding: CGFloat = mode == .list ? ToolMetrics.Spacing.xs : 0
+        let gap: CGFloat = mode == .list ? 12 : 4
         var y = padding
         for row in rows {
             let rowWidth = max(0, width - 2 * padding)
@@ -105,21 +106,13 @@ final class ToolKeyValueResults: ToolSurface {
         title.frame = NSRect(x: 0, y: mode == .table ? bounds.midY - 8 : 52, width: bounds.width, height: 16)
         message.frame = NSRect(x: 0, y: 72, width: bounds.width, height: 18)
     }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard mode != .list else { return }
-        ToolPalette.border.setFill()
-        for row in rows.dropFirst() {
-            NSRect(x: 0, y: row.frame.minY - 1, width: bounds.width, height: 1).fill()
-        }
-    }
 }
 
 private final class ToolKeyValueRow: ToolSurface {
     private let key = NSTextField.toolLabel("", font: ToolFonts.monoLabel, color: ToolPalette.textSecondary)
     private let result = ToolResultLabel(wrappingLabelWithString: "")
     private weak var controller: ToolPageController?
+    private var hover: NSTrackingArea?
     private lazy var copyButton: ToolActionButton = ToolActionButton("复制", symbol: IndexActionSymbol.copy, style: .icon) { [weak self] in
         guard let self else { return }
         self.controller?.copyText(self.result.stringValue, from: self.copyButton)
@@ -132,8 +125,10 @@ private final class ToolKeyValueRow: ToolSurface {
         self.copyable = copyable
         self.controller = controller
         super.init(frame: .zero)
+        wantsLayer = true
+        radius = ToolMetrics.CornerRadius.control
         result.font = ToolFonts.monoLabel
-        result.textColor = ToolPalette.textSecondary
+        result.textColor = ToolPalette.textPrimary
         result.maximumNumberOfLines = 0
         result.lineBreakMode = .byCharWrapping
         addSubview(key)
@@ -142,6 +137,25 @@ private final class ToolKeyValueRow: ToolSurface {
             copyButton.contentTintColor = ToolPalette.textSecondary
             addSubview(copyButton)
         }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hover { removeTrackingArea(hover) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hover = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: false)
+        fill = ToolPalette.hoverFill
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: false)
+        fill = .clear
     }
 
     @available(*, unavailable)

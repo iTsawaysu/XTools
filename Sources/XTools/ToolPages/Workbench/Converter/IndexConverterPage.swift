@@ -330,8 +330,8 @@ final class EncodingSegmentContent: ToolHubContent {
         }.store(in: &observations)
         droppedFile.$isDropTargeted.removeDuplicates().sink { [weak editor] active in
             editor?.fill = active ? ToolPalette.selectionFill : ToolPalette.editorBackground
-            editor?.stroke = active ? ToolPalette.accentBorder : ToolPalette.border
-            editor?.strokeWidth = active ? 1 : 0.5
+            editor?.stroke = active ? ToolPalette.focusRing : .clear
+            editor?.strokeWidth = active ? ToolMetrics.BorderWidth.focus : 0
         }.store(in: &observations)
     }
 

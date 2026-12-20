@@ -13,7 +13,8 @@ final class IndexReadOnlyTextSurface: ToolSurface {
         self.fillsHeight = fillsHeight
         super.init(frame: .zero)
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
         addSubview(self.placeholder)
         addSubview(scrollView)

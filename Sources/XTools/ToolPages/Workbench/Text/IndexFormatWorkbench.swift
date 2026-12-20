@@ -36,7 +36,6 @@ final class IndexFormatWorkbench: ToolHubContent {
     private let outputSurface: IndexOutputSurface
     private let status = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.accent)
     private let spinner = NSProgressIndicator()
-    private let divider = ToolSurface()
     private let clear: ToolActionButton
     private let save: ToolSaveButton?
     private let primary: ToolActionButton?
@@ -47,9 +46,6 @@ final class IndexFormatWorkbench: ToolHubContent {
         guard let self, self.isLive else { return }
         self.owner?.copyText(self.output, from: self.copy)
     }
-    private var hovers: [ConversionPaneHover] = []
-    private let outputPulse = CALayer()
-    private var errorTinted = false
     private let diagnostic: IndexDiagnosticBanner
     private var diagnosticNavigationToken = 0
     private var currentMessage: String?
@@ -78,7 +74,7 @@ final class IndexFormatWorkbench: ToolHubContent {
         outputSurface = IndexOutputSurface(owner: owner)
         diagnostic = IndexDiagnosticBanner(owner: owner)
         save = showsOutputSave ? ToolSaveButton(owner: owner, fileName: outputFileName) : nil
-        clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary) { [weak editor, weak droppedFile] in
+        clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) { [weak editor, weak droppedFile] in
             droppedFile?.invalidate()
             droppedFile?.dismissRejection()
             editor?.clear()
@@ -90,20 +86,10 @@ final class IndexFormatWorkbench: ToolHubContent {
             onFormat?()
         }
         super.init(frame: .zero)
-        wantsLayer = true
         radius = ToolMetrics.CornerRadius.panel
         fill = ToolPalette.panelBackground
-        strokeWidth = 1
-        layer?.cornerRadius = radius
-        layer?.borderWidth = strokeWidth
-        setErrorState(false)
-        outputPulse.opacity = 0
-        outputPulse.cornerRadius = ToolMetrics.CornerRadius.field
-        outputPulse.borderWidth = 1
-        outputPulse.zPosition = 1
-        layer?.addSublayer(outputPulse)
-        divider.fill = ToolPalette.border
-        divider.strokeWidth = 0
+        stroke = .clear
+        strokeWidth = 0
         inputTitle.title.stringValue = "输入"
         outputTitle.title.stringValue = "输出"
         editor.textView.setAccessibilityLabel("输入")
@@ -115,23 +101,18 @@ final class IndexFormatWorkbench: ToolHubContent {
         copy.setAccessibilityHelp("复制全部 (⇧⌘C)")
         copy.keyEquivalentModifierMask = [.command, .shift]
         primary?.setActionLabel("\(action.labels.title)（⌘↩）")
-        for view in [inputTitle, outputTitle, status, spinner, divider, clear, copy, diagnostic, editor, outputSurface] as [NSView] {
+        for view in [inputTitle, outputTitle, status, spinner, clear, copy, diagnostic, editor, outputSurface] as [NSView] {
             addSubview(view)
         }
         for control in leadingControls { addSubview(control) }
         if let outputControl { addSubview(outputControl) }
         if let save { addSubview(save) }
         if let primary { addSubview(primary) }
-        for view in [editor, outputSurface] as [ToolSurface] {
-            let hover = ConversionPaneHover(background: view)
-            addSubview(hover)
-            hovers.append(hover)
-        }
         droppedFile.$rejection.sink { [weak self] in self?.showDiagnostic(rejection: $0) }.store(in: &observations)
         droppedFile.$isDropTargeted.removeDuplicates().sink { [weak editor] active in
             editor?.fill = active ? ToolPalette.selectionFill : ToolPalette.editorBackground
-            editor?.stroke = active ? ToolPalette.accentBorder : ToolPalette.border
-            editor?.strokeWidth = active ? 1 : 0.5
+            editor?.stroke = active ? ToolPalette.focusRing : .clear
+            editor?.strokeWidth = active ? ToolMetrics.BorderWidth.focus : 0
         }.store(in: &observations)
         setLive(false)
     }
@@ -202,11 +183,9 @@ final class IndexFormatWorkbench: ToolHubContent {
         currentMarker = hasDiagnostic ? diagnosticMarker : nil
         editor.updateDiagnostic(currentMarker, requestToken: diagnosticNavigationToken)
         showDiagnostic(rejection: droppedFile.rejection)
-        let error = hasDiagnostic && diagnosticTone == .error
-        if error != errorTinted { setErrorState(error, animated: isLive && window != nil && !reduceMotion) }
         outputSurface.display(output, syntax: syntax, presentation: outputPresentation, processing: outputProcessingText,
                               authorizationGeneration: previewAuthorizationGeneration, label: stale ? "输出，结果已过期" : "输出")
-        if arrived && isLive && !reduceMotion { pulseOutput() }
+        if arrived && isLive { owner?.settleContent(outputSurface) }
         needsLayout = true
     }
 
@@ -224,10 +203,12 @@ final class IndexFormatWorkbench: ToolHubContent {
 
     override func setLive(_ live: Bool) {
         isLive = live
-        for pane in hovers { pane.setLive(live, reduceMotion: reduceMotion) }
         for case let menu as NSPopUpButton in leadingControls {
             if !live { menu.menu?.cancelTracking() }
             menu.isEnabled = live
+        }
+        for case let menu as ToolOptionMenu in leadingControls {
+            menu.setLive(live)
         }
         editor.textView.isEditable = live
         editor.textView.isSelectable = live
@@ -243,8 +224,6 @@ final class IndexFormatWorkbench: ToolHubContent {
             droppedFile.invalidate()
             droppedFile.setDropTargeted(false)
             diagnostic.closeDetails()
-            layer?.removeAnimation(forKey: "borderColor")
-            outputPulse.removeAllAnimations()
         }
         updateSpinner()
         refresh?(self)
@@ -270,58 +249,16 @@ final class IndexFormatWorkbench: ToolHubContent {
         if isLive && running { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
     }
 
-    private func pulseOutput() {
-        outputPulse.backgroundColor = ToolPalette.accent.withAlphaComponent(0.015).cgColor
-        outputPulse.borderColor = ToolPalette.accentBorder.withAlphaComponent(0.28).cgColor
-        let arc = CAKeyframeAnimation(keyPath: "opacity")
-        arc.beginTime = CACurrentMediaTime() + ToolMotion.Duration.outputBreathDelay
-        arc.duration = ToolMotion.Duration.outputBreathHalfArc * 2
-        arc.values = [0, 1, 0]
-        arc.keyTimes = [0, 0.5, 1]
-        arc.timingFunctions = [ToolMotion.AppKitPreset.controlFeedback.timingFunction,
-                               ToolMotion.AppKitPreset.pageExit.timingFunction]
-        outputPulse.add(arc, forKey: "outputBreath")
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil { layer?.removeAnimation(forKey: "borderColor") }
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        setErrorState(errorTinted)
-    }
-
-    private func setErrorState(_ active: Bool, animated: Bool = false) {
-        errorTinted = active
-        let shadow = NSShadow()
-        shadow.shadowColor = active ? ToolPalette.errorSoft : ToolPalette.panelShadow
-        shadow.shadowBlurRadius = active ? 3 : ToolTheme.Shadow.panel.radius
-        shadow.shadowOffset = NSSize(width: 0, height: active ? 0 : -ToolTheme.Shadow.panel.y)
-        self.shadow = shadow
-
-        // 在现有图层上只过渡边框色，不改变内容尺寸或创建延时任务。
-        guard let layer else { return }
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let color = ToolPalette.error.withAlphaComponent(active ? 0.55 : 0).cgColor
-            ToolMotion.AppKitPreset.applyErrorTint(to: layer, color: color, active: active, animated: animated)
-        }
-    }
-
     override func layout() {
         super.layout()
         let inset = ToolMetrics.Spacing.md
         let gap = ToolMetrics.Spacing.sm
         let row = ToolMetrics.ControlHeight.bar44
-        divider.frame = NSRect(x: 0, y: row - 0.5, width: bounds.width, height: 0.5)
         diagnostic.frame = NSRect(x: inset, y: row, width: max(0, bounds.width - 2 * inset), height: diagnostic.isHidden ? 0 : 36)
         let y = diagnostic.frame.maxY + gap
         let width = max(0, (bounds.width - gap) / 2 - inset)
         editor.frame = NSRect(x: inset, y: y, width: width, height: max(0, bounds.height - inset - y))
         outputSurface.frame = editor.frame.offsetBy(dx: width + gap, dy: 0)
-        outputPulse.frame = outputSurface.frame
-        for hover in hovers { hover.frame = hover.background.frame }
 
         func place(_ view: NSView, at x: CGFloat) {
             let size = view.intrinsicContentSize
