@@ -31,25 +31,19 @@ final class HashTextPageController: ToolPageController {
         let page = ToolPageView("Hash 文本", subtitle: "计算 SHA-2、SHA-3、RIPEMD-160 摘要；SHA-1 与 MD5 仅用于兼容校验。",
                                 semantic: .boundedLongTextInput)
         let formats = NumberConversionOptions(
+            label: "输出编码",
             items: DigestEncoding.Mode.allCases.map { ($0.rawValue, $0.label) }, accessibilityLabel: "输出编码"
         ) { [workspace] id in
             guard let encoding = DigestEncoding.Mode(rawValue: id), encoding != workspace.encoding else { return }
             workspace.encoding = encoding
         }
-        let bar = ToolSurface()
-        let label = NSTextField.toolLabel("输出编码", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
-        let h = formats.intrinsicContentSize.height + 2
-        label.frame = NSRect(origin: NSPoint(x: 2, y: (h - label.intrinsicContentSize.height) / 2), size: label.intrinsicContentSize)
-        formats.frame = NSRect(origin: NSPoint(x: label.frame.maxX + 8, y: 1), size: formats.intrinsicContentSize)
-        bar.addSubview(label)
-        bar.addSubview(formats)
-        page.addSection(bar, height: h)
+        page.addSection(formats, height: formats.intrinsicContentSize.height)
 
         let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) { [workspace, weak editor] in
             editor?.clear()
             workspace.input = ""
         }
-        let run = ToolActionButton("计算摘要", symbol: "function", style: .secondary, action: workspace.computeExplicitly)
+        let run = ToolActionButton("计算摘要", symbol: "function", style: .primary, action: workspace.computeExplicitly)
         let inputActions = HashPanelActions(trailing: clear, compute: run)
         page.addSection(ToolPanelView("输入", content: editor, accessory: inputActions)) { [weak page] _ in
             ToolPanelView.height(forContent: min(148, max(104, (page?.bounds.height ?? 0) * 0.18)))

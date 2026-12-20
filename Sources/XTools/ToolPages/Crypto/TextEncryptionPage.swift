@@ -209,9 +209,9 @@ private final class EncryptionControls: ToolSurface {
         run = ToolActionButton("加密", symbol: "play.fill", style: .primary, keycap: "⌘↩") { workspace.run() }
         super.init(frame: .zero)
         run.keyEquivalentModifierMask = .command
-        warning.fill = ToolPalette.warningSoft
-        warning.stroke = ToolPalette.warning.withAlphaComponent(0.45)
-        warning.radius = ToolMetrics.CornerRadius.control
+        warning.fill = .clear
+        warning.stroke = .clear
+        warning.strokeWidth = 0
         alert.contentTintColor = ToolPalette.warning
         alert.setActionLabel("\(ToolFeedbackTone.warning.accessibilityPrefix)：\(message)")
         alert.onPark = { [weak self] in self?.closeWarning() }
@@ -285,7 +285,7 @@ private final class EncryptionControls: ToolSurface {
 
     private var controlsWidth: CGFloat {
         let algorithmWidth = label.intrinsicContentSize.width + 6 + algorithm.intrinsicContentSize.width
-        return 110 + 9 + algorithmWidth + (warning.isHidden ? 0 : 30)
+        return modes.intrinsicContentSize.width + 9 + algorithmWidth + (warning.isHidden ? 0 : 30)
     }
 
     private var actionWidth: CGFloat { max(76, run.intrinsicContentSize.width) }
@@ -304,9 +304,9 @@ private final class EncryptionControls: ToolSurface {
         let stacked = width < controlsWidth + 18 + actionWidth
         let wide = width >= controlsWidth + 9 + 160 + 18 + actionWidth
         let modeSize = modes.intrinsicContentSize
-        modes.frame = NSRect(x: 0, y: (line - modeSize.height) / 2, width: 110, height: modeSize.height)
+        modes.frame = NSRect(x: 0, y: (line - modeSize.height) / 2, width: modeSize.width, height: modeSize.height)
         let labelSize = label.intrinsicContentSize
-        label.frame = NSRect(origin: NSPoint(x: 119, y: (line - labelSize.height) / 2), size: labelSize)
+        label.frame = NSRect(origin: NSPoint(x: modes.frame.maxX + 9, y: (line - labelSize.height) / 2), size: labelSize)
         algorithm.frame = NSRect(origin: NSPoint(x: label.frame.maxX + 6, y: 0), size: algorithm.intrinsicContentSize)
         warning.frame = NSRect(x: algorithm.frame.maxX + 6, y: (line - 24) / 2, width: 24, height: 24)
         alert.frame = warning.bounds
