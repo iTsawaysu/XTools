@@ -1,5 +1,4 @@
 import Foundation
-import SwiftSoup
 
 private enum HTMLToMarkdownRenderContext {
     case normal
@@ -8,13 +7,14 @@ private enum HTMLToMarkdownRenderContext {
 }
 
 final class HTMLToMarkdownDOMRenderer {
-    // ponytail: 64-level stack budget; use iterative rendering if deeper HTML is needed.
     private static let maximumRenderDepth = 64
     private let options: HTMLToMarkdownOptions
     private let cancellation: CancellationChecker
     private var warnings: [HTMLToMarkdownWarning] = []
     private var renderedTableCellCount = 0
     private var cancellationCounter = 0
+    private var doc: FastHTMLDocument!
+    private var effectiveBaseURL: URL?
 
     @inline(__always)
     private func checkCancellationPeriodically() throws {
@@ -49,10 +49,17 @@ final class HTMLToMarkdownDOMRenderer {
 
         do {
             let baseURI = options.baseURL?.absoluteString ?? ""
-            let document = try SwiftSoup.parseHTML(trimmed, baseURI)
+            let document = try FastHTMLDocument.parse(
+                trimmed,
+                baseURI: baseURI,
+                isFragment: false,
+                cancellation: cancellation
+            )
+            self.doc = document
+            self.effectiveBaseURL = document.baseURI.isEmpty ? options.baseURL : URL(string: document.baseURI)
             try cancellation.check()
-            let root: Node = document.body() ?? document
-            try validateRenderDepthAndRecordUnsafe(root: root, document: document)
+            let root = document.bodyIndex
+            try validateRenderDepthAndRecordUnsafe(root: root)
             let rendered = escapeLineStartMarkers(
                 in: try renderChildren(of: root, context: .normal)
             )
@@ -80,41 +87,41 @@ final class HTMLToMarkdownDOMRenderer {
         }
     }
 
-    /// 单遍同时校验 `root` 渲染深度并采集全文档（含 `<head>`）中的不安全标签，
-    /// 避免先遍全树验深、再遍全树查 `script`/`style`/`template` 的重复遍历。
-    private func validateRenderDepthAndRecordUnsafe(root: Node, document: Document) throws {
+    private func validateRenderDepthAndRecordUnsafe(root: Int32) throws {
         var foundScript = false
         var foundStyle = false
         var foundTemplate = false
 
-        var pending: [(node: Node, depth: Int)] = [(root, 0)]
+        var pending: [(node: Int32, depth: Int)] = [(root, 0)]
+        pending.reserveCapacity(64)
         while let (node, depth) = pending.popLast() {
             try checkCancellationPeriodically()
-            if let element = node as? Element {
-                switch element.tagNameNormal() {
+            if case .element(let tag, _, _) = doc.nodes[Int(node)].kind {
+                switch tag {
                 case "script": foundScript = true
                 case "style": foundStyle = true
                 case "template": foundTemplate = true
                 default: break
                 }
             }
-            let children = node.getChildNodes()
-            guard children.isEmpty || depth <= Self.maximumRenderDepth else {
+            let firstChild = doc.nodes[Int(node)].firstChild
+            guard firstChild < 0 || depth <= Self.maximumRenderDepth else {
                 throw HTMLToMarkdownConversionError.domDepthExceeded(Self.maximumRenderDepth)
             }
-            for child in children {
+            var child = firstChild
+            while child >= 0 {
                 pending.append((child, depth + 1))
+                child = doc.nodes[Int(child)].nextSibling
             }
         }
 
-        // 若 `root` 为 `<body>` 且仍有未命中的不安全标签，仅扫描 `document` 中除 `root` 外的分支（如 `<head>`）。
-        if root !== document, !(foundScript && foundStyle && foundTemplate) {
-            var extra: [Node] = [document]
+        if root != 0, !(foundScript && foundStyle && foundTemplate) {
+            var extra: [Int32] = [0]
             while let node = extra.popLast() {
                 try checkCancellationPeriodically()
-                if node === root { continue }
-                if let element = node as? Element {
-                    switch element.tagNameNormal() {
+                if node == root { continue }
+                if case .element(let tag, _, _) = doc.nodes[Int(node)].kind {
+                    switch tag {
                     case "script": foundScript = true
                     case "style": foundStyle = true
                     case "template": foundTemplate = true
@@ -122,8 +129,10 @@ final class HTMLToMarkdownDOMRenderer {
                     }
                     if foundScript && foundStyle && foundTemplate { break }
                 }
-                for child in node.getChildNodes() where child !== root {
-                    extra.append(child)
+                var child = doc.nodes[Int(node)].firstChild
+                while child >= 0 {
+                    if child != root { extra.append(child) }
+                    child = doc.nodes[Int(child)].nextSibling
                 }
             }
         }
@@ -133,92 +142,91 @@ final class HTMLToMarkdownDOMRenderer {
         if foundTemplate { appendWarning(.droppedUnsafeElement("template")) }
     }
 
-    private func renderNode(_ node: Node, context: HTMLToMarkdownRenderContext) throws -> String {
-        if let text = node as? TextNode {
-            return renderTextNode(text, context: context)
-        }
-
-        if let data = node as? DataNode {
-            return context == .preformatted ? data.getWholeData() : ""
-        }
-
-        try checkCancellationPeriodically()
-
-        guard let element = node as? Element else {
+    private func renderNode(_ node: Int32, context: HTMLToMarkdownRenderContext) throws -> String {
+        switch doc.nodes[Int(node)].kind {
+        case .text(let text):
+            return renderText(text, context: context)
+        case .data(let raw):
+            return context == .preformatted ? raw : ""
+        case .document:
             return try renderChildren(of: node, context: context)
-        }
-
-        let tagName = element.tagNameNormal()
-
-        switch tagName {
-        case "script", "style", "template":
-            appendWarning(.droppedUnsafeElement(tagName))
-            return ""
-        case "head", "meta", "link", "base", "title":
-            return ""
-        case "h1", "h2", "h3", "h4", "h5", "h6":
-            let level = Int(tagName.dropFirst()) ?? 1
-            let text = try renderInlineChildren(of: element)
-            return block(String(repeating: "#", count: level) + " " + text)
-        case "p":
-            return block(try renderInlineChildren(of: element))
-        case "br":
-            // A literal break also survives inline whitespace normalization in table cells.
-            return "<br>"
-        case "hr":
-            return block("---")
-        case "strong", "b":
-            return try wrapInline("**", childrenOf: element)
-        case "em", "i":
-            return try wrapInline("*", childrenOf: element)
-        case "del", "s", "strike":
-            return try wrapInline("~~", childrenOf: element)
-        case "code":
-            if element.parent()?.nodeName().lowercased() == "pre" {
-                return rawText(in: element)
+        case .element(let tagName, _, _):
+            try checkCancellationPeriodically()
+            switch tagName {
+            case "script", "style", "template":
+                appendWarning(.droppedUnsafeElement(tagName))
+                return ""
+            case "head", "meta", "link", "base", "title":
+                return ""
+            case "h1", "h2", "h3", "h4", "h5", "h6":
+                let level = Int(tagName.dropFirst()) ?? 1
+                let text = try renderInlineChildren(of: node)
+                return block(String(repeating: "#", count: level) + " " + text)
+            case "p":
+                return block(try renderInlineChildren(of: node))
+            case "br":
+                return "<br>"
+            case "hr":
+                return block("---")
+            case "strong", "b":
+                return try wrapInline("**", childrenOf: node)
+            case "em", "i":
+                return try wrapInline("*", childrenOf: node)
+            case "del", "s", "strike":
+                return try wrapInline("~~", childrenOf: node)
+            case "code":
+                let parentIdx = doc.nodes[Int(node)].parent
+                if parentIdx >= 0, doc.tagName(of: parentIdx) == "pre" {
+                    return rawText(in: node)
+                }
+                return inlineCode(rawText(in: node))
+            case "pre":
+                return fencedCodeBlock(for: node)
+            case "a":
+                return try link(for: node)
+            case "img":
+                return image(for: node)
+            case "ul":
+                return block(try renderList(node, ordered: false))
+            case "ol":
+                return block(try renderList(node, ordered: true))
+            case "li":
+                return try renderInlineChildren(of: node)
+            case "blockquote":
+                return block(blockquote(try renderChildren(of: node, context: .normal)))
+            case "table":
+                return block(try renderTable(node))
+            case "thead", "tbody", "tfoot", "tr", "th", "td":
+                return try renderInlineChildren(of: node)
+            case "input":
+                return inputFallback(for: node)
+            case "textarea", "select", "button", "label", "option":
+                return try renderInlineChildren(of: node)
+            case "iframe", "video", "audio", "canvas", "svg":
+                return try unsupportedMediaFallback(for: node, tagName: tagName)
+            default:
+                return escapeLineStartMarkers(in: try renderChildren(of: node, context: context))
             }
-            return inlineCode(rawText(in: element))
-        case "pre":
-            return fencedCodeBlock(for: element)
-        case "a":
-            return try link(for: element)
-        case "img":
-            return image(for: element)
-        case "ul":
-            return block(try renderList(element, ordered: false))
-        case "ol":
-            return block(try renderList(element, ordered: true))
-        case "li":
-            return try renderInlineChildren(of: element)
-        case "blockquote":
-            return block(blockquote(try renderChildren(of: element, context: .normal)))
-        case "table":
-            return block(try renderTable(element))
-        case "thead", "tbody", "tfoot", "tr", "th", "td":
-            return try renderInlineChildren(of: element)
-        case "input":
-            return inputFallback(for: element)
-        case "textarea", "select", "button", "label", "option":
-            return try renderInlineChildren(of: element)
-        case "iframe", "video", "audio", "canvas", "svg":
-            return try unsupportedMediaFallback(for: element, tagName: tagName)
-        default:
-            return escapeLineStartMarkers(in: try renderChildren(of: element, context: context))
         }
     }
 
-    private func renderChildren(of node: Node, context: HTMLToMarkdownRenderContext) throws -> String {
+    private func renderChildren(of node: Int32, context: HTMLToMarkdownRenderContext) throws -> String {
         var parts: [String] = []
-        for child in node.getChildNodes() {
+        var child = doc.nodes[Int(node)].firstChild
+        while child >= 0 {
             try checkCancellationPeriodically()
             let rendered = try renderNode(child, context: context)
-            guard !rendered.isEmpty else { continue }
-            if context != .preformatted, let previous = parts.last,
-               needsEmphasisSeparator(between: previous, and: rendered) {
-                parts.append("<!-- -->")
+            if !rendered.isEmpty {
+                if context != .preformatted, let previous = parts.last,
+                   needsEmphasisSeparator(between: previous, and: rendered) {
+                    parts.append("<!-- -->")
+                }
+                parts.append(rendered)
             }
-            parts.append(rendered)
+            child = doc.nodes[Int(child)].nextSibling
         }
+        if parts.isEmpty { return "" }
+        if parts.count == 1 { return parts[0] }
         return parts.joined()
     }
 
@@ -227,8 +235,6 @@ final class HTMLToMarkdownDOMRenderer {
         let closes = tail == "*" || tail == "~"
         let opens = head == "*" || head == "~"
         if closes && tail == head { return true }
-        // CommonMark's delimiter flanks depend on the rendered neighbors,
-        // including text emitted by transparent elements such as spans.
         if opens && preventsDelimiter(inside: right.unicodeScalars.drop { $0 == head }.first, outside: tail) {
             return true
         }
@@ -244,36 +250,30 @@ final class HTMLToMarkdownDOMRenderer {
     private static let cachedPunctuationCharacterSet = CharacterSet.punctuationCharacters
 
     private func isDelimiterPunctuation(_ scalar: Unicode.Scalar) -> Bool {
-        // CommonMark adds ASCII symbols to the Unicode punctuation classes.
         switch scalar.value {
         case 33...47, 58...64, 91...96, 123...126: return true
         default: return Self.cachedPunctuationCharacterSet.contains(scalar)
         }
     }
 
-    private func renderInlineChildren(of node: Node) throws -> String {
+    private func renderInlineChildren(of node: Int32) throws -> String {
         let rendered = collapseInlineWhitespace(try renderChildren(of: node, context: .normal))
-        // A Markdown block marker can be split across adjacent inline DOM nodes
-        // (for example `<span>1</span>. item`). Protect the combined visible
-        // text as well as each individual text node.
         return escapeLineStartMarkers(in: rendered)
     }
 
-    private func renderTextNode(_ textNode: TextNode, context: HTMLToMarkdownRenderContext) -> String {
-        let text = textNode.getWholeText()
+    private func renderText(_ text: String, context: HTMLToMarkdownRenderContext) -> String {
         if context == .preformatted {
             return text
         }
 
         let collapsed = collapseWhitespaceRuns(text)
-        // collapseWhitespaceRuns 已把所有连续空白折叠为单个 ASCII 空格，因此纯空白结果只可能是 "" 或 " "。
         if collapsed.isEmpty { return "" }
         if collapsed == " " { return " " }
 
         return escapeMarkdownText(collapsed, context: context)
     }
 
-    private func link(for element: Element) throws -> String {
+    private func link(for element: Int32) throws -> String {
         let label = try renderInlineChildren(of: element)
         let href = resolvedAttribute("href", for: element)
         guard !href.isEmpty else {
@@ -285,7 +285,7 @@ final class HTMLToMarkdownDOMRenderer {
         return "[\(visibleLabel)](\(escapeMarkdownDestination(href))\(markdownTitle(title)))"
     }
 
-    private func image(for element: Element) -> String {
+    private func image(for element: Int32) -> String {
         let source = resolvedAttribute("src", for: element)
         guard !source.isEmpty else {
             appendWarning(.unsupportedElement("img"))
@@ -297,10 +297,10 @@ final class HTMLToMarkdownDOMRenderer {
         return "![\(alt)](\(escapeMarkdownDestination(source))\(markdownTitle(title)))"
     }
 
-    private func inputFallback(for element: Element) -> String {
+    private func inputFallback(for element: Int32) -> String {
         let type = attribute("type", for: element).lowercased()
         if type == "checkbox" {
-            return element.hasAttr("checked") ? "[x] " : "[ ] "
+            return doc.hasAttribute("checked", on: element) ? "[x] " : "[ ] "
         }
 
         if let value = firstNonEmptyAttribute(["value", "placeholder", "aria-label"], for: element) {
@@ -310,7 +310,7 @@ final class HTMLToMarkdownDOMRenderer {
         return ""
     }
 
-    private func unsupportedMediaFallback(for element: Element, tagName: String) throws -> String {
+    private func unsupportedMediaFallback(for element: Int32, tagName: String) throws -> String {
         if let source = firstNonEmptyResolvedAttribute(["src", "poster", "href"], for: element) {
             let label = firstNonEmptyAttribute(["title", "aria-label", "alt"], for: element) ?? source
             appendWarning(.unsupportedElement(tagName))
@@ -327,7 +327,7 @@ final class HTMLToMarkdownDOMRenderer {
         return ""
     }
 
-    private func fencedCodeBlock(for pre: Element) -> String {
+    private func fencedCodeBlock(for pre: Int32) -> String {
         let codeElement = firstChildElement(named: "code", in: pre)
         let language = languageHint(from: codeElement ?? pre)
         let code = rawText(in: codeElement ?? pre).trimmingCharacters(in: .newlines)
@@ -344,36 +344,48 @@ final class HTMLToMarkdownDOMRenderer {
         return "\(fence)\(body)\(fence)"
     }
 
-    private func rawText(in node: Node) -> String {
-        if let text = node as? TextNode {
-            return text.getWholeText()
-        }
-
-        if let data = node as? DataNode {
-            return data.getWholeData()
-        }
-
-        return node.getChildNodes()
-            .map { rawText(in: $0) }
-            .joined()
+    private func rawText(in node: Int32) -> String {
+        var out = ""
+        appendRawText(in: node, into: &out)
+        return out
     }
 
-    private func renderList(_ list: Element, ordered: Bool) throws -> String {
+    private func appendRawText(in node: Int32, into out: inout String) {
+        switch doc.nodes[Int(node)].kind {
+        case .text(let s), .data(let s):
+            out.append(s)
+        case .document, .element:
+            var child = doc.nodes[Int(node)].firstChild
+            while child >= 0 {
+                appendRawText(in: child, into: &out)
+                child = doc.nodes[Int(child)].nextSibling
+            }
+        }
+    }
+
+    private func renderList(_ list: Int32, ordered: Bool) throws -> String {
         try cancellation.check()
         let rawStart = attribute("start", for: list)
         let requestedStart = Int(rawStart)
-        let maximumMarker = 999_999_999 // CommonMark ordered markers allow 1–9 digits.
+        let maximumMarker = 999_999_999
         let oversizedStart = (requestedStart ?? 1) > maximumMarker
             || (requestedStart == nil && rawStart.utf8.count > 9 && rawStart.utf8.allSatisfy { (48...57).contains($0) })
         if ordered, oversizedStart { appendWarning(.orderedListStartOutOfRange) }
         let start = ordered && !oversizedStart ? max(requestedStart ?? 1, 1) : 1
-        let items = list.getChildNodes().compactMap { $0 as? Element }.filter { $0.tagNameNormal() == "li" }
-        var lines: [String] = []
 
+        var items: [Int32] = []
+        var child = doc.nodes[Int(list)].firstChild
+        while child >= 0 {
+            if doc.tagName(of: child) == "li" {
+                items.append(child)
+            }
+            child = doc.nodes[Int(child)].nextSibling
+        }
+
+        var lines: [String] = []
+        lines.reserveCapacity(items.count)
         for (offset, item) in items.enumerated() {
             try cancellation.check()
-            // Later marker numbers do not set the rendered list's ordinal;
-            // reuse the valid start when incrementing would exceed Markdown's limit.
             let number = offset <= maximumMarker - start ? start + offset : start
             let marker = ordered ? "\(number). " : "+ "
             let renderedItem = try renderListItem(item, marker: marker)
@@ -385,27 +397,30 @@ final class HTMLToMarkdownDOMRenderer {
         return lines.joined(separator: "\n")
     }
 
-    private func renderListItem(_ item: Element, marker: String) throws -> String {
+    private func renderListItem(_ item: Int32, marker: String) throws -> String {
         let taskMarker = taskListMarker(in: item)
         var mainFragments: [String] = []
         var nestedLists: [String] = []
         var skippedTaskInput = false
 
-        for child in item.getChildNodes() {
-            if let childElement = child as? Element {
-                let tagName = childElement.tagNameNormal()
+        var child = doc.nodes[Int(item)].firstChild
+        while child >= 0 {
+            if let tagName = doc.tagName(of: child) {
                 if tagName == "ul" || tagName == "ol" {
-                    nestedLists.append(try renderList(childElement, ordered: tagName == "ol"))
+                    nestedLists.append(try renderList(child, ordered: tagName == "ol"))
+                    child = doc.nodes[Int(child)].nextSibling
                     continue
                 }
 
-                if !skippedTaskInput, tagName == "input", isCheckbox(childElement) {
+                if !skippedTaskInput, tagName == "input", isCheckbox(child) {
                     skippedTaskInput = true
+                    child = doc.nodes[Int(child)].nextSibling
                     continue
                 }
             }
 
             mainFragments.append(try renderNode(child, context: .normal))
+            child = doc.nodes[Int(child)].nextSibling
         }
 
         var main = collapseInlineWhitespacePreservingFences(mainFragments.joined())
@@ -432,28 +447,28 @@ final class HTMLToMarkdownDOMRenderer {
         return outputLines.joined(separator: "\n")
     }
 
-    private func taskListMarker(in item: Element) -> String? {
-        for child in item.getChildNodes() {
-            if let text = child as? TextNode,
-               text.getWholeText().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    private func taskListMarker(in item: Int32) -> String? {
+        var child = doc.nodes[Int(item)].firstChild
+        while child >= 0 {
+            if case .text(let s) = doc.nodes[Int(child)].kind,
+               s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                child = doc.nodes[Int(child)].nextSibling
                 continue
             }
 
-            guard let element = child as? Element,
-                  element.tagNameNormal() == "input",
-                  isCheckbox(element) else {
+            guard doc.tagName(of: child) == "input", isCheckbox(child) else {
                 return nil
             }
 
-            return element.hasAttr("checked") ? "[x] " : "[ ] "
+            return doc.hasAttribute("checked", on: child) ? "[x] " : "[ ] "
         }
 
         return nil
     }
 
-    private func renderTable(_ table: Element) throws -> String {
+    private func renderTable(_ table: Int32) throws -> String {
         try cancellation.check()
-        var cellRows: [[Element]] = []
+        var cellRows: [[Int32]] = []
         var columnCount = 0
         for row in tableRows(in: table) {
             try cancellation.check()
@@ -469,8 +484,6 @@ final class HTMLToMarkdownDOMRenderer {
             return ""
         }
 
-        // Reserve the whole table, including its separator row, before
-        // rendering nested cells or allocating any padding.
         let limit = max(0, options.inputBudget.maximumRenderedTableCells)
         let remaining = limit - renderedTableCellCount
         guard cellRows.count + 1 <= remaining / columnCount else {
@@ -495,17 +508,16 @@ final class HTMLToMarkdownDOMRenderer {
         return markdown
     }
 
-    private func tableRows(in table: Element) -> [Element] {
-        // 直接按 DOM 前序收集属于当前 table 的 tr，遇到嵌套 table 立刻剪枝，
-        // 避免 `table.select("tr")` CSS 解析与对每行回溯祖先。
-        var rows: [Element] = []
-        var stack: [Element] = []
-        let initialChildren = table.children().array()
-        for child in initialChildren.reversed() {
-            stack.append(child)
+    private func tableRows(in table: Int32) -> [Int32] {
+        var rows: [Int32] = []
+        var stack: [Int32] = []
+        var c = doc.nodes[Int(table)].lastChild
+        while c >= 0 {
+            if doc.tagName(of: c) != nil { stack.append(c) }
+            c = doc.nodes[Int(c)].prevSibling
         }
         while let element = stack.popLast() {
-            let tag = element.tagNameNormal()
+            guard let tag = doc.tagName(of: element) else { continue }
             if tag == "table" {
                 continue
             }
@@ -513,23 +525,29 @@ final class HTMLToMarkdownDOMRenderer {
                 rows.append(element)
                 continue
             }
-            let children = element.children().array()
-            for child in children.reversed() {
-                stack.append(child)
+            var child = doc.nodes[Int(element)].lastChild
+            while child >= 0 {
+                if doc.tagName(of: child) != nil { stack.append(child) }
+                child = doc.nodes[Int(child)].prevSibling
             }
         }
         return rows
     }
 
-    private func tableCells(in row: Element) -> [Element] {
-        row.children().filter { child in
-            let tagName = child.tagNameNormal()
-            return tagName == "th" || tagName == "td"
+    private func tableCells(in row: Int32) -> [Int32] {
+        var cells: [Int32] = []
+        var child = doc.nodes[Int(row)].firstChild
+        while child >= 0 {
+            if let tag = doc.tagName(of: child), tag == "th" || tag == "td" {
+                cells.append(child)
+            }
+            child = doc.nodes[Int(child)].nextSibling
         }
+        return cells
     }
 
-    private func renderTableCell(_ cell: Element) throws -> String {
-        if cell.hasAttr("rowspan") || cell.hasAttr("colspan") {
+    private func renderTableCell(_ cell: Int32) throws -> String {
+        if doc.hasAttribute("rowspan", on: cell) || doc.hasAttribute("colspan", on: cell) {
             appendWarning(.flattenedTableSpan)
         }
 
@@ -537,9 +555,9 @@ final class HTMLToMarkdownDOMRenderer {
         return escapeTableCell(rendered)
     }
 
-    private func tableAlignment(_ cell: Element) -> String? {
+    private func tableAlignment(_ cell: Int32) -> String? {
         let align = attribute("align", for: cell).lowercased()
-        if ["left", "center", "right"].contains(align) {
+        if align == "left" || align == "center" || align == "right" {
             return align
         }
 
@@ -591,7 +609,7 @@ final class HTMLToMarkdownDOMRenderer {
             .joined(separator: "\n")
     }
 
-    private func wrapInline(_ marker: String, childrenOf node: Node) throws -> String {
+    private func wrapInline(_ marker: String, childrenOf node: Int32) throws -> String {
         let rendered = collapseWhitespaceRuns(try renderChildren(of: node, context: .normal))
         let content = rendered.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty else { return rendered }
@@ -602,8 +620,6 @@ final class HTMLToMarkdownDOMRenderer {
 
     private func normalizeDocumentMarkdown(_ markdown: String) -> String {
         guard !markdown.isEmpty else { return "" }
-        // 单遍 UTF-8 物理行切分（处理 \r\n、\r、\n），延迟写出上一行分隔符，
-        // 消除两次整串 replacingOccurrences 与 components(separatedBy:) 数组分配。
         let utf8 = markdown.utf8
         let endIdx = utf8.endIndex
         var lineStart = utf8.startIndex
@@ -632,7 +648,6 @@ final class HTMLToMarkdownDOMRenderer {
                 curLine = rawLine
                 curProtected = true
             } else if containsLiteralBR(rawLine), isBareBRLine(rawLine) {
-                // On its own line a bare tag becomes an HTML block in CommonMark.
                 curLine = rawLine
                 appendCommentSuffix = true
                 curProtected = false
@@ -900,7 +915,6 @@ final class HTMLToMarkdownDOMRenderer {
         var mutable = text
         let escaped: String = mutable.withUTF8 { bytes in
             let count = bytes.count
-            // 快速预检：无特殊 Markdown 标点且无 `www.`/`WWW.` 时零拷贝直接返回原串。
             var needsWork = false
             var wRun = 0
             for i in 0..<count {
@@ -923,7 +937,6 @@ final class HTMLToMarkdownDOMRenderer {
             }
             guard needsWork else { return text }
 
-            // 单遍 UTF-8 合并完成 Markdown 标点转义、@ 邮箱注释阻断与 www. 自动链接转义。
             var out: [UInt8] = []
             out.reserveCapacity(count + 16)
             var run = 0
@@ -931,9 +944,6 @@ final class HTMLToMarkdownDOMRenderer {
                 let b = bytes[i]
                 switch b {
                 case UInt8(ascii: "@"):
-                    // Split GFM email autolinks with a zero-text CommonMark HTML
-                    // comment. The vendored MarkdownUI renderer intentionally
-                    // ignores comments just like cmark's HTML renderer.
                     out.append(contentsOf: "@<!-- -->".utf8)
                     run = 0
                 case UInt8(ascii: "\\"), UInt8(ascii: "["), UInt8(ascii: "]"),
@@ -973,8 +983,6 @@ final class HTMLToMarkdownDOMRenderer {
             .replacingOccurrences(of: "|", with: "\\|")
     }
 
-    // 行首标记转义的 5 个模式是编译期常量：Foundation 的 regularExpression
-    // 选项每次搜索都会重建 NSRegularExpression，预编译后同一引擎同一语义。
     private static let orderedListMarkerRegex = try! NSRegularExpression(pattern: #"^( {0,3})\d{1,9}[.)](?=\s)"#)
     private static let lineStartMarkerRegexes = [
         try! NSRegularExpression(pattern: #"^( {0,3})#{1,6}(?=\s|$)"#),
@@ -984,9 +992,6 @@ final class HTMLToMarkdownDOMRenderer {
     ]
 
     func escapeLineStartMarkers(in text: String) -> String {
-        // O(1) 首字节快速早退：全部 5 条行首正则均以 ^( {0,3}) 开头，紧随首字符只可能是
-        // '#'、'>'、'-'、'+'、'*'、'_'、ASCII 数字 '0'...'9'，或非 ASCII（如全角数字 \d）。
-        // 同时定位首个 UTF-8 换行字节（兼容 LF 与 CRLF）并检查其后是否还有非空白正文。
         var mutable = text
         let scan: (mayMatch: Bool, firstBreakUTF8: Int?, hasTrailingNonWhitespace: Bool) = mutable.withUTF8 { bytes in
             let count = bytes.count
@@ -1011,7 +1016,6 @@ final class HTMLToMarkdownDOMRenderer {
             }
             guard mayMatch else { return (false, nil, false) }
 
-            // 查找首行末尾换行符（0x0A 或 0x0D），把该换行字节本身保留在切片末尾供 (?=\s) 匹配。
             var lineBreakIndex: Int?
             var j = i
             while j < count {
@@ -1025,8 +1029,6 @@ final class HTMLToMarkdownDOMRenderer {
             guard let br = lineBreakIndex else {
                 return (true, nil, false)
             }
-            // 检查换行后是否存在任何非空白内容：若仅含 ASCII/Unicode 空白，水平分割线正则仍须检查整串；
-            // 若存在真实非空白正文，整串匹配 `... \s*$` 的水平分割线正则必不匹配，直接跳过。
             var k = br + 1
             var hasNonWS = false
             while k < count {
@@ -1049,8 +1051,6 @@ final class HTMLToMarkdownDOMRenderer {
 
         guard scan.mayMatch else { return text }
 
-        // 若有后续换行：保留首个换行字节（br + 1）供 (?=\s) 精准匹配 "1.\n" / "-\n"，
-        // 避免对 500KB 多行子树整串 UTF-16 桥接；同时在有后续非空白时跳过末条水平分割线正则。
         let prefixEndIndex: String.Index
         if let br = scan.firstBreakUTF8 {
             prefixEndIndex = text.utf8.index(text.startIndex, offsetBy: br + 1)
@@ -1140,7 +1140,7 @@ final class HTMLToMarkdownDOMRenderer {
             .joined(separator: "\n")
     }
 
-    private func languageHint(from element: Element?) -> String? {
+    private func languageHint(from element: Int32?) -> String? {
         guard let element else { return nil }
 
         for attributeName in ["data-language", "data-lang"] {
@@ -1162,37 +1162,44 @@ final class HTMLToMarkdownDOMRenderer {
         return nil
     }
 
-    private func firstChildElement(named tagName: String, in element: Element) -> Element? {
-        element.children().first { $0.tagNameNormal() == tagName }
+    private func firstChildElement(named tagName: String, in element: Int32) -> Int32? {
+        var child = doc.nodes[Int(element)].firstChild
+        while child >= 0 {
+            if doc.tagName(of: child) == tagName { return child }
+            child = doc.nodes[Int(child)].nextSibling
+        }
+        return nil
     }
 
-    private func isCheckbox(_ element: Element) -> Bool {
+    private func isCheckbox(_ element: Int32) -> Bool {
         attribute("type", for: element).lowercased() == "checkbox"
     }
 
-    private func attribute(_ name: String, for element: Element) -> String {
-        (try? element.attr(name)) ?? ""
+    private func attribute(_ name: String, for element: Int32) -> String {
+        doc.attribute(name, on: element) ?? ""
     }
 
-    private func resolvedAttribute(_ name: String, for element: Element) -> String {
-        if options.baseURL != nil || !element.getBaseUri().isEmpty {
-            let absolute = (try? element.attr("abs:\(name)")) ?? ""
-            if !absolute.isEmpty {
-                return absolute
+    private func resolvedAttribute(_ name: String, for element: Int32) -> String {
+        guard let rawAttr = doc.attribute(name, on: element) else { return "" }
+        let raw = rawAttr.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let base = effectiveBaseURL {
+            if raw.isEmpty {
+                return base.absoluteString
             }
-            return attribute(name, for: element)
+            if let resolved = URL(string: raw, relativeTo: base)?.absoluteURL.absoluteString {
+                return resolved
+            }
+            return raw
         }
-        let raw = attribute(name, for: element)
-        if raw.utf8.contains(UInt8(ascii: ":")) {
-            let absolute = (try? element.attr("abs:\(name)")) ?? ""
-            if !absolute.isEmpty {
-                return absolute
-            }
+        if raw.utf8.contains(UInt8(ascii: ":")),
+           let url = URL(string: raw),
+           url.scheme != nil {
+            return url.absoluteString
         }
         return raw
     }
 
-    private func firstNonEmptyAttribute(_ names: [String], for element: Element) -> String? {
+    private func firstNonEmptyAttribute(_ names: [String], for element: Int32) -> String? {
         for name in names {
             let value = attribute(name, for: element)
             if !value.isEmpty { return value }
@@ -1200,7 +1207,7 @@ final class HTMLToMarkdownDOMRenderer {
         return nil
     }
 
-    private func firstNonEmptyResolvedAttribute(_ names: [String], for element: Element) -> String? {
+    private func firstNonEmptyResolvedAttribute(_ names: [String], for element: Int32) -> String? {
         for name in names {
             let value = resolvedAttribute(name, for: element)
             if !value.isEmpty { return value }
