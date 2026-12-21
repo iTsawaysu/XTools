@@ -14,6 +14,10 @@ extension DiffAlignedRow {
             )
         }
 
+        if let ascii = try inlineSegmentsASCII(left: left, right: right, cancellation: cancellation) {
+            return ascii
+        }
+
         let leftScalars = Array(left.unicodeScalars)
         let rightScalars = Array(right.unicodeScalars)
 
@@ -174,6 +178,105 @@ extension DiffAlignedRow {
         }
 
         return table
+    }
+
+    private static func inlineSegmentsASCII(
+        left: String,
+        right: String,
+        cancellation: CancellationChecker
+    ) throws -> (left: [DiffTextSegment], right: [DiffTextSegment])? {
+        var lMut = left
+        var rMut = right
+        let lIsASCII = lMut.withUTF8 { $0.allSatisfy { $0 < 0x80 } }
+        guard lIsASCII else { return nil }
+        let rIsASCII = rMut.withUTF8 { $0.allSatisfy { $0 < 0x80 } }
+        guard rIsASCII else { return nil }
+
+        let lb = Array(left.utf8)
+        let rb = Array(right.utf8)
+        if lb.isEmpty { return ([], [DiffTextSegment(text: right, kind: .added)]) }
+        if rb.isEmpty { return ([DiffTextSegment(text: left, kind: .removed)], []) }
+
+        var prefix = 0
+        let minLen = min(lb.count, rb.count)
+        while prefix < minLen && lb[prefix] == rb[prefix] {
+            if (prefix & 255) == 0 { try cancellation.check() }
+            prefix += 1
+        }
+        var suffix = 0
+        let maxSuffix = minLen - prefix
+        while suffix < maxSuffix && lb[lb.count - suffix - 1] == rb[rb.count - suffix - 1] {
+            if (suffix & 255) == 0 { try cancellation.check() }
+            suffix += 1
+        }
+
+        var leftSegments: [DiffTextSegment] = []
+        var rightSegments: [DiffTextSegment] = []
+        if prefix > 0 {
+            let p = String(decoding: lb[0..<prefix], as: UTF8.self)
+            leftSegments.append(DiffTextSegment(text: p, kind: .unchanged))
+            rightSegments.append(DiffTextSegment(text: p, kind: .unchanged))
+        }
+
+        let lMidEnd = lb.count - suffix
+        let rMidEnd = rb.count - suffix
+        let lMid = Array(lb[prefix..<lMidEnd])
+        let rMid = Array(rb[prefix..<rMidEnd])
+
+        if lMid.isEmpty {
+            append(String(decoding: rMid, as: UTF8.self), kind: .added, to: &rightSegments)
+        } else if rMid.isEmpty {
+            append(String(decoding: lMid, as: UTF8.self), kind: .removed, to: &leftSegments)
+        } else {
+            let maxInlineDiffCells = 120_000
+            let rectFitsBudget = lMid.count <= maxInlineDiffCells / max(1, rMid.count)
+            let workLimit: Int? = rectFitsBudget ? nil : maxInlineDiffCells
+            do {
+                let myersOps = try LinearMyersDiff.diff(
+                    left: lMid,
+                    right: rMid,
+                    maxWorkUnits: workLimit,
+                    cancellation: cancellation
+                )
+                var operations: [InlineDiffOperation] = []
+                operations.reserveCapacity(myersOps.count)
+                for op in myersOps {
+                    switch op {
+                    case let .equal(leftRange, _):
+                        operations.append(.unchanged(String(decoding: lMid[leftRange], as: UTF8.self)))
+                    case let .removed(range):
+                        operations.append(.removed(String(decoding: lMid[range], as: UTF8.self)))
+                    case let .added(range):
+                        operations.append(.added(String(decoding: rMid[range], as: UTF8.self)))
+                    }
+                }
+                for operation in try cleanupInlineOperations(operations, cancellation: cancellation) {
+                    switch operation {
+                    case .unchanged(let text):
+                        append(text, kind: .unchanged, to: &leftSegments)
+                        append(text, kind: .unchanged, to: &rightSegments)
+                    case .removed(let text):
+                        append(text, kind: .removed, to: &leftSegments)
+                    case .added(let text):
+                        append(text, kind: .added, to: &rightSegments)
+                    case .changed(let text):
+                        append(text, kind: .removed, to: &leftSegments)
+                        append(text, kind: .added, to: &rightSegments)
+                    }
+                }
+            } catch LinearMyersBudgetExceeded.exceeded {
+                append(String(decoding: lMid, as: UTF8.self), kind: .removed, to: &leftSegments)
+                append(String(decoding: rMid, as: UTF8.self), kind: .added, to: &rightSegments)
+            }
+        }
+
+        if suffix > 0 {
+            let s = String(decoding: lb[lMidEnd..<lb.count], as: UTF8.self)
+            append(s, kind: .unchanged, to: &leftSegments)
+            append(s, kind: .unchanged, to: &rightSegments)
+        }
+
+        return (leftSegments, rightSegments)
     }
 
     private static func scalarText<S: Sequence>(_ scalars: S) -> String where S.Element == Unicode.Scalar {

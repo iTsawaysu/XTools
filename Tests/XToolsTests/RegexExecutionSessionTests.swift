@@ -129,7 +129,7 @@ struct RegexExecutionSessionTests {
         let session = RegexExecutionSession()
         let text = String(repeating: "A", count: 50_000) + "C"
 
-        session.run(pattern: "(A+)+B", text: text, flags: "g")
+        session.run(pattern: #"(A+)+\1B"#, text: text, flags: "g")
         #expect(session.state == .running)
         try await waitUntil { session.state.error != nil }
 

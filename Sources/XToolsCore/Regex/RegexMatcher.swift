@@ -319,6 +319,179 @@ public enum RegexMatcher {
         return lines.joined(separator: "\n")
     }
 
+    private static func tryRustMatches(
+        pattern: String,
+        text: String,
+        flags: String,
+        budget: Budget,
+        cancelMatching: @escaping @Sendable () -> Bool
+    ) throws -> [Match]? {
+        if cancelMatching() { throw CancellationError() }
+        // Respect explicit custom ICU step/stack budgets when callers tighten them for limit testing
+        if budget.matchTimeLimit != Budget.standard.matchTimeLimit
+            || budget.backtrackStackLimitBytes != Budget.standard.backtrackStackLimitBytes {
+            return nil
+        }
+        // ICU DOTALL (s) treats CRLF as a single '.' unit; delegate only when 's' flag AND '\r' are both present.
+        if flags.contains("s") && text.utf8.contains(0x0D) {
+            return nil
+        }
+        let res = RustCoreBridge.regexAnalyze(
+            pattern: pattern,
+            flags: flags,
+            text: text,
+            maxMatches: budget.maxMatchCount,
+            maxCaptures: budget.maxCaptureCount
+        )
+        if res.code == -1 || cancelMatching() { throw CancellationError() }
+        if res.code == 3 { throw MatcherError.matchCountLimitExceeded }
+        if res.code == 4 { throw MatcherError.captureCountLimitExceeded }
+        guard res.code == 0, res.data.count >= 16 else { return nil }
+
+        let utf8Count = text.utf8.count
+        // Pure ASCII without CR guarantees byteOffset == utf16Offset == Character offset (CRLF is 1 Character!).
+        let isPureASCII = text.utf8.allSatisfy { $0 < 0x80 && $0 != 0x0D }
+
+        // Build exact byte -> (charOffset, utf16Offset, isCharBoundary) map when non-ASCII or CR is present
+        var charByByte: [Int] = []
+        var utf16ByByte: [Int] = []
+        var isCharBoundary: [Bool] = []
+        if !isPureASCII {
+            charByByte = [Int](repeating: 0, count: utf8Count + 1)
+            utf16ByByte = [Int](repeating: 0, count: utf8Count + 1)
+            isCharBoundary = [Bool](repeating: false, count: utf8Count + 1)
+            var byteOff = 0
+            var charOff = 0
+            var u16Off = 0
+            for ch in text {
+                isCharBoundary[byteOff] = true
+                for scalar in ch.unicodeScalars {
+                    let sbLen = scalar.utf8.count
+                    let suLen = scalar.utf16.count
+                    for k in 0..<sbLen {
+                        charByByte[byteOff + k] = charOff
+                        utf16ByByte[byteOff + k] = u16Off
+                    }
+                    byteOff += sbLen
+                    u16Off += suLen
+                }
+                charOff += 1
+            }
+            isCharBoundary[utf8Count] = true
+            charByByte[utf8Count] = charOff
+            utf16ByByte[utf8Count] = u16Off
+        }
+
+        var textCopy = text
+        return try textCopy.withUTF8 { textBytes -> [Match]? in
+            return try res.data.withUnsafeBytes { raw -> [Match]? in
+                let matchCount = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self)))
+                let groupSlotCount = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 12, as: UInt32.self)))
+                var off = 16
+                var groupNames: [String] = []
+                groupNames.reserveCapacity(groupSlotCount)
+                for _ in 0..<groupSlotCount {
+                    guard off + 4 <= raw.count else { return nil }
+                    let nLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+                    off += 4
+                    guard off + nLen <= raw.count else { return nil }
+                    let nb = UnsafeBufferPointer(
+                        start: raw.baseAddress!.advanced(by: off).assumingMemoryBound(to: UInt8.self),
+                        count: nLen
+                    )
+                    groupNames.append(String(decoding: nb, as: UTF8.self))
+                    off += nLen
+                }
+
+                var matches: [Match] = []
+                matches.reserveCapacity(matchCount)
+                var resultUTF16Budget = 0
+
+                func sliceString(_ s: Int, _ e: Int) -> String {
+                    guard s < e, e <= textBytes.count else { return "" }
+                    let buf = UnsafeBufferPointer(start: textBytes.baseAddress!.advanced(by: s), count: e - s)
+                    return String(decoding: buf, as: UTF8.self)
+                }
+
+                for i in 0..<matchCount {
+                    if (i & 255) == 0, cancelMatching() { throw CancellationError() }
+                    guard off + 12 <= raw.count else { return nil }
+                    let mStart = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+                    let mEnd = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off + 4, as: UInt32.self)))
+                    let capCount = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off + 8, as: UInt32.self)))
+                    off += 12
+
+                    let mVal = sliceString(mStart, mEnd)
+                    let mU16Start = isPureASCII ? mStart : utf16ByByte[mStart]
+                    let mU16End = isPureASCII ? mEnd : utf16ByByte[mEnd]
+                    resultUTF16Budget += (mU16End - mU16Start)
+                    if resultUTF16Budget > budget.maxResultUTF16Length {
+                        throw MatcherError.resultSizeLimitExceeded
+                    }
+                    let mCharStart = isPureASCII ? mStart : charByByte[mStart]
+                    let mCharEnd = isPureASCII ? mEnd : charByByte[mEnd]
+                    let mPartial = !isPureASCII && (!isCharBoundary[mStart] || !isCharBoundary[mEnd])
+
+                    var captures: [Capture] = []
+                    var named: [Capture] = []
+                    captures.reserveCapacity(capCount)
+                    for _ in 0..<capCount {
+                        guard off + 12 <= raw.count else { return nil }
+                        let slot = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+                        let cStart = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off + 4, as: UInt32.self)))
+                        let cEnd = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off + 8, as: UInt32.self)))
+                        off += 12
+
+                        let cVal = sliceString(cStart, cEnd)
+                        let cU16Start = isPureASCII ? cStart : utf16ByByte[cStart]
+                        let cU16End = isPureASCII ? cEnd : utf16ByByte[cEnd]
+                        resultUTF16Budget += (cU16End - cU16Start)
+                        if resultUTF16Budget > budget.maxResultUTF16Length {
+                            throw MatcherError.resultSizeLimitExceeded
+                        }
+                        let cCharStart = isPureASCII ? cStart : charByByte[cStart]
+                        let cCharEnd = isPureASCII ? cEnd : charByByte[cEnd]
+                        let cPartial = !isPureASCII && (!isCharBoundary[cStart] || !isCharBoundary[cEnd])
+                        let cRange = NSRange(location: cU16Start, length: cU16End - cU16Start)
+
+                        captures.append(Capture(
+                            name: "\(slot)",
+                            value: cVal,
+                            start: cCharStart,
+                            end: cCharEnd,
+                            utf16Range: cRange,
+                            hasPartialCharacterBoundary: cPartial
+                        ))
+                        if slot >= 1 && slot <= groupNames.count {
+                            let gName = groupNames[slot - 1]
+                            if !gName.isEmpty {
+                                named.append(Capture(
+                                    name: gName,
+                                    value: cVal,
+                                    start: cCharStart,
+                                    end: cCharEnd,
+                                    utf16Range: cRange,
+                                    hasPartialCharacterBoundary: cPartial
+                                ))
+                            }
+                        }
+                    }
+
+                    matches.append(Match(
+                        value: mVal,
+                        index: mCharStart,
+                        end: mCharEnd,
+                        captures: captures,
+                        groups: named,
+                        utf16Range: NSRange(location: mU16Start, length: mU16End - mU16Start),
+                        hasPartialCharacterBoundary: mPartial
+                    ))
+                }
+                return matches
+            }
+        }
+    }
+
     private static let emptyStatistics = Statistics(
         matchCount: 0,
         captureCount: 0,
@@ -362,6 +535,18 @@ public enum RegexMatcher {
         budget: Budget,
         cancelMatching: @escaping @Sendable () -> Bool
     ) throws -> [Match] {
+        // Hybrid DFA fast path (Rust `regex`): linear time, immune to catastrophic backtracking.
+        // Returns nil on code == 2 (lookaround/backrefs/invalid pattern -> exact ICU diagnostics).
+        if let rustMatches = try tryRustMatches(
+            pattern: pattern,
+            text: text,
+            flags: flags,
+            budget: budget,
+            cancelMatching: cancelMatching
+        ) {
+            return rustMatches
+        }
+
         let patternUTF16 = Array(pattern.utf16)
         let textUTF16 = Array(text.utf16)
 
