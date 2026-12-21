@@ -13,7 +13,6 @@ final class CrontabToolWorkspaceModel: ObservableObject {
     @Published var expression = "*/5 * * * *"
     @Published var error: String?
     @Published var nextRuns: [Date] = []
-    /// 本次计算 nextRuns 的时间基准；相对时间（如「5 分钟后」）据此换算。
     @Published var generatedAt: Date?
     @Published var previewTimeZoneIdentifier: String?
     let debouncer = IndexDebouncer()
@@ -134,7 +133,6 @@ final class CrontabPageController: ToolPageController {
         var local = Calendar.current
         local.timeZone = TimeZone.current
         let calendar = local
-        // 跨时区和稀疏排期可能扫描数年。停靠、刷新和修改均使旧请求失效。
         calculation.runDetached {
             CronScheduler.nextRuns(expression, count: 5, after: reference, calendar: calendar)
         } publish: { [weak self] runs in
@@ -148,7 +146,6 @@ final class CrontabPageController: ToolPageController {
     }
 }
 
-/// 两端对齐的面板操作或同一条运行记录的本地与 UTC 时间。
 private final class CronPair: ToolSurface {
     let leading: NSView
     let trailing: NSView

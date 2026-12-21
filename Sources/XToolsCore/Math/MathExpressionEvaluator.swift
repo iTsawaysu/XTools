@@ -137,8 +137,6 @@ public enum MathExpressionEvaluator {
             case .invalidNumber:
                 return "表达式中的数字格式无效。"
             case .unknownIdentifier:
-                // 刻意不回显标识符：诊断不得把用户输入的片段带进文案
-                // （由 MathEvaluatorTests.everyMathErrorUsesSpecificFactualChineseCopy 锁定）。
                 return "表达式包含不支持的函数或常量。"
             case .unexpectedToken:
                 return "运算符或参数分隔符的位置无效。"
@@ -470,8 +468,6 @@ private struct TokenParser {
         let value = try parseExpression()
         if shouldCancel() { throw CancellationError() }
         guard position == tokens.count else {
-            // 多出来的若是右括号，「括号不匹配」比笼统的「分隔符位置无效」准确，
-            // 也与 `(1+2` 的诊断保持一致。
             if case .rightParen = tokens[position] {
                 throw MathExpressionEvaluator.MathError.mismatchedParentheses
             }

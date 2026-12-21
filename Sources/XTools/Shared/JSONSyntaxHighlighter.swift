@@ -1,14 +1,7 @@
 import AppKit
 import XToolsCore
 
-// MARK: - JSONSyntaxHighlighter
-
-/// Turns a (already pretty-printed) JSON string into a colored `AttributedString`
-/// using the shared content-only syntax palette: key / string / number /
-/// bool-null / punctuation. Pure presentation — does not validate or reformat.
 enum JSONSyntaxHighlighter {
-    /// Line tokens for the viewport-lazy AppKit viewer; offsets follow the
-    /// core `JSONHighlightToken` character-offset convention.
     static func tokens(line: String) -> [IndexSyntaxToken] {
         JSONHighlighting.tokens(in: line).map { token in
             IndexSyntaxToken(start: token.start, length: token.length, kind: tokenKind(for: token.kind))
@@ -30,10 +23,6 @@ enum JSONSyntaxHighlighter {
         }
     }
 
-    /// 逐行着色，不改变原文字符或规范化形式。
-    /// 在 `NSMutableAttributedString` 的 `beginEditing`/`endEditing` 批处理内按 UTF-16 范围
-    /// 一次性打标再转为 `AttributedString`，消除 `AttributedString` 反复就地切分或逐段
-    /// append 导致的 run 表重排开销。
     static func highlight(line: String) -> AttributedString {
         guard !line.isEmpty else { return AttributedString() }
         let tokens = JSONHighlighting.tokens(in: line)

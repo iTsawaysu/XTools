@@ -1,6 +1,5 @@
 import AppKit
 
-/// 全站统一的分段控件。无论是否带前置标签，均使用同一中性抬升游标与滑动手感。
 final class NumberConversionOptions: ToolSurface {
     private let tray = ToolSurface()
     private let cursor = ToolSurface()
@@ -100,8 +99,6 @@ final class NumberConversionOptions: ToolSurface {
     }
 }
 
-/// 按原短结果页的密度排列空状态、错误说明与进度。
-/// 每条结果都提供可选中的原文和独立复制按钮。长进制串按字符换行。
 final class NumberConversionValue: ToolSurface {
     let value = ToolResultLabel(labelWithString: "")
     private let key: NSTextField?

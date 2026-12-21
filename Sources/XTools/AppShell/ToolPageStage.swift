@@ -1,7 +1,5 @@
 import AppKit
 
-/// 每个窗口只有一个容器。切换页面时先断开上一页的交互，再激活新页。
-/// 工作区保留在窗口内，LRU 只管理视图和控制器。
 @MainActor
 final class ToolPageStageController: NSViewController {
     private let model = ToolPageStageModel()
@@ -62,7 +60,6 @@ final class ToolPageStageController: NSViewController {
         let immediate = isInitialMount || reduceMotion
         let changed = previous != key
         if changed {
-            // 减弱动态效果时仅跳过转场动画，仍保留 LRU 停靠缓存，避免每次切页销毁重建整棵视图树。
             if isInitialMount {
                 NSCursor.arrow.set()
                 model.swapImmediately(to: key)
@@ -106,7 +103,6 @@ final class ToolPageStageController: NSViewController {
         }
     }
 
-    /// 临时脱窗时停用当前页。回挂复用其工作区与控件，但需要新一轮进入代际。
     func suspend() {
         guard let key = model.displayed, let slot = slots[key] else { return }
         model.depart(key)
@@ -127,8 +123,6 @@ final class ToolPageStageController: NSViewController {
     }
 }
 
-/// AppKit 展平无障碍树时，透明容器的隐藏标记不会自动屏蔽所有后代。
-/// 只从当前槽位解析子节点，每次查询仍能看见活动页的动态内容。
 private final class StageCanvas: ToolSurface {
     override func accessibilityChildren() -> [Any]? {
         guard let current = subviews.last as? PageSlot, current.live else { return [] }
@@ -136,7 +130,6 @@ private final class StageCanvas: ToolSurface {
     }
 }
 
-/// 隐藏的页面在退场期间仍然要绘制，但不能抢走鼠标、焦点、快捷键或读屏。
 private final class PageSlot: NSView {
     let controller: NSViewController
     private(set) var live = false

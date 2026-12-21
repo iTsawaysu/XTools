@@ -4,13 +4,10 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-
 public enum ImageProcessor {
     public static let highFidelityEncodingQuality: Double = 1.0
     public static let watermarkFallbackLossyQuality: Double = 0.92
 
-    /// Longest edge of bounded transparency thumbnails. Images with no more
-    /// than this squared pixel count are scanned at their original dimensions.
     public static let inspectTransparencyProbeMaxPixelLength = 2_048
 
     public static func inspect(data: Data, filenameExtension: String?) throws -> ImageMetadata {
@@ -20,7 +17,6 @@ public enum ImageProcessor {
         let properties = try imageProperties(from: source)
         try ImageProcessingBudget.validateDimensions(width: properties.width, height: properties.height)
 
-        // Fast path: ImageIO reports no alpha → skip decode and pixel scan.
         if properties.hasAlpha == false {
             return ImageMetadata(
                 format: detectedFormat(source: source, filenameExtension: filenameExtension),
@@ -32,11 +28,8 @@ public enum ImageProcessor {
             )
         }
 
-        // A long, narrow image can fit the pixel budget without downsampling.
-        // A thumbnail can reveal transparency, but quantization can hide a tiny
-        // transparent region, so it cannot prove the original is fully opaque.
         let fullScanPixelLimit = inspectTransparencyProbeMaxPixelLength * inspectTransparencyProbeMaxPixelLength
-        let pixelCount = properties.width * properties.height // validated above
+        let pixelCount = properties.width * properties.height
         let probeLimit = pixelCount > fullScanPixelLimit ? inspectTransparencyProbeMaxPixelLength : nil
         let decoded = try makeImage(from: source, maxPixelLength: probeLimit)
         let hasAlpha = properties.hasAlpha ?? decoded.image.hasAlpha
@@ -71,8 +64,6 @@ public enum ImageProcessor {
         return decoded.image
     }
 
-    /// 单遍 `CGImageSource` 同时完成元数据检查、透明探测与有界预览 `CGImage` 解码，
-    /// 供导入流程直接送入 `NSImage(cgImage:size:)`，彻底省去重复建源与 PNG 编解码往返。
     public static func inspectAndPreviewCGImage(
         data: Data,
         filenameExtension: String?,
@@ -141,13 +132,10 @@ public enum ImageProcessor {
         try ImageProcessingBudget.validateDimensions(width: properties.width, height: properties.height)
 
         let maxTarget = sizes.max() ?? 512
-        // 避免从 50MP 原图反复全核重采样 6 次：在通过 50MP 尺寸校验后，以有界 2x 边长
-        // （至少 1024px，且防止 2x 溢出）解码，兼顾抗锯齿质量与速度。
         let doubled = maxTarget <= Int.max / 2 ? maxTarget * 2 : maxTarget
         let decodeLimit = max(1_024, doubled)
         let decoded = try makeImage(from: source, maxPixelLength: decodeLimit)
 
-        // 按边长降序级联缩放（每级利用前一级高质量位图），再按调用方请求的 sizes 顺序返回。
         let uniqueDescending = Array(Set(sizes)).sorted(by: >)
         var renderedBySize: [Int: GeneratedIcon] = [:]
         renderedBySize.reserveCapacity(uniqueDescending.count)
@@ -229,8 +217,6 @@ public enum ImageProcessor {
             if format.supportsLossyQuality {
                 let all = qualityCandidates(maximum: maximumQuality, minimum: minimumQuality)
                 if fastLossyDirectTarget, all.count > 1 {
-                    // 有损编码器体积随质量单调递减，先尝试目标下界质量（1 次即得最小体积），
-                    // 仅当该质量点编码异常失败时才依次回退其余候选质量。
                     candidates = all.reversed().map(Optional.some)
                     stopAfterFirstSuccess = true
                 } else {
@@ -280,7 +266,6 @@ public enum ImageProcessor {
                 }
             }
 
-            // 前面的格式若有更小输出已提前返回，保留当前全局最小值即可。
             if let best, best.isSmallerThanOriginal { return best }
         }
 
@@ -394,7 +379,6 @@ public enum ImageProcessor {
         )
     }
 
-    /// 直接基于已解码底图 CGImage 渲染水印预览图，彻底避免 PNG 编解码往返。
     public static func watermarkPreviewImage(
         baseImage: CGImage,
         sourcePixelWidth: Int,
@@ -406,11 +390,6 @@ public enum ImageProcessor {
             Double(baseImage.width) / Double(max(1, sourcePixelWidth)),
             Double(baseImage.height) / Double(max(1, sourcePixelHeight))
         )
-        // ImageIO applies EXIF orientation while preparing the bounded
-        // preview. Metadata dimensions can still be reported in the encoded
-        // (unrotated) order, so also consider the transposed aspect ratio.
-        // Taking the larger valid scale keeps preview and final typography
-        // aligned for orientation 5–8 without changing the normal path.
         let transposedScale = min(
             Double(baseImage.width) / Double(max(1, sourcePixelHeight)),
             Double(baseImage.height) / Double(max(1, sourcePixelWidth))

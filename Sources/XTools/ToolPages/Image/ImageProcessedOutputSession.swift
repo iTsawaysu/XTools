@@ -224,19 +224,13 @@ final class ImageProcessedOutputSession: ObservableObject {
                 assessment: assessment,
                 defaultBasename: defaultBasename
             )
-            // A dismissed save panel returns false without throwing; keep any
-            // prior diagnostic untouched and report a silent cancellation.
             guard didSave else { return .cancelled }
             error = nil
             return .saved
         } catch ImageWorkflowFailure.blockedCompressionSave {
-            // Blocked saves are a persistent state the user resolves by changing
-            // parameters, so they stay in the inline workspace diagnostic.
             error = ImageWorkflowFailure.blockedCompressionSave.errorDescription
             return .blocked
         } catch {
-            // A real write failure is a transient action result: surface it as a
-            // toast and do not leave it lingering in the inline diagnostic.
             self.error = nil
             return .failed(ImageWorkflowFailure.diagnosticMessage(for: error, unknownFailure: .saveFailed))
         }
@@ -249,4 +243,3 @@ final class ImageProcessedOutputSession: ObservableObject {
         renderGate.invalidate()
     }
 }
-

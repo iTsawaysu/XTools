@@ -1,7 +1,5 @@
 import Foundation
 
-/// 线性空间分治 Myers 最短编辑脚本算法（Eugene Myers 1986, Section 4b）。
-/// 时间复杂度 O((N + M) * D)，空间复杂度 O(N + M)，并支持按步数预算熔断与协作取消。
 enum LinearMyersOperation: Equatable {
     case equal(leftRange: Range<Int>, rightRange: Range<Int>)
     case removed(Range<Int>)
@@ -47,7 +45,6 @@ enum LinearMyersDiff {
         var operations: [LinearMyersOperation] = []
         guard !left.isEmpty || !right.isEmpty else { return operations }
 
-        // 剥离全局公共前后缀，大幅缩小核心求解范围。
         var aStart = 0
         var bStart = 0
         var aEnd = left.count
@@ -80,9 +77,6 @@ enum LinearMyersDiff {
             operations.append(.removed(aStart..<aEnd))
             operations.append(.added(bStart..<bEnd))
         } else {
-            // 优先走单遍前向 Myers（D ≤ 512，空间 ≤ 1 MB）：零分治重算，速度快 2x，
-            // 且天然遵循「先删旧行、匹配靠前新行」的标准 LCS 回溯偏好；
-            // 当编辑距离超过 512 时无缝切换线性空间分治 Myers，确保 O(N + M) 内存上限。
             var workUnits = 0
             if let forwardOps = try forwardMyersFastPath(
                 left: left,
@@ -128,7 +122,6 @@ enum LinearMyersDiff {
         return canonicalizeHunks(operations)
     }
 
-    /// 单遍前向 Myers（适用于 D ≤ 512）：扁平一维三角形 trace（每个 d 仅存 d + 1 个槽位）。
     private static func forwardMyersFastPath<T: Equatable>(
         left: [T],
         right: [T],
@@ -145,7 +138,6 @@ enum LinearMyersDiff {
         let m = bEnd - bStart
         let offset = maxDLimit + 2
         var v = [Int](repeating: -1, count: 2 * maxDLimit + 5)
-        // 每层 d 压缩存储 k = -d, -d+2, ..., +d 共 d + 1 个值，总计 (D+1)(D+2)/2 个 Int32。
         var trace: [Int32] = []
         trace.reserveCapacity(min(256, (maxDLimit + 1) * (maxDLimit + 2) / 2))
 
@@ -210,7 +202,6 @@ enum LinearMyersDiff {
             }
         }
 
-        // 编辑距离超过 maxDLimit，交由线性空间分治 Myers 求解。
         return nil
     }
 
@@ -290,8 +281,6 @@ enum LinearMyersDiff {
         return result
     }
 
-    /// 规范化连续变更块：将相邻两个 `.equal` 锚点之间交错出现的 `.removed`/`.added`
-    /// 统一归并整理为「先 `.removed` 后 `.added`」，与标准 LCS 回溯及下游 hunk 对齐契约保持一致。
     private static func canonicalizeHunks(_ operations: [LinearMyersOperation]) -> [LinearMyersOperation] {
         var result: [LinearMyersOperation] = []
         result.reserveCapacity(operations.count)
@@ -353,7 +342,6 @@ enum LinearMyersDiff {
         cancellation: CancellationChecker,
         operations: inout [LinearMyersOperation]
     ) throws {
-        // 显式工作栈，避免极端长编辑脚本触发深递归栈溢出。
         var stack: [Frame] = [.range(aStart: initialAStart, aEnd: initialAEnd, bStart: initialBStart, bEnd: initialBEnd)]
 
         while let frame = stack.popLast() {
@@ -364,7 +352,6 @@ enum LinearMyersDiff {
             case .range(var aStart, var aEnd, var bStart, var bEnd):
                 try cancellation.check()
 
-                // 1. 剥离公共前缀
                 let prefixLeftStart = aStart
                 let prefixRightStart = bStart
                 while aStart < aEnd && bStart < bEnd && left[aStart] == right[bStart] {
@@ -378,7 +365,6 @@ enum LinearMyersDiff {
                     append(.equal(leftRange: prefixLeftStart..<aStart, rightRange: prefixRightStart..<bStart), to: &operations)
                 }
 
-                // 2. 剥离公共后缀
                 let origAEnd = aEnd
                 let origBEnd = bEnd
                 while aStart < aEnd && bStart < bEnd && left[aEnd - 1] == right[bEnd - 1] {
@@ -395,7 +381,6 @@ enum LinearMyersDiff {
                 let n = aEnd - aStart
                 let m = bEnd - bStart
 
-                // 3. 递归基
                 if n == 0 {
                     if m > 0 {
                         append(.added(bStart..<bEnd), to: &operations)
@@ -411,13 +396,11 @@ enum LinearMyersDiff {
                     if let limit = maxWorkUnits, workUnits > limit {
                         throw LinearMyersBudgetExceeded.exceeded
                     }
-                    // 已剥离公共前后缀，单元素必不等；按删除优先于新增的契约输出。
                     append(.removed(aStart..<aEnd), to: &operations)
                     append(.added(bStart..<bEnd), to: &operations)
                     continue
                 }
 
-                // 4. 寻找中间蛇并压栈（后半段先压栈，前半段后压栈，确保从左到右有序发射）。
                 let snake = try findMiddleSnake(
                     left: left,
                     right: right,
@@ -432,7 +415,6 @@ enum LinearMyersDiff {
                     cancellation: cancellation
                 )
 
-                // 后半段
                 if snake.leftSuffixStart < aEnd || snake.rightSuffixStart < bEnd {
                     stack.append(.range(
                         aStart: snake.leftSuffixStart,
@@ -461,7 +443,6 @@ enum LinearMyersDiff {
                     if let snakeOp { stack.append(.emit(snakeOp)) }
                 }
 
-                // 前半段
                 if aStart < snake.leftPrefixEnd || bStart < snake.rightPrefixEnd {
                     stack.append(.range(
                         aStart: aStart,
@@ -495,7 +476,6 @@ enum LinearMyersDiff {
         let offset = maxD + 2
 
         for d in 0...maxD {
-            // 前向 d 步搜索
             var k = -d
             while k <= d {
                 workUnits += 1
@@ -531,7 +511,6 @@ enum LinearMyersDiff {
 
                 let chooseDelete: Bool
                 if canDelete && canInsert {
-                    // 删除优先于插入（与标准 diff 和下游 hunk 对齐契约保持一致）
                     chooseDelete = leftPrevX >= downPrevX
                 } else {
                     chooseDelete = canDelete
@@ -590,7 +569,6 @@ enum LinearMyersDiff {
                 k += 2
             }
 
-            // 后向 d 步搜索（镜像坐标：u 表示从 aEnd 倒退步数，v 表示从 bEnd 倒退步数，bk = u - v）
             var bk = -d
             while bk <= d {
                 workUnits += 1
@@ -626,9 +604,6 @@ enum LinearMyersDiff {
 
                 let chooseDeleteBack: Bool
                 if canDeleteBack && canInsertBack {
-                    // deleteBack 推进至 leftPrevU + 1，insertBack 推进至 downPrevU：
-                    // 仅当 leftPrevU + 1 > downPrevU（等价于 leftPrevU >= downPrevU）时选 deleteBack；
-                    // 真正平局（leftPrevU + 1 == downPrevU）时选 insertBack，保持最优性与「删前增后」偏好。
                     chooseDeleteBack = leftPrevU >= downPrevU
                 } else {
                     chooseDeleteBack = canDeleteBack
@@ -688,7 +663,6 @@ enum LinearMyersDiff {
             }
         }
 
-        // 数学上必然在 d <= maxD 内交汇；极端兜底退化为全删全增。
         return MiddleSnake(
             leftPrefixEnd: aStart,
             rightPrefixEnd: bStart,

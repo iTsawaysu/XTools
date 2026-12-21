@@ -8,7 +8,6 @@ enum IndexControlledSegmentPasteResult {
     case rejectedNonexistentLocalTime
 }
 
-/// 纯日期与日期时间共用分段操作，粘贴结果由各自的输入模型解释。
 protocol IndexControlledSegmentInputSource<Segment> {
     associatedtype Segment
 
@@ -16,8 +15,6 @@ protocol IndexControlledSegmentInputSource<Segment> {
     var activeSegment: Segment { get }
     var isFirstSegment: Bool { get }
     var isLastSegment: Bool { get }
-    /// Whether the most recent commit failed because the local time does not
-    /// exist (a daylight-saving hole). Always false for date-only inputs.
     var lastCommitFailedFromNonexistentLocalTime: Bool { get }
 
     func displayRange(for segment: Segment) -> Range<Int>?
@@ -34,9 +31,6 @@ protocol IndexControlledSegmentInputSource<Segment> {
 extension ControlledDateInput: IndexControlledSegmentInputSource {
     var lastCommitFailedFromNonexistentLocalTime: Bool { false }
 
-    // Protocol witnesses: the Core entry points carry defaulted arguments
-    // (editingSeed/advance) that protocol witnesses cannot satisfy, so these
-    // bridge with the same defaults every call would evaluate anyway.
     mutating func inputCharacter(_ character: Character, timeZone: TimeZone) -> Date? {
         inputCharacter(character, timeZone: timeZone, editingSeed: Date())
     }
@@ -82,7 +76,6 @@ extension ControlledHumanTimeInput: IndexControlledSegmentInputSource {
     }
 }
 
-/// 分段编辑只写回工作区中的原始输入，成功提交时才更新计算值。
 final class IndexControlledSegmentInput<Source: IndexControlledSegmentInputSource>: ToolSurface,
     NSTextFieldDelegate, IndexControlledSegmentFieldHandling {
     let field = IndexControlledSegmentNSTextField(frame: .zero)
@@ -149,7 +142,6 @@ final class IndexControlledSegmentInput<Source: IndexControlledSegmentInputSourc
     }
 
     func display(_ source: Source) {
-        // 文本通知和页面刷新都可能在输入法组合期间到达，保留编辑器的草稿和选区。
         guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
         let text = source.displayText
         if field.stringValue != text { field.stringValue = text }
@@ -302,10 +294,6 @@ final class IndexControlledSegmentNSTextField: IndexPaddedTextField {
         let offset = displayOffset(for: event)
 
         if wasEditing {
-            // While editing, clicks inside the text frame go straight to the
-            // custom field editor. Inset whitespace still lands on the text
-            // field, so route that native selection synchronously instead of
-            // dropping the click or scheduling a stale first-click callback.
             segmentHandler?.handleClick(atDisplayOffset: offset, in: self)
             return
         }
@@ -363,9 +351,6 @@ final class IndexControlledSegmentFieldEditor: IndexCaretWideningTextView {
     weak var textField: IndexControlledSegmentNSTextField?
     weak var segmentHandler: (any IndexControlledSegmentFieldHandling)?
 
-    // Private undo stack that lives and dies with this per-cell field editor, so
-    // ⌘Z never resolves to the shared window undo manager and pops an action
-    // whose target (a torn-down text object) has been freed. See ADR-0022.
     private let boundedUndoManager = UndoManager()
     override var undoManager: UndoManager? { boundedUndoManager }
 

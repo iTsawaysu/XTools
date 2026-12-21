@@ -1,7 +1,6 @@
 import Foundation
 
 extension DockerRunToDockerComposeService {
-    /// 运行时段的编排入口；各子段保持原有顺序逐段追加。
     static func appendRuntimeSections(for service: ComposeService, to lines: inout [String]) {
         if let shmSize = service.shmSize {
             lines.append("    shm_size: \(yamlScalar(shmSize))")
@@ -9,7 +8,6 @@ extension DockerRunToDockerComposeService {
 
         appendSysctlAndUlimitSections(for: service, to: &lines)
 
-        // Namespace sharing
         if let pid = service.pid {
             lines.append("    pid: \(yamlScalar(pid))")
         }
@@ -26,7 +24,6 @@ extension DockerRunToDockerComposeService {
         appendInteractionSections(for: service, to: &lines)
     }
 
-    /// Sysctls & Ulimits
     private static func appendSysctlAndUlimitSections(for service: ComposeService, to lines: inout [String]) {
         if !service.sysctls.isEmpty {
             lines.append("    sysctls:")
@@ -60,7 +57,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Healthcheck
     private static func appendHealthcheckSection(for service: ComposeService, to lines: inout [String]) {
         let hasCustomHealthcheck =
             service.healthCmd != nil
@@ -76,7 +72,6 @@ extension DockerRunToDockerComposeService {
         } else if hasCustomHealthcheck {
             lines.append("    healthcheck:")
             if let cmd = service.healthCmd {
-                // Use recommended CMD-SHELL format for healthcheck test
                 lines.append("      test: [\"CMD-SHELL\", \(yamlScalar(cmd))]")
             }
             if let interval = service.healthInterval {
@@ -97,7 +92,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Logging
     private static func appendLoggingSection(for service: ComposeService, to lines: inout [String]) {
         if service.logDriver != nil || !service.logOptions.isEmpty {
             lines.append("    logging:")
@@ -116,12 +110,10 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Misc 的前半段：重启策略与停止信号/宽限期。
     private static func appendLifecycleSections(for service: ComposeService, to lines: inout [String]) {
         if let restart = service.restart {
             lines.append("    restart: \(yamlScalar(restart))")
 
-            // If max_attempts is specified, add deploy.restart_policy
             if let maxAttempts = service.restartMaxAttempts {
                 appendDeployRestartPolicy(
                     condition: restart,
@@ -136,8 +128,6 @@ extension DockerRunToDockerComposeService {
         }
 
         if let stopGrace = service.stopGracePeriod {
-            // stopGracePeriod is already a number (e.g., "30"), we need to append "s"
-            // but avoid double-quoting like "30"s which is invalid
             if stopGrace.hasSuffix("s") || stopGrace.hasSuffix("m") || stopGrace.hasSuffix("h") {
                 lines.append("    stop_grace_period: \(yamlScalar(stopGrace))")
             } else {
@@ -146,7 +136,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Misc 的后半段：工作目录、用户、只读与交互开关、OOM 与 GPU 预留。
     private static func appendInteractionSections(for service: ComposeService, to lines: inout [String]) {
         if let workingDir = service.workingDir {
             lines.append("    working_dir: \(yamlScalar(workingDir))")
@@ -160,7 +149,6 @@ extension DockerRunToDockerComposeService {
             lines.append("    read_only: true")
         }
 
-        // Interactive flags
         if let stdinOpen = service.stdinOpen, stdinOpen {
             lines.append("    stdin_open: true")
         }
@@ -169,12 +157,10 @@ extension DockerRunToDockerComposeService {
             lines.append("    tty: true")
         }
 
-        // OOM kill disable
         if let oomKillDisable = service.oomKillDisable, oomKillDisable {
             lines.append("    oom_kill_disable: true")
         }
 
-        // GPU support - must be in deploy.resources.reservations
         if let gpus = service.gpus {
             appendGPUReservation(count: gpus, to: &lines)
         }

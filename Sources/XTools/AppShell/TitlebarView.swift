@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// 主窗口独占工具栏与观察，命令面板的开关只更新触发按钮。
 @MainActor
 final class WindowToolbarController: NSObject, NSToolbarDelegate {
     private static let sidebar = NSToolbarItem.Identifier("window.sidebar-toggle")

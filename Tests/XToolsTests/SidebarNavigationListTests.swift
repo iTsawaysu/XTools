@@ -345,8 +345,6 @@ struct SidebarNavigationListTests {
         #expect(indicator.isVisible)
         #expect(indicator.frame == Self.frame(of: "tool.list-alpha", in: entries))
 
-        // Pure tool switch on an unchanged plan: contentOnly — the chrome
-        // springs to the incoming row while track identity stays stable.
         coordinator.update(
             scrollView: scrollView,
             configuration: Self.configuration(
@@ -360,7 +358,6 @@ struct SidebarNavigationListTests {
         #expect(indicator.isVisible)
         #expect(indicator.frame == Self.frame(of: "tool.list-beta", in: entries))
 
-        // Reduce Motion lands the same frame without any slide choreography.
         coordinator.update(
             scrollView: scrollView,
             configuration: Self.configuration(
@@ -397,8 +394,6 @@ struct SidebarNavigationListTests {
         )
         #expect(coordinator.debugSelectionIndicatorState.isVisible)
 
-        // Collapsing the section that owns the selection runs the disclosure
-        // accordion; the chrome must end hidden (its row's height is 0).
         let collapsed = SidebarNavigationEntryProjection.entries(
             groups: [devGroup, webGroup],
             isSearchActive: false,
@@ -415,7 +410,6 @@ struct SidebarNavigationListTests {
         )
         try await waitUntil { !coordinator.debugSelectionIndicatorState.isVisible }
 
-        // Re-expanding returns the chrome to the selected row's final frame.
         coordinator.update(
             scrollView: scrollView,
             configuration: Self.configuration(
@@ -449,8 +443,6 @@ struct SidebarNavigationListTests {
         )
         #expect(coordinator.debugSelectionIndicatorState.isVisible)
 
-        // Search rebuild drops the selected row from the filtered entries:
-        // immediate mode must hide the chrome at once.
         let searchEntries = SidebarNavigationEntryProjection.entries(
             groups: [Self.group(section: .category(.development), items: [Self.beta])],
             isSearchActive: true,
@@ -468,8 +460,6 @@ struct SidebarNavigationListTests {
         )
         #expect(!coordinator.debugSelectionIndicatorState.isVisible)
 
-        // No selection (workspace focus): chrome stays hidden even though
-        // rows are visible again.
         coordinator.update(
             scrollView: scrollView,
             configuration: Self.configuration(
@@ -594,12 +584,8 @@ struct SidebarNavigationListTests {
         #expect(coordinator.documentView.wantsLayer)
         #expect(coordinator.documentView.layerContentsRedrawPolicy == .onSetNeedsDisplay)
         #expect(scrollView.usesPredominantAxisScrolling)
-        // No native scroller lane at all: the stock overlay knob fattens under
-        // the pointer and its rendering cannot be taken over reliably.
         #expect(!scrollView.hasVerticalScroller)
         #expect(scrollView.verticalScroller == nil)
-        // The self-drawn indicator rides topmost as pure chrome, sized to the
-        // scroll view once layout runs.
         let indicator = scrollView.sidebarScrollIndicator
         #expect(indicator.superview === scrollView)
         scrollView.needsLayout = true
@@ -618,8 +604,6 @@ struct SidebarNavigationListTests {
         coordinator.documentView.frame = NSRect(x: 0, y: 0, width: 220, height: 1_200)
         indicator.refresh()
 
-        // Viewport 400 of document 1200 at offset 300: proportion 0.375 of the
-        // post-inset travel, trailing edge 2pt in from the sidebar border.
         scrollView.contentView.bounds.origin.y = 300
         scrollView.reflectScrolledClipView(scrollView.contentView)
         let knob = indicator.debugKnobFrame
@@ -629,7 +613,6 @@ struct SidebarNavigationListTests {
         let travel = 400 - 2 * SidebarScrollIndicatorView.laneVerticalInset - knob.height
         #expect(abs(knob.origin.y - (SidebarScrollIndicatorView.laneVerticalInset + 0.375 * travel)) < 0.5)
 
-        // Extremely long documents clamp to the minimum capsule length.
         coordinator.documentView.frame = NSRect(x: 0, y: 0, width: 220, height: 18_000)
         scrollView.reflectScrolledClipView(scrollView.contentView)
         #expect(indicator.debugKnobFrame.height == SidebarScrollIndicatorView.minKnobLength)
@@ -646,14 +629,11 @@ struct SidebarNavigationListTests {
         indicator.noteLiveScrollStarted()
         #expect(indicator.debugOpacity == 1)
 
-        // The idle window keeps the knob visible; the scheduled hide lands it.
         indicator.noteLiveScrollEnded()
         #expect(indicator.debugOpacity == 1)
         indicator.performScheduledHide()
         #expect(indicator.debugOpacity == 0)
 
-        // Lane hover reveals the same thin capsule, and the idle hide is a
-        // no-op while the pointer stays in the strip.
         indicator.setLaneHovered(true)
         #expect(indicator.debugOpacity == 1)
         indicator.performScheduledHide()
@@ -668,8 +648,6 @@ struct SidebarNavigationListTests {
         coordinator.documentView.frame = NSRect(x: 0, y: 0, width: 220, height: 300)
         indicator.refresh()
 
-        // Even an active scroll lifecycle cannot reveal a knob when there is
-        // nothing to scroll (autohide's belt-and-braces).
         indicator.noteLiveScrollStarted()
         #expect(indicator.debugOpacity == 0)
         indicator.noteLiveScrollEnded()
@@ -735,7 +713,6 @@ struct SidebarNavigationListTests {
         let beforeIDs = coordinator.activeTrackIDs
         let beforeAlpha = try #require(coordinator.debugTrackState(for: "tool.list-alpha"))
 
-        // Identical presentation-driving inputs must skip full reconcile/host rewrite.
         coordinator.update(
             scrollView: scrollView,
             configuration: Self.configuration(
@@ -750,7 +727,6 @@ struct SidebarNavigationListTests {
         #expect(unchangedAlpha.frameHeight == beforeAlpha.frameHeight)
         #expect(unchangedAlpha.isInteractionEnabled == beforeAlpha.isInteractionEnabled)
 
-        // Selection still has to rewrite hosted content without destroying track identity.
         coordinator.update(
             scrollView: scrollView,
             configuration: Self.configuration(
@@ -1052,9 +1028,6 @@ struct SidebarNavigationListTests {
         #expect(track.frame.width == initialViewportWidth - SidebarNavigationLayout.horizontalPadding * 2)
 
         container.setFrameSize(CGSize(width: 260, height: 600))
-        // The sidebar assigns the native scroll view's frame
-        // during layout; make that production placement explicit in this
-        // isolated AppKit fixture before flushing its subtree.
         scrollView.frame = container.bounds
         container.layoutSubtreeIfNeeded()
 
@@ -1107,7 +1080,6 @@ struct SidebarNavigationListTests {
         #if DEBUG
         #expect(coordinator.debugSelectionIndicatorState.frame == selectedFrame)
         #endif
-        // 直接切换选中工具不改变分类展开状态。
         #expect(coordinator.activeTrackIDs == entries.map(\.id))
     }
 
@@ -1128,8 +1100,6 @@ struct SidebarNavigationListTests {
             )
         )
 
-        // 行整体可见，且距视口顶部只有 3pt——小于露出逻辑的 8pt 内边距。
-        // 已可见时不得为了补内边距而滚动。
         let initialOriginY = visibleFrame.minY - 3
         scrollView.contentView.bounds.origin.y = initialOriginY
         scrollView.reflectScrolledClipView(scrollView.contentView)
@@ -1236,9 +1206,6 @@ struct SidebarNavigationListTests {
         let entries = Self.tallEntries()
         let selectedToolID = Self.tallToolID(Self.tallItemCount - 1)
 
-        // The sidebar can mount the list before AppKit assigns its real
-        // size. The first update then sees a zero-height viewport and cannot
-        // reveal anything; the pending reveal must finish when layout arrives.
         scrollView.setFrameSize(CGSize(width: SidebarView.idealWidth, height: 0))
         scrollView.layoutSubtreeIfNeeded()
 
@@ -1275,8 +1242,6 @@ struct SidebarNavigationListTests {
         let entries = Self.tallEntries()
         let selectedToolID = Self.tallToolID(Self.tallItemCount - 1)
 
-        // 首次呈现时没有选中项（默认 autoResumeLastTool=false 的启动路径），
-        // 初始 reveal 阶段仍应在真实 viewport 到达后结束。
         coordinator.update(
             scrollView: scrollView,
             configuration: Self.configuration(
@@ -1320,7 +1285,6 @@ struct SidebarNavigationListTests {
             )
         )
 
-        // 用户手动滚开，选中行在视口外；普通重布局/主题变化不得把视口拉回。
         scrollView.contentView.bounds.origin.y = 200
         scrollView.reflectScrolledClipView(scrollView.contentView)
 
@@ -1446,7 +1410,6 @@ struct SidebarNavigationListTests {
         ])
     }
 
-    /// 视口下方露出所需的最小滚动目标：行底 + 8pt 内边距，再夹到文档可滚动范围。
     @MainActor
     private static func expectedBottomRevealOrigin(
         for trackID: String,

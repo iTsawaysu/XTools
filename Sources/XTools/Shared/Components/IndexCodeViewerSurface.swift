@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// Native text, empty placeholders and status footers share one reading edge.
 private enum IndexCodeViewerLayout {
     static let horizontalInset: CGFloat = 13
 
@@ -10,7 +9,6 @@ private enum IndexCodeViewerLayout {
     }
 }
 
-/// 编辑器随内容更新而复用。巨型段落默认只排版安全前缀，复制和导出仍取完整原文。
 final class IndexCodeViewerSurface: ToolSurface {
     private let textView = IndexCodeViewerTextViewInternal(frame: .zero)
     private let scrollView = IndexCodeViewerScrollView(frame: .zero)
@@ -157,7 +155,6 @@ final class IndexCodeViewerSurface: ToolSurface {
         let ranges = selection.filter { $0.rangeValue.location != NSNotFound && $0.rangeValue.upperBound <= length }
         if !ranges.isEmpty { textView.selectedRanges = ranges }
         scrollView.synchronizeGeometryIfNeeded()
-        // applyContent 已整篇写入 baseAttributes，此处跳过冗余的全文档二次 setAttributes。
         highlighting.contentChanged(text: plan.displayedText, syntax: syntax, alreadyHasBaseAttributes: true)
         scrollView.lineNumberGutter?.refresh()
         updateFooter()
@@ -203,7 +200,6 @@ final class IndexCodeViewerSurface: ToolSurface {
             notice.frame = NSRect(x: x, y: padding, width: width, height: ceil(measured?.height ?? 20))
             height = notice.frame.maxY + padding
             if !copy.isHidden {
-                // 原生标签的文字边界内收 1pt，按钮的可操作边界外扩 1pt，按实际阅读边缘对齐。
                 let actionX = notice.frame.minX + 2
                 copy.frame = NSRect(origin: NSPoint(x: actionX, y: notice.frame.maxY + 4), size: copy.intrinsicContentSize)
                 load.frame = NSRect(origin: NSPoint(x: copy.frame.maxX + 8, y: copy.frame.minY), size: load.intrinsicContentSize)
@@ -230,8 +226,6 @@ final class IndexCodeViewerSurface: ToolSurface {
 
         let font = ToolFonts.codeBody
         if textView.font != font { textView.font = font }
-        // The attributed document owns its colors. Setting textColor again
-        // would erase token colors during an unrelated layout update.
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.lineSpacing = 6
         if textView.defaultParagraphStyle != paragraphStyle {
@@ -250,8 +244,6 @@ final class IndexCodeViewerSurface: ToolSurface {
         }
     }
 
-    /// The explicit preview policy owns the displayed document. Toolbar copy
-    /// and export continue to use the complete formatter result.
     private func applyContent(_ displayedText: String, to textView: NSTextView) {
         let attributed = NSAttributedString(string: displayedText, attributes: Self.baseAttributes(lineSpacing: 6))
         textView.textStorage?.setAttributedString(attributed)
@@ -273,8 +265,6 @@ private final class IndexCodeViewerTextViewInternal: NSTextView, IndexAsymmetric
         textContainerInset.width
     }
 
-    /// Read-only viewer: keep selection, drop the I-beam so the cursor only
-    /// signals editable surfaces.
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)
     }
@@ -290,8 +280,6 @@ private final class IndexCodeViewerTextViewInternal: NSTextView, IndexAsymmetric
 private final class IndexCodeViewerScrollView: NSScrollView {
     weak var lineNumberGutter: IndexEditorLineNumberGutterView?
     var onViewportSizeChange: (() -> Void)?
-    /// Tail space appended to the scroll document while the glass footer
-    /// floats over the viewport, keeping the last line reachable above it.
     var bottomInset: CGFloat = 0
     private var isSynchronizing = false
     private var lastViewportSize: NSSize = .zero
@@ -341,14 +329,8 @@ private final class IndexCodeViewerScrollView: NSScrollView {
     }
 }
 
-/// Colors only the logical lines inside (and near) the current scroll
-/// viewport. Per-line tokenizing is stateless, so a partially highlighted
-/// document is always visually consistent; lines outside the viewport keep
-/// the plain base color until they scroll into view.
 @MainActor
 final class IndexViewportHighlighting {
-    /// Extra fully-colored lines kept above and below the viewport so fast
-    /// scrolls reveal pre-highlighted content instead of plain flashes.
     private static let viewportLineMargin = 12
 
     private weak var scrollView: NSScrollView?
@@ -356,7 +338,6 @@ final class IndexViewportHighlighting {
     private var syntax: IndexSyntaxKind?
     private var baseAttributes: [NSAttributedString.Key: Any] = [:]
 
-    /// UTF-16 ranges of each logical line including its trailing newline.
     private var lineRanges: [NSRange] = []
     private var highlightedLines: [Bool] = []
     private var isApplyingAttributes = false
@@ -404,8 +385,6 @@ final class IndexViewportHighlighting {
         resetAppliedTokens(skipBaseAttributeReset: alreadyHasBaseAttributes)
     }
 
-    /// Wipes token colors (appearance flip, syntax change) and re-colors the
-    /// visible window from the plain base attributes.
     func resetAppliedTokens(skipBaseAttributeReset: Bool = false) {
         guard let textView else { return }
         if !skipBaseAttributeReset {
@@ -447,7 +426,6 @@ final class IndexViewportHighlighting {
                     offset += 1
                     i += 3
                 } else {
-                    // 4-byte UTF-8 标量对应 UTF-16 代理对（2 code units）
                     offset += 2
                     i += 4
                 }
@@ -503,8 +481,6 @@ final class IndexViewportHighlighting {
         guard span.contains(where: { !highlightedLines[$0] }) else { return }
 
         let nsText = textView.string as NSString
-        // Geometry is resolved above. TextKit coalesces the token edits and
-        // notifies observers after every line has been marked as highlighted.
         isApplyingAttributes = true
         lastPassUTF16Count = 0
         lastPassTokenCount = 0
@@ -567,8 +543,6 @@ final class IndexViewportHighlighting {
         guard !continuationScheduled else { return }
         continuationScheduled = true
         Task { @MainActor [weak self] in
-            // Every continuation re-reads the current content/syntax/viewport;
-            // it never applies a captured range to a newer text revision.
             await Task.yield()
             guard let self else { return }
             self.continuationScheduled = false

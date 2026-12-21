@@ -10,12 +10,6 @@ public struct TestTimeoutError: Error, CustomStringConvertible, Sendable {
     public var description: String { message }
 }
 
-/// 轮询等待条件成立（默认 10ms 间隔）。
-///
-/// 超时上限为 60 秒而非更短：并行全量测试与真实窗口套件并发运行时，
-/// 协作线程池会被饿死（实测机器 load 30+ 时条件满足可能远晚于 20 秒），
-/// 过短上限会把环境拥塞误报为测试失败。上限仍是有限值——真死锁或
-/// 行为回归依然会在超时后失败，只是不再对慢机器产生假红。
 @MainActor
 func waitUntil(
     timeout: Duration = .seconds(60),
@@ -32,8 +26,6 @@ func waitUntil(
     }
 }
 
-/// 同 waitUntil，但超时以 `#expect(condition())` 记录失败而非抛错。
-/// 上限 60 秒的原因见 waitUntil 的文档注释。
 @MainActor
 func waitUntilAssert(
     timeout: Duration = .seconds(60),
@@ -203,10 +195,8 @@ func sourcePackageRoot() throws -> URL {
 
 @MainActor
 extension NSWindow {
-    /// 遍历窗口实际报告的辅助功能节点，避免把隐藏标记当作读屏结果。
     func exposesToAccessibility(_ target: NSView) -> Bool {
         func contains(_ node: NSObject) -> Bool {
-            // AppKit 的文本输入框可能由对应的 NSCell 作为 AXTextField 出现在窗口树中。
             if node === target || node === (target as? NSControl)?.cell { return true }
             let children = (node as AnyObject).accessibilityChildren?() ?? []
             return children.compactMap { $0 as? NSObject }.contains { contains($0) }

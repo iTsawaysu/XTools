@@ -19,7 +19,6 @@ struct IndexEphemeralActionFeedbackState: Equatable {
     }
 }
 
-/// 每个控件单独持有截止任务，重复触发重新计时，卸载即取消。
 @MainActor
 final class IndexEphemeralActionFeedbackExpiry {
     private var task: Task<Void, Never>?

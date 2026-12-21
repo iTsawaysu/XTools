@@ -3,17 +3,14 @@ import Testing
 
 struct KeycodeMapperTests {
     @Test func specialKeyNameTakesPrecedenceOverCharacters() {
-        // 0x24 是 Return，即便带了字符也应显示友好名。
         #expect(KeycodeMapper.keyName(keyCode: 0x24, charactersIgnoringModifiers: "\r") == "Return")
     }
 
     @Test func spaceShowsAsSpaceWord() {
-        // 0x31 也在 specialKeyNames 里（Space），命中表优先。
         #expect(KeycodeMapper.keyName(keyCode: 0x31, charactersIgnoringModifiers: " ") == "Space")
     }
 
     @Test func spaceCharacterOnUnmappedKeyStillShowsSpace() {
-        // 未在表中的键码，若字符是空格，走「空格 → Space」分支。
         #expect(KeycodeMapper.keyName(keyCode: 0xFF, charactersIgnoringModifiers: " ") == "Space")
     }
 
@@ -38,7 +35,6 @@ struct KeycodeMapperTests {
     }
 
     @Test func jsKeyCodeMapsKnownVirtualKeys() {
-        // 0x00 → 65 (A)，0x24 → 13 (Enter)，0x7E → 38 (↑)。
         #expect(KeycodeMapper.jsKeyCode(keyCode: 0x00) == "65")
         #expect(KeycodeMapper.jsKeyCode(keyCode: 0x24) == "13")
         #expect(KeycodeMapper.jsKeyCode(keyCode: 0x7E) == "38")

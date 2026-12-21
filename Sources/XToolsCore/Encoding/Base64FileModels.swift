@@ -33,7 +33,6 @@ public struct Base64FileEncodedTextInput: Equatable, Sendable {
     }
 }
 
-/// Shared Base64 file workflow limits (UI and pure projection both read these).
 public enum Base64FileLimits {
     public static let previewImageByteLimit = 5 * 1024 * 1024
     public static let previewImageMaxPixelLength = 1_600

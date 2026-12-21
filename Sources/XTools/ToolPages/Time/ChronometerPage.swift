@@ -61,7 +61,6 @@ final class ChronometerPageController: ToolPageController {
         ticks = nil
     }
 
-    /// 切页只停止重绘。计时基准归工作区，返回时仍包含睡眠和后台经过的时间。
     private func updateTimer(_ state: ChronometerState) {
         face.display(state.elapsed(at: now()))
         guard entryGeneration > 0, state.isRunning, view.window != nil else {
@@ -133,7 +132,6 @@ private final class ChronometerFace: ToolSurface {
     }
 }
 
-/// 表格只为可见记录生成行。页面占满视口，长列表在计次面板内滚动。
 private final class ChronometerRecords: ToolSurface, NSTableViewDataSource, NSTableViewDelegate {
     private let scroll = NSScrollView()
     private let table = NSTableView()

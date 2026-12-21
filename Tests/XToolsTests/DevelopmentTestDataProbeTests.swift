@@ -2,13 +2,8 @@
 import Foundation
 import Testing
 
-/// 独有探针输入：只覆盖各域 A 类测试没有碰过的输入组合。
-/// 与域内测试逐字重复的诊断文案断言已在 2026-10 审计中删除；
-/// 标准向量请去各域测试文件（JSONUtilitiesTests / SQLFormattingTests 等）。
 struct DevelopmentTestDataProbeTests {
     private let jsonLabels = JSONDiffValidation.SideLabels(left: "JSON A", right: "JSON B")
-
-    // MARK: - 跨工具空白输入
 
     @Test func emptyAndWhitespaceInputsStayQuietForFormatters() {
         let blanks = ["", "   ", "\n\t  \n"]
@@ -37,10 +32,7 @@ struct DevelopmentTestDataProbeTests {
         #expect(regex.statistics.matchCount == 0)
     }
 
-    // MARK: - JSON-FMT 独有输入
-
     @Test func jsonFmtDiagnosticsPreferTheFirstReportedError() throws {
-        // 同一文档里多个非法数字并存时，只报第一类错误，不串报键名问题。
         let groupedIllegalNumbers = try jsonDiagnostic(
             for: #"{"leadingZero": 01, "plus": +1, "hex": 0x10, "infinity": Infinity}"#
         )
@@ -53,8 +45,6 @@ struct DevelopmentTestDataProbeTests {
         #expect(try JSONFormatting.format("-123.45e+6", sortKeys: false, indentWidth: 2) == "-123.45e+6")
     }
 
-    // MARK: - SQL-FMT 独有输入
-
     @Test func sqlFmtDollarQuotedPayloadDiagnostic() throws {
         let diagnostic = try sqlDiagnostic(for: "select $$hello; -- not comment$$ as body;")
         #expect(diagnostic.message.contains("PostgreSQL"))
@@ -63,7 +53,6 @@ struct DevelopmentTestDataProbeTests {
     }
 
     @Test func sqlCommentLookalikesInsideStringLiteralsStayLiteral() throws {
-        // `--` 出现在字符串字面量内时不是注释；路径里的反斜杠与 % 原样保留。
         let escaped = #"select 'it''s ok' as message from "order" where note = '-- not a comment' and path like 'C:\\temp\\%';"#
         let formatted = try SQLFormatting.format(escaped, options: .init(keywordCase: .lower))
 
@@ -71,10 +60,7 @@ struct DevelopmentTestDataProbeTests {
         #expect(formatted.contains(#"'C:\\temp\\%'"#))
     }
 
-    // MARK: - XML-FMT 独有输入
-
     @Test func xmlFormatterRejectsExternalEntityDOCTYPE() {
-        // XXE：外部实体声明不得展开进格式化输出。
         let externalEntity = """
         <!DOCTYPE root [
           <!ENTITY ext SYSTEM "file:///etc/passwd">
@@ -93,8 +79,6 @@ struct DevelopmentTestDataProbeTests {
             Issue.record("Expected XML formatting error, got \(error)")
         }
     }
-
-    // MARK: - JSON-DIFF 独有输入
 
     @Test func jsonDiffCanonicalizesBeforeShowingLargeArrayLocalDifferences() throws {
         let left = #"{"items":[{"id":1,"status":"ok"},{"id":2,"status":"ok"},{"id":3,"status":"ok"},{"id":4,"status":"ok"},{"id":5,"status":"ok"}]}"#
@@ -117,8 +101,6 @@ struct DevelopmentTestDataProbeTests {
         #expect(rows.isEmpty)
     }
 
-    // MARK: - TEXT-DIFF 独有输入
-
     @Test func textDiffHandlesUnicodeAndControlCharacterLines() {
         let trailing = LineDiffer.alignedDiff(left: "alpha\nbeta \ngamma", right: "alpha\nbeta\ngamma\n")
         #expect(trailing.contains { $0.kind.isDifference })
@@ -130,10 +112,7 @@ struct DevelopmentTestDataProbeTests {
         #expect(control.contains { $0.kind.isDifference })
     }
 
-    // MARK: - REGEX 独有输入
-
     @Test func regexMatcherMultilineAnchorsAndPartialEmailFiltering() throws {
-        // 多行锚点 ^$ 只匹配行首/行尾；残缺邮箱不进结果。
         let multiline = try RegexMatcher.analyze(
             pattern: #"^ERROR\s+\[(.+?)\]\s+(.*)$"#,
             in: "INFO [api] started\nERROR [worker] job failed\nWARN [api] slow request\nERROR [db] connection timeout",
@@ -148,8 +127,6 @@ struct DevelopmentTestDataProbeTests {
         )
         #expect(email.matches.map(\.value) == ["alice@example.com", "bob.smith+dev@sub.example.co.uk", "qa@test.io"])
     }
-
-    // MARK: - DOCKER 独有输入（run→compose 长形式旗标）
 
     @Test func dockerRunToComposeLongFormFlagsAndQuotedMounts() throws {
         let service = try DockerRunToDockerComposeService.convert(
@@ -166,7 +143,6 @@ struct DevelopmentTestDataProbeTests {
         let mounts = try DockerRunToDockerComposeService.convert(
             #"docker run --mount type=bind,source=/host/path,target=/data,readonly --tmpfs /run:size=64m -p127.0.0.1:8080:80/tcp -p 53:53/udp nginx"#
         )
-        // 8fe8d77：--mount 的完整选项映射为 Compose 长形式（-v 仍为短形式）。
         #expect(mounts.yaml.contains("- type: bind"))
         #expect(mounts.yaml.contains("source: /host/path"))
         #expect(mounts.yaml.contains("target: /data"))
@@ -175,8 +151,6 @@ struct DevelopmentTestDataProbeTests {
         #expect(mounts.yaml.contains("- \"127.0.0.1:8080:80\""))
         #expect(mounts.yaml.contains("- \"53:53/udp\""))
     }
-
-    // MARK: - HTML-MD 独有输入
 
     @Test func htmlToMarkdownNestedStrongLinksAndUnknownEntitiesPassThrough() {
         let markdown = HTMLToMarkdownConverter.convert(
@@ -192,8 +166,6 @@ struct DevelopmentTestDataProbeTests {
         #expect(markdown.contains("1. one"))
         #expect(markdown.contains("2. ~~two~~"))
     }
-
-    // MARK: - CHMOD 独有模式（644/755/000 见 ChmodCalculatorTests）
 
     @Test func chmodOctalAndSymbolicCoverTheRemainingModes() {
         #expect(
@@ -239,8 +211,6 @@ struct DevelopmentTestDataProbeTests {
             ).symbolicString == "--x--x--x"
         )
     }
-
-    // MARK: - Helpers
 
     private func jsonDiagnostic(for input: String) throws -> FormatDiagnostic {
         let error = #expect(throws: (any Error).self) {

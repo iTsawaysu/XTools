@@ -1,6 +1,5 @@
 import AppKit
 
-/// 遮罩与内容共用一个透明度，反复切换时由 AppKit 从当前值继续。
 final class CommandPaletteOverlayView: NSView {
     private var palette: CommandPaletteView?
     private var shownSession: Int?
@@ -36,7 +35,6 @@ final class CommandPaletteOverlayView: NSView {
         shownSession = nextSession
         palette.update(actions: actions, callbacks: callbacks)
         if palette.superview == nil {
-            // 挂窗前准备好会话，首帧字段即可接管焦点和待重放的按键。
             addSubview(palette)
             CommandPaletteTrace.appeared(session: presentation.session)
         }

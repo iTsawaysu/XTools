@@ -1,8 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 密文和明文各用原生编辑器。切换前撤下旧编辑器并清空撤销历史，
-/// 防止离场后通过旧的明文编辑器恢复口令。
 final class ToolSecureInput: ToolSurface, NSTextFieldDelegate {
     private(set) var field: NSTextField = IndexPaddedSecureTextField(frame: .zero)
     var showsSecret: Bool { !(field is NSSecureTextField) }
@@ -82,7 +80,6 @@ final class ToolSecureInput: ToolSurface, NSTextFieldDelegate {
             secure.setStringFromExternalBinding(value)
         } else if let plain = field as? IndexCaretTextField {
             plain.setStringFromExternalBinding(value)
-            // 明文使用每个 cell 自己的编辑器，退出编辑后它仍可能保留选区和撤销记录。
             let editor = (plain.cell as? IndexPaddedTextFieldCell)?.fieldEditor(for: plain)
             editor?.string = ""
             editor?.undoManager?.removeAllActions()

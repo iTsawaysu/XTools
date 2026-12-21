@@ -1,15 +1,5 @@
-// Adapted from MarkdownUI (https://github.com/gonzalezreal/swift-markdown-ui),
-// The MIT License, Copyright (c) 2020 Guillermo Gonzalez.
-// 行内渲染：把文档模型的行内节点组合成 NSAttributedString。
-// 上游用 TextStyle DSL + FontProperties 属性延后解析；这里以字段级字体组合
-// （MarkdownFontProperties）表达同样的嵌套语义——子样式只覆盖它显式设置的字段，
-// 例如 ***粗斜体*** 必须同时保留斜体与 semibold。预览的 Clay 令牌与测试 oracle
-// 的 plain 集合都通过 MarkdownInlineStyleSet 注入。
-
 import AppKit
 
-/// 字体属性的字段级组合：nil/false 表示从外层继承。
-/// 语义与上游 FontProperties 一致，只是不借助 AttributeContainer 延后解析。
 struct MarkdownFontProperties: Sendable, Equatable, Hashable {
     var size: Double?
     var weight: NSFont.Weight?
@@ -68,12 +58,9 @@ struct MarkdownFontProperties: Sendable, Equatable, Hashable {
         Self.fontCache.font(for: self)
     }
 
-    /// 与上游 FontProperties.defaultSize 一致（macOS 为 13）。
     static let defaultSize = 13.0
 }
 
-/// 一组行内样式。`Style` 只描述相对外层的覆盖项；渲染时先合并字体属性，
-/// 再把非字体属性并入富文本属性表（显式设置的键覆盖继承值）。
 struct MarkdownInlineStyleSet: Sendable {
     struct Style: Sendable {
         var fontProperties = MarkdownFontProperties()
@@ -91,7 +78,6 @@ struct MarkdownInlineStyleSet: Sendable {
     var strikethrough = Style()
     var link = Style()
 
-    /// vendored 默认 Theme() 的等价集合：无主题色、无字号覆盖，供测试 oracle 使用。
     static let plain = MarkdownInlineStyleSet(
         code: Style(fontProperties: .init(design: .monospaced)),
         emphasis: Style(fontProperties: .init(italic: true)),
@@ -198,7 +184,6 @@ struct MarkdownAttributedStringInlineRenderer {
             self.renderLineBreak()
             self.shouldSkipNextWhitespace = true
         default:
-            // 行内 HTML 按字面文本渲染（与上游预览一致，原始 HTML 不执行）。
             self.append(html)
         }
     }

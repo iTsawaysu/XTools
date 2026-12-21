@@ -14,9 +14,6 @@ struct URLFetchSecurityTests {
         for host in blocked {
             #expect(URLFetchHostPolicy.evaluate(host: host) == .deny, "\(host)")
         }
-        // 198.18.0.0/15 是本机代理客户端 fake-IP 模式的标记网段（代理 DNS 把
-        // 公网域名解析到这里，由 TUN 接管转发），必须放行，否则代理用户所有
-        // URL 抓取都会被误判为私有地址。
         let fakeIPProxyAddresses = ["198.18.0.78", "198.19.10.5"]
         for host in fakeIPProxyAddresses {
             #expect(URLFetchHostPolicy.evaluate(host: host) == .allow, "\(host)")

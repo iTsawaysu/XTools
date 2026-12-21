@@ -29,7 +29,6 @@ struct ExternalImageOptimizerTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        // 无可执行权限的同名文件不算可用工具。
         let pngquant = directory.appendingPathComponent("pngquant")
         #expect(FileManager.default.createFile(atPath: pngquant.path, contents: Data(), attributes: [.posixPermissions: 0o644]))
 

@@ -4,11 +4,7 @@ import Testing
 @testable import XTools
 @testable import XToolsCore
 
-/// MarkdownDocument（swift-cmark 解析 + 自有渲染出口）的行为测试：
-/// HTMLToMarkdownConverterTests 用本模块做 GFM oracle，这里补齐解析结构、
-/// 原始 HTML 处理、行内渲染与检测器 AST 遍历的覆盖面。
 struct MarkdownDocumentTests {
-    // MARK: - 解析结构
 
     @Test func parseCapturesGFMStructure() throws {
         let blocks = MarkdownDocument.parse(
@@ -65,8 +61,6 @@ struct MarkdownDocumentTests {
         #expect(MarkdownDocument.parse("").isEmpty)
     }
 
-    // MARK: - 渲染出口（oracle 行为）
-
     @Test func renderHTMLEmitsGFMTableAndTaskCheckbox() throws {
         let html = MarkdownDocument.parse(
             """
@@ -86,20 +80,15 @@ struct MarkdownDocumentTests {
     }
 
     @Test func renderHTMLOmitsRawHTMLLikeVendoredOracle() {
-        // cmark 非 UNSAFE 模式把原始 HTML 输出为注释（vendored renderHTML 同行为）；
-        // 预览里原始 HTML 由视图层按纯文本渲染，两者互不影响。
         let html = MarkdownDocument.parse("<div class=\"x\">raw</div>\n\nafter").renderHTML()
         #expect(html.contains("<!-- raw HTML omitted -->"))
         #expect(html.contains("<p>after</p>"))
     }
 
     @Test func renderPlainTextSkipsRawHTMLAndKeepsPlainLines() {
-        // renderPlainText 走 cmark_render_plaintext：软换行输出为换行，原始 HTML 不输出。
         let text = MarkdownDocument.parse("line one\nline two\n\n<div>noise</div>").renderPlainText()
         #expect(text == "line one\nline two")
     }
-
-    // MARK: - 行内渲染
 
     @Test func inlineRendererHidesHTMLCommentsAndRendersBRAndLiteralHTML() throws {
         let styleSet = MarkdownInlineStyleSet.plain
@@ -110,8 +99,6 @@ struct MarkdownDocumentTests {
         }
         let attributed = inlines.reduce(into: AttributedString()) { $0 += $1.renderAttributedString(styleSet: styleSet) }
 
-        // 注释不可见 → "ab"；软换行折叠为空格，<br> 输出换行（空格在换行前，
-        // 与上游 softBreak→space + br→lineBreak 的顺序一致）；其余行内 HTML 按字面渲染。
         #expect(String(attributed.characters) == "ab \nc<i>d</i>")
         #expect(attributed.runs.allSatisfy { $0.link == nil })
     }
@@ -138,7 +125,6 @@ struct MarkdownDocumentTests {
             MarkdownDocument.parse("***both***").renderFirstTextBlockAttributedString()
         )
         #expect(String(attributed.characters) == "both")
-        // 粗斜体必须同时具备 italic 与 semibold：字段级组合不能让 semibold 冲掉 italic。
         let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
         let expectedFont = NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask)
         let native = NSAttributedString(attributed)
@@ -148,8 +134,6 @@ struct MarkdownDocumentTests {
         }
         #expect(fonts == [expectedFont])
     }
-
-    // MARK: - 远程图片检测（AST 直查）
 
     @Test func detectorFindsImagesInNestedContainers() {
         let detected = [

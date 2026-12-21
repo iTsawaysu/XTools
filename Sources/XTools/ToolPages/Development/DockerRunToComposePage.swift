@@ -245,7 +245,6 @@ struct IndexDockerWorkspaceContent {
                 diagnostic: diagnostic
             )
         } catch let error as DockerComposeToRunError {
-            // 细化诊断优先：invalidYAML 现在携带行列与针对性建议。
             let diagnostic = DockerComposeToRunDiagnostics.diagnostic(for: error)
             return FormatBinding(error: diagnostic.workspaceMessage, diagnostic: diagnostic)
         } catch let error as any FormatDiagnosticProviding {

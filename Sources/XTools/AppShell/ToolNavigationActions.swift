@@ -24,9 +24,6 @@ final class ToolNavigationActions {
         if viewModel.autoResumeLastTool,
            let selectedToolID = viewModel.selectedToolID,
            registry.tool(for: selectedToolID) != nil {
-            // Resuming a persisted tool is still a tool open for the shared
-            // recents surfaces, even though the selection itself was restored
-            // before this action had a chance to observe a change.
             recordToolOpened(selectedToolID)
             return
         }
@@ -82,9 +79,6 @@ final class ToolNavigationActions {
         return isFavorite
     }
 
-    /// ⌘1…⌘8 category jumps: open the first tool of the nth category in
-    /// registry order. The jump runs through `selectTool`, so section
-    /// expansion and launch tracking stay on the shared path.
     @discardableResult
     func selectCategory(at index: Int) -> Bool {
         let groups = registry.categoryGroups()

@@ -1,9 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// Clamps the live selection into the current UTF-16 text length before
-/// scroll-to-reveal: large programmatic replacements can leave a stale
-/// selected range that would crash AppKit when scrolled raw.
 @MainActor
 func clampedSelectedRange(for textView: NSTextView) -> NSRange {
     let textLength = (textView.string as NSString).length
@@ -82,9 +79,6 @@ enum IndexTextKitGeometry {
         let documentHeight = usesViewportLayout
             ? IndexNativeViewportLayout.documentHeight(for: textView)
             : measuredTextHeight(for: textView)
-        // bottomPadding grows the document's tail so a floating chrome band
-        // (the code viewer's glass footer) can overlap the viewport while the
-        // last line still rests fully above it at the end of the scroll range.
         let height = max(resolvedMinimumHeight, documentHeight + bottomPadding)
         let currentSize = textView.frame.size
         guard abs(currentSize.width - width) > 0.01 || abs(currentSize.height - height) > 0.01 else {
@@ -111,10 +105,6 @@ final class IndexLeadingLockedClipView: NSClipView {
     }
 }
 
-/// NSScrollView base that funnels the tile()/layout()/setFrameSize() geometry
-/// callbacks through one reentrancy-guarded synchronization hook, so text
-/// viewports keep their document geometry in sync whenever AppKit re-tiles
-/// them. Subclasses implement their per-surface geometry step.
 class IndexTextViewportScrollView: NSScrollView {
     private var isSynchronizing = false
 
@@ -133,8 +123,6 @@ class IndexTextViewportScrollView: NSScrollView {
         synchronizeGeometryIfNeeded()
     }
 
-    /// Layout callbacks may fire while a gated synchronization is already in
-    /// flight; surfaces whose step must run there regardless override this.
     func layoutSynchronizeStep() {
         synchronizeGeometryIfNeeded()
     }
@@ -146,7 +134,6 @@ class IndexTextViewportScrollView: NSScrollView {
         synchronizeDocumentGeometry()
     }
 
-    /// The per-surface document geometry step; subclasses override.
     func synchronizeDocumentGeometry() {}
 }
 

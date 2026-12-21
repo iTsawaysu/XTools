@@ -17,7 +17,6 @@ struct AsyncWorkGateTests {
         #expect(!gate.isCurrent(first))
         #expect(gate.isCurrent(second))
 
-        // Wait well past the cancelled debounce window without publishing.
         try? await Task.sleep(for: .milliseconds(200))
         #expect(published == 0)
     }
@@ -30,7 +29,6 @@ struct AsyncWorkGateTests {
         gate.schedule(debounce: .milliseconds(40)) {
             values.append(1)
         }
-        // Stay well under the debounce so the first schedule never fires.
         try? await Task.sleep(for: .milliseconds(5))
         _ = gate.invalidate()
         gate.schedule(debounce: .milliseconds(40)) {
@@ -131,8 +129,6 @@ struct AsyncWorkGateTests {
         await secondStarted.wait()
         await releaseFirst.signal()
 
-        // The barrier cannot run until the first task has returned through the
-        // gate's synchronous completion bookkeeping on the main actor.
         await firstCompleted.wait()
         gate.invalidate()
         await releaseSecond.signal()
@@ -207,8 +203,6 @@ struct AsyncWorkGateTests {
         }
         gate.invalidate()
 
-        // Give the enqueued outer task multiple opportunities to observe that
-        // it was invalidated before creating its detached worker.
         for _ in 0..<4 {
             await Task.yield()
         }
@@ -217,7 +211,6 @@ struct AsyncWorkGateTests {
 }
 
 private typealias AsyncWorkSignal = TestAsyncSignal
-
 
 struct ImageInspectProbeContractTests {
     @Test func inspectTransparencyProbeMaxPixelLengthIsBounded() {

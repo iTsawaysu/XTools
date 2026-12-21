@@ -14,7 +14,6 @@ final class GeneratorHubWorkspaceModel: ObservableObject {
         default: .token
     )
 
-    /// 原始值供外部入口和偏好持久化共用。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
         case token
         case uuid
@@ -28,7 +27,6 @@ final class GeneratorHubWorkspaceModel: ObservableObject {
             }
         }
 
-        /// 页面副标题沿用合并前三工具的文案，随分段切换。
         var subtitle: String {
             switch self {
             case .token: return "使用系统安全随机数生成 Base64url、Hex 或字符集 Token。"
@@ -38,7 +36,6 @@ final class GeneratorHubWorkspaceModel: ObservableObject {
         }
     }
 
-    /// 当前分段；切换即写入偏好，重启后回到上次使用的分段（全新用户默认 Token）。
     @Published var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
@@ -76,7 +73,6 @@ final class GeneratorHubPageController: ToolHubPageController<GeneratorHubWorksp
     }
 }
 
-/// 分段只持有当前控件。离场时保留仓库中的配方和结果，回访时直接展示原值。
 class GeneratorSegment: ToolHubContent {
     private weak var owner: ToolPageController?
     private let segment: GeneratorHubWorkspaceModel.Segment
@@ -102,7 +98,6 @@ class GeneratorSegment: ToolHubContent {
             guard !editor.hasMarkedText() else { return }
             let previous = length.value
             length.commit()
-            // 长度变化时，数字框的回调已经按新配方生成过一次。
             if length.value != previous { return }
         }
         refresh()
@@ -138,7 +133,6 @@ class GeneratorSegment: ToolHubContent {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
            event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
-            // 直接分发，避免按钮的模拟点击在字段编辑中启动嵌套事件循环。
             return live && run.accessibilityPerformPress()
         }
         return super.performKeyEquivalent(with: event)
@@ -199,7 +193,6 @@ class GeneratorSegment: ToolHubContent {
     }
 
     func addLength(_ value: Int, range: ClosedRange<Int>, change: @escaping (Int) -> Void) {
-        // 沿用数字框挂载时规范化并持久化长度的行为。
         let normalized = min(range.upperBound, max(range.lowerBound, value))
         change(normalized)
         let input = ToolNumberInput(value: normalized, range: range) { [weak self] next in
@@ -268,7 +261,6 @@ class GeneratorSegment: ToolHubContent {
         }
         for control in controls where !control.isHidden {
             let size = control.intrinsicContentSize
-            // 密码字符类别在有空间时保持一整组。
             var required = size.width
             if segment == .password, control === switches.first {
                 required = switches.reduce(-12) { $0 + $1.intrinsicContentSize.width + 12 }

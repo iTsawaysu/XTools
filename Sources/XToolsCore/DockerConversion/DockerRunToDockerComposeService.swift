@@ -74,8 +74,6 @@ public enum DockerRunToDockerComposeService {
 
             if try applyShortFlagCluster(context: &context, service: &service) { continue }
 
-            // 以下按 flag 族分派。具名族必须全部消费完毕，才轮到兜底的
-            // 布尔/不支持/未知分支（where 语义依赖具名分支先行）。
             if try applyBasicFieldFlag(flag, context: &context, service: &service) { continue }
             if try applyNetworkAndMountFlag(
                 flag,
@@ -130,8 +128,6 @@ public enum DockerRunToDockerComposeService {
         )
     }
 
-    /// convert 主循环里单个 flag 的解析游标：把取值/跳过/布尔判定集中到一处，
-    /// 让各 flag 族 handler（apply*Flag）以同一套状态工作。
     private struct FlagParseContext {
         let sourceTokens: [ShellToken]
         let tokens: [String]
@@ -140,7 +136,6 @@ public enum DockerRunToDockerComposeService {
         let inlineValue: String?
         var index: Int
 
-        /// 短别名归一后的 flag 名，与 convert 循环内的局部 `flag` 一致。
         var flag: String { shortFlagAliases[rawFlag] ?? rawFlag }
 
         mutating func takeValue() throws -> String {
@@ -178,8 +173,6 @@ public enum DockerRunToDockerComposeService {
               tokens[1] == "run" else {
             throw DockerRunToDockerComposeError.invalidCommand
         }
-        // 「docker run」后面没有任何参数时是缺少镜像，不是命令无法识别——
-        // 报 invalidCommand 会让用户误以为要拆成多条命令。
         guard tokens.count >= 3 else {
             throw DockerRunToDockerComposeError.missingImage
         }
@@ -189,9 +182,6 @@ public enum DockerRunToDockerComposeService {
         }
     }
 
-    /// `--` 终止选项解析。按 docker 语义，其后的第一个 token 是镜像，
-    /// 其余才是命令；此前把整段都当成 command，导致 `docker run -- alpine echo hi`
-    /// 报「缺少镜像名称」。
     private static func terminateOptionParsing(
         at index: Int,
         sourceTokens: [ShellToken],
@@ -208,7 +198,6 @@ public enum DockerRunToDockerComposeService {
         }
     }
 
-    /// 聚合短布尔标志（如 `-dit`）逐字符展开；返回 true 表示已消费该 token。
     private static func applyShortFlagCluster(
         context: inout FlagParseContext,
         service: inout ComposeService
@@ -227,14 +216,13 @@ public enum DockerRunToDockerComposeService {
             switch char {
             case "i": service.stdinOpen = value
             case "t": service.tty = value
-            default: break // -d has no Compose field.
+            default: break
             }
         }
         context.index += 1
         return true
     }
 
-    /// 基础字段族：名称、端口、环境、平台与重启策略。返回 true 表示 flag 已消费。
     private static func applyBasicFieldFlag(
         _ flag: String,
         context: inout FlagParseContext,
@@ -276,7 +264,6 @@ public enum DockerRunToDockerComposeService {
         return true
     }
 
-    /// 网络与挂载族：--network 的模式/附件判定和 --mount 长式挂载。
     private static func applyNetworkAndMountFlag(
         _ flag: String,
         context: inout FlagParseContext,
@@ -287,10 +274,6 @@ public enum DockerRunToDockerComposeService {
         switch flag {
         case "--network":
             let value = try context.takeValue()
-            // docker 的 --network 有几类取值不是「外部网络名」，必须映射到
-            // compose 的 network_mode；否则会凭空生成一个同名外部网络
-            // （`--network none` 曾生成 `networks: [none]` + `none: external: true`，
-            // 语义与「禁用网络」完全相反）。
             if let mode = Self.networkModeValue(for: value) {
                 service.networkMode = mode
             } else {
@@ -323,7 +306,6 @@ public enum DockerRunToDockerComposeService {
         return true
     }
 
-    /// 运行环境与元数据族：用户、目录、主机名、DNS、入口、tmpfs、hosts、标签与链接。
     private static func applyRuntimeEnvironmentFlag(
         _ flag: String,
         context: inout FlagParseContext,
@@ -359,7 +341,6 @@ public enum DockerRunToDockerComposeService {
         return true
     }
 
-    /// 安全与能力族：Linux capabilities、安全选项与特权/只读开关。
     private static func applySecurityCapabilityFlag(
         _ flag: String,
         context: inout FlagParseContext,
@@ -388,7 +369,6 @@ public enum DockerRunToDockerComposeService {
         return true
     }
 
-    /// 资源限制族：CPU/内存配额、设备 I/O 限速与 sysctl/ulimit。
     private static func applyResourceLimitFlag(
         _ flag: String,
         context: inout FlagParseContext,
@@ -441,7 +421,6 @@ public enum DockerRunToDockerComposeService {
         return true
     }
 
-    /// 网络附件明细族：IP、MAC 与别名，归属到最近一次声明的网络附件。
     private static func applyNetworkAttachmentDetailFlag(
         _ flag: String,
         context: inout FlagParseContext,
@@ -478,7 +457,6 @@ public enum DockerRunToDockerComposeService {
         return true
     }
 
-    /// 命名空间、健康检查与日志族。
     private static func applyNamespaceHealthLoggingFlag(
         _ flag: String,
         context: inout FlagParseContext,
@@ -518,7 +496,6 @@ public enum DockerRunToDockerComposeService {
         return true
     }
 
-    /// 生命周期与交互族：设备、停止信号/宽限期、GPU 与前台/布尔开关。
     private static func applyLifecycleInteractiveFlag(
         _ flag: String,
         context: inout FlagParseContext,
@@ -558,8 +535,6 @@ public enum DockerRunToDockerComposeService {
         return true
     }
 
-    /// 兜底分支：已知布尔标志、已知不可翻译标志与未知标志。
-    /// 必须在所有具名 flag 族之后调用，where 语义依赖具名分支先行。
     private static func applyUnmatchedFlagFallback(
         flag: String,
         token: String,
@@ -577,9 +552,6 @@ public enum DockerRunToDockerComposeService {
             context.skipFlag(true)
         } else {
             unknownFlags.append(token)
-            // 未知标志是否带值不可知。若它后面只剩一个 token，吞掉就会让整条
-            // 命令找不到镜像（`-P nginx` 报「缺少镜像名称」就是这么来的），
-            // 因此这种情况下按布尔标志处理，把该 token 留给镜像判定。
             let hasTokenAfterNext = context.index + 2 < tokens.count
             let nextLooksLikeValue = context.index + 1 < tokens.count
                 && !tokens[context.index + 1].hasPrefix("-")
@@ -587,7 +559,6 @@ public enum DockerRunToDockerComposeService {
         }
     }
 
-    /// 尚未归属任何网络的 --ip/--ip6/--network-alias 只能降级为未实现提示。
     private static func appendOrphanNetworkAttachmentWarnings(
         _ pendingNetworkAttachment: NetworkAttachment,
         into notImplemented: inout [String]
@@ -622,7 +593,6 @@ public enum DockerRunToDockerComposeService {
 
     private static func isZeroDuration(_ value: String) -> Bool {
         if value == "0" { return true }
-        // Go durations may combine zero-valued units, for example 0h0m0s.
         let zeroDuration = #"^(?:[+-]?(?:0+(?:\.0*)?|\.0+)(?:ns|us|µs|μs|ms|s|m|h))+$"#
         return value.range(of: zeroDuration, options: .regularExpression) != nil
     }

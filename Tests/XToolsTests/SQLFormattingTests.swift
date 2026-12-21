@@ -343,15 +343,10 @@ struct SQLFormattingTests {
         """
 
         let output1 = try SQLFormatting.format(example1)
-        // Example 1: SELECT DISTINCT should be on one line
         #expect(output1.contains("SELECT DISTINCT"))
-        // Example 1: FROM should be alone, table indented
         #expect(output1.contains("FROM\n  users"))
-        // Example 1: JOIN and ON should be on same line
         #expect(output1.contains("INNER JOIN orders AS o ON"))
-        // Example 1: WHERE should be alone, condition indented
         #expect(output1.contains("WHERE\n  u.status"))
-        // Example 1: BETWEEN should not break AND
         #expect(output1.contains("BETWEEN '2023-01-01' AND '2023-12-31'"))
 
         let example2 = """
@@ -365,11 +360,8 @@ struct SQLFormattingTests {
         """
 
         let output2 = try SQLFormatting.format(example2)
-        // Example 2: Each column should be on separate line
         #expect(output2.contains("item_id INT"))
-        // Example 2: ON UPDATE should stay together
         #expect(output2.contains("ON UPDATE CURRENT_TIMESTAMP"))
-        // Example 2: ON DELETE SET NULL should stay together
         #expect(output2.contains("ON DELETE SET NULL"))
 
         let example3 = """
@@ -379,7 +371,6 @@ struct SQLFormattingTests {
         let output3 = try SQLFormatting.format(example3)
         let lines3 = output3.split(separator: "\n", omittingEmptySubsequences: false)
         let emptyLineCount = lines3.filter { $0.trimmingCharacters(in: .whitespaces).isEmpty }.count
-        // Example 3: Multi-statement should have blank lines between statements
         #expect(emptyLineCount > 0)
     }
 
@@ -392,11 +383,8 @@ struct SQLFormattingTests {
         """
 
         let output = try SQLFormatting.format(input)
-        // VARCHAR(50) should not be split across lines
         #expect(!output.contains("VARCHAR (\n"))
-        // DECIMAL(10, 2) should not be split across lines
         #expect(!output.contains("DECIMAL (\n"))
-        // VARCHAR(50) should stay together
         #expect(output.contains("VARCHAR(50)") || output.contains("varchar(50)"))
     }
 
@@ -543,12 +531,9 @@ struct SQLFormattingTests {
         """
 
         let output = try SQLFormatting.format(input)
-        // Closing paren of window function should be on its own line
         #expect(output.contains("category_id\n"))
     }
 
-    /// `(` 与 `.` 之后的 `*` 是限定符（`count(*)`、`t.*`），不得插入空格；
-    /// 乘法 `a * b` 的间距保持不变。
     @Test func starQualifiersStayAttachedInsideFunctionsAndAfterDots() throws {
         let countStar = try SQLFormatting.format("SELECT count(*) FROM t")
         #expect(countStar.contains("count(*)"))
@@ -564,11 +549,6 @@ struct SQLFormattingTests {
         #expect(multiplication.contains("a * b"))
     }
 
-    // MARK: - Line endings
-
-    /// 行注释必须在任何换行形式上终止。Swift 里 `\r\n` 是**单个** Character
-    /// （一个字素簇），它既不等于 "\n" 也不等于 "\r"；早先逐字符比较的写法会让
-    /// CRLF 输入下的行注释一路吞到结尾，把整条语句都变成注释。
     @Test func lineCommentsTerminateOnEveryLineEndingForm() throws {
         let outputs = ["\n", "\r", "\r\n"].map { ending in
             (try? SQLFormatting.format("select 1 -- c\(ending)from t")) ?? "<throw>"
@@ -578,7 +558,6 @@ struct SQLFormattingTests {
             #expect(!output.contains("\r"), Comment(rawValue: output.debugDescription))
             #expect(output.contains("FROM"), Comment(rawValue: output.debugDescription))
             #expect(output.contains("t"), Comment(rawValue: output.debugDescription))
-            // 注释不能吞掉后面的语句：FROM 必须仍然被识别为关键字而独立成行。
             #expect(output.contains("-- c\n"), Comment(rawValue: output.debugDescription))
         }
 
@@ -586,7 +565,6 @@ struct SQLFormattingTests {
         #expect(outputs[0] == outputs[2], Comment(rawValue: outputs.map(\.debugDescription).joined(separator: " vs ")))
     }
 
-    /// 块注释与普通语句同样不应残留孤立回车。
     @Test func blockCommentsAndStatementsDropCarriageReturns() throws {
         let block = try SQLFormatting.format("select /* a */ 1\r\nfrom t")
         #expect(!block.contains("\r"), Comment(rawValue: block.debugDescription))

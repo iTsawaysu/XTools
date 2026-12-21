@@ -14,8 +14,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
         }
     }
 
-    // MARK: - Range side
-
     public var start: Date
     public var end: Date
     public var startInput: ControlledDateInput
@@ -23,8 +21,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
     public var startInputError: String?
     public var endInputError: String?
     public var includeEndDate: Bool
-
-    // MARK: - Add side
 
     public var base: Date
     public var baseInput: ControlledDateInput
@@ -51,8 +47,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
         self.unit = DateCalcEngine.Unit.day
     }
 
-    // MARK: - Calendar
-
     private static var gregorianCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -62,8 +56,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
     public var cal: Calendar {
         Self.gregorianCalendar
     }
-
-    // MARK: - Range derived
 
     public var totals: DateCalcEngine.Totals {
         DateCalcEngine.totals(from: start, to: end, calendar: cal, includeEndDate: includeEndDate)
@@ -116,8 +108,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
         combinedError(startInputError, endInputError)
     }
 
-    // MARK: - Add derived
-
     public var resultDate: Date {
         DateCalcEngine.add(value: op.sign * amount, unit: unit, to: base, calendar: cal)
     }
@@ -130,8 +120,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
         "周\(weekdaySymbol(for: resultDate))"
     }
 
-    /// How the calculated result relates to today, phrased the way mature
-    /// date calculators present it (the dominant use is "today ± N days").
     public func resultRelativeToTodayText(relativeTo today: Date = Date()) -> String {
         let todayStart = normalized(today)
         let resultStart = normalized(resultDate)
@@ -146,9 +134,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
         "\(resultDateText) \(resultWeekdayText)"
     }
 
-    // MARK: - Presets
-
-    /// 倒计时快捷范围（今天 → 边界日）：答案事先未知的范围才值得做成预设。
     public enum DiffPreset: String, CaseIterable, Sendable {
         case restOfMonth
         case restOfYear
@@ -173,8 +158,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
         }
         setDiffRange(start: today, end: lastDay)
     }
-
-    // MARK: - Orchestration
 
     public mutating func setDiffRange(start: Date, end: Date) {
         let nextStart = normalized(start)
@@ -246,8 +229,6 @@ public struct DateCalcWorkspace: Equatable, Sendable {
     public mutating func markBaseInvalidPaste() {
         baseInputError = "基准日期格式无效，仅支持 yyyy-MM-dd"
     }
-
-    // MARK: - Internals
 
     public func normalized(_ date: Date) -> Date {
         cal.startOfDay(for: date)

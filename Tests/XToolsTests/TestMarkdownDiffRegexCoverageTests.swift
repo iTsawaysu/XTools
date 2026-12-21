@@ -162,7 +162,6 @@ struct TestMarkdownDiffRegexCoverageTests {
             let error = #expect(throws: LineDiffError.self) {
                 _ = try LineDiffer.safeAlignedDiff(left: left, right: right)
             }
-            // 超限提示要说清实际规模与上限，而不是一句不透露任何信息的「过大，无法计算」。
             let message = error?.errorDescription ?? ""
             #expect(message.contains("对比内容过大"), Comment(rawValue: message))
             #expect(message.contains("左侧 4,000 行、右侧 4,000 行"), Comment(rawValue: message))
@@ -254,7 +253,6 @@ struct TestMarkdownDiffRegexCoverageTests {
                 #expect(result.matches.count == preset.examples.filter(\.shouldMatch).count)
             }
             let source = try TestMarkdownCaseSupport.readSource("Sources/XTools/ToolPages/Development/RegexTesterPage.swift")
-            // 预设菜单与工作区共用同一套预设，匹配摘要按需生成。
             #expect(source.contains("RegexMatcher.presets.map"))
             #expect(source.contains("workspace.applyPreset(preset)"))
             #expect(source.contains("text = preset.exampleText"))

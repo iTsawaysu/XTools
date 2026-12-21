@@ -161,8 +161,6 @@ public enum KeycodeMapper {
         )
     }
 
-    /// 按键的友好名称：非打印键查 `specialKeyNames`；空格显示 "Space"；
-    /// 否则用忽略修饰键的字符，空则 "—"。
     public static func keyName(keyCode: UInt16, charactersIgnoringModifiers characters: String?) -> String {
         if let name = specialKeyNames[keyCode] { return name }
         let chars = characters ?? ""

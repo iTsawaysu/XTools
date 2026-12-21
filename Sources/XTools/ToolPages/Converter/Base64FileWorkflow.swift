@@ -5,8 +5,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// Core owns pure workspace enums/state; UI session publishes them.
-
 struct Base64FileImagePreview: @unchecked Sendable {
     let image: CGImage
     let pixelSize: CGSize
@@ -22,9 +20,6 @@ enum Base64FileWorkflow {
     static let previewImageMaxPixelLength = Base64FileLimits.previewImageMaxPixelLength
     static let maxDecodedPayloadBytes = Base64FileLimits.maxDecodedPayloadBytes
 
-    /// Keeps detached work cancellable when the owning workspace is superseded.
-    /// The generation checks in the session still guard publication; this helper
-    /// additionally forwards task cancellation to the detached worker.
     private static func runDetached<Output: Sendable>(
         _ operation: @escaping @Sendable () -> Output
     ) async -> Output {
@@ -380,7 +375,6 @@ struct Base64FileWorkflowClient: Sendable {
         try await selectDecodedOutputURL(defaultFilename, fileExtension)
     }
 
-    /// Sheet-based production dialog bound to the window-scoped output panel.
     static func sheet(outputPanel: FileOutputPanelClient) -> Base64FileWorkflowClient {
         Base64FileWorkflowClient(dialog: SheetBase64FileWorkflowDialog(outputPanel: outputPanel))
     }
@@ -390,8 +384,6 @@ struct Base64FileWorkflowClient: Sendable {
     }
 }
 
-/// Sheet-based save dialog: selection suspends the caller instead of running
-/// a synchronous modal event loop.
 struct SheetBase64FileWorkflowDialog: Sendable {
     let outputPanel: FileOutputPanelClient
 
@@ -439,7 +431,6 @@ final class Base64FileWorkflowSession: ObservableObject {
         UTType(filenameExtension: "data-url")
     ].compactMap { $0 }
 
-    /// Single pure-state source of truth. UI reads project through computed fields.
     @Published private(set) var state: Base64FileWorkspaceSessionState
     @Published private(set) var previewImage: NSImage?
 
@@ -619,8 +610,6 @@ final class Base64FileWorkflowSession: ObservableObject {
                 return
             }
 
-            // Serialize UTF-8 off the main thread; the payload can be tens
-            // of megabytes for large files.
             let utf8 = await processor.serializeUTF8(text)
             guard isCurrentOutputAction(.copying, selection: selectedFile, mode: mode, generation: generation),
                   !Task.isCancelled else {

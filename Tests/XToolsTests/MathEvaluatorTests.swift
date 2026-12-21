@@ -22,16 +22,16 @@ struct MathEvaluatorTests {
     }
 
     @Test func operatorPrecedence() throws {
-        #expect(try MathExpressionEvaluator.evaluate("2 + 3 * 4") == "14") // multiplication before addition
-        #expect(try MathExpressionEvaluator.evaluate("10 - 6 / 2") == "7") // division before subtraction
-        #expect(try MathExpressionEvaluator.evaluate("2 * 3 + 4 * 5") == "26") // left-to-right for same precedence
-        #expect(try MathExpressionEvaluator.evaluate("2 ^ 3 * 4") == "32") // power before multiplication
+        #expect(try MathExpressionEvaluator.evaluate("2 + 3 * 4") == "14")
+        #expect(try MathExpressionEvaluator.evaluate("10 - 6 / 2") == "7")
+        #expect(try MathExpressionEvaluator.evaluate("2 * 3 + 4 * 5") == "26")
+        #expect(try MathExpressionEvaluator.evaluate("2 ^ 3 * 4") == "32")
     }
 
     @Test func parentheses() throws {
-        #expect(try MathExpressionEvaluator.evaluate("(2 + 3) * 4") == "20") // override precedence
-        #expect(try MathExpressionEvaluator.evaluate("((2 + 3) * 4)") == "20") // nested parentheses
-        #expect(try MathExpressionEvaluator.evaluate("2 * (3 + 4)") == "14") // right-side parentheses
+        #expect(try MathExpressionEvaluator.evaluate("(2 + 3) * 4") == "20")
+        #expect(try MathExpressionEvaluator.evaluate("((2 + 3) * 4)") == "20")
+        #expect(try MathExpressionEvaluator.evaluate("2 * (3 + 4)") == "14")
     }
 
     @Test func recursiveParserAcceptsExpressionWithinSafeBoundary() throws {
@@ -129,7 +129,6 @@ struct MathEvaluatorTests {
     }
 
     @Test func invalidSyntax() throws {
-        // Note: "2 ++ 3" is parsed as "2 + (+3)" which is valid, so we test other invalid cases
         #expect(throws: (any Error).self) {
             _ = try MathExpressionEvaluator.evaluate("foo(5)")
         }
@@ -173,8 +172,6 @@ struct MathEvaluatorTests {
         #expect(MathExpressionEvaluator.evaluateLiveInput("1,") == .invalid(.unexpectedToken))
     }
 
-    /// 多余的右括号要报「括号不匹配」，与 `(1+2` 的左侧不匹配保持同一类文案；
-    /// 此前会落进笼统的「运算符或参数分隔符的位置无效」。
     @Test func surplusClosingParenthesisReportsMismatchedParentheses() {
         for expression in ["1+2)", "1)", "(1+2))"] {
             #expect(
@@ -183,7 +180,6 @@ struct MathEvaluatorTests {
             )
         }
 
-        // 左右两侧的不匹配必须使用同一条文案。
         let left = MathExpressionEvaluator.MathError.mismatchedParentheses.errorDescription
         let right = MathExpressionEvaluator.evaluateLiveInput("1+2)")
         guard case .invalid(let error) = right else {
@@ -232,8 +228,6 @@ struct MathEvaluatorTests {
         )
     }
 
-    // MARK: - Decimal formatting (silent-miscalculation risk)
-
     @Test func nonIntegerResultsKeepUsefulSignificantDigits() throws {
         #expect(try MathExpressionEvaluator.evaluate("1 / 4") == "0.25")
         #expect(try MathExpressionEvaluator.evaluate("10 / 3") == "3.33333333333333")
@@ -242,7 +236,6 @@ struct MathEvaluatorTests {
     }
 
     @Test func integerValuedResultsRenderWithoutDecimalPoint() throws {
-        // A float that lands exactly on an integer must not print "6.0".
         #expect(try MathExpressionEvaluator.evaluate("3 * 2.0") == "6")
         #expect(try MathExpressionEvaluator.evaluate("sqrt(9)") == "3")
     }
@@ -286,8 +279,6 @@ struct MathEvaluatorTests {
         #expect(try MathExpressionEvaluator.evaluate("1000 + 0.5") == "1000.5")
     }
 
-    // MARK: - Modulo and power edge cases
-
     @Test func moduloByZeroThrows() throws {
         #expect(throws: MathExpressionEvaluator.MathError.divisionByZero) {
             _ = try MathExpressionEvaluator.evaluate("5 % 0")
@@ -302,8 +293,6 @@ struct MathEvaluatorTests {
     @Test func fractionalExponentTakesRoot() throws {
         #expect(try MathExpressionEvaluator.evaluate("9 ^ 0.5") == "3")
     }
-
-    // MARK: - Domain errors (wrong answer would be silently wrong)
 
     @Test func sqrtOfNegativeThrowsDomainError() throws {
         expectDomainError { try MathExpressionEvaluator.evaluate("sqrt(-1)") }
@@ -320,14 +309,10 @@ struct MathEvaluatorTests {
     }
 
     @Test func nonFiniteResultThrows() throws {
-        // An exponentiation that overflows Double to +inf must be rejected as a
-        // non-finite result, never returned as a bogus finite string.
         #expect(throws: MathExpressionEvaluator.MathError.nonFiniteResult) {
             _ = try MathExpressionEvaluator.evaluate("10 ^ 400")
         }
     }
-
-    // MARK: - Additional functions and constants
 
     @Test func roundingFunctions() throws {
         #expect(try MathExpressionEvaluator.evaluate("floor(3.7)") == "3")
@@ -344,7 +329,6 @@ struct MathEvaluatorTests {
     }
 
     @Test func trigFunctionsUseRadians() throws {
-        // sin(pi/2) = 1, cos(0) = 1 — confirms radian interpretation.
         let sinResult = try MathExpressionEvaluator.evaluate("sin(pi / 2)")
         #expect(sinResult == "1")
 
@@ -384,15 +368,7 @@ private final class MathCancellationAfterChecks: @unchecked Sendable {
     }
 }
 
-// MARK: - Error-shape helpers
-
 extension MathEvaluatorTests {
-    /// Assert the expression throws `MathError.domainError` specifically. Domain
-    /// errors carry an associated message, so they can't be passed as a `throws:`
-    /// value directly — match the case in a closure. Using the concrete case (not
-    /// `any Error`) stops a silent regression where a domain violation degrades
-    /// into a different error kind (e.g. `sqrt(-1)` slipping through to the
-    /// non-finite guard) from passing unnoticed.
     private func expectDomainError(
         _ expression: () throws -> String,
         sourceLocation: SourceLocation = #_sourceLocation
@@ -405,8 +381,6 @@ extension MathEvaluatorTests {
         }
     }
 
-    /// Assert the expression throws `MathError.wrongArgumentCount` specifically
-    /// (associated values, so matched in a closure).
     private func expectWrongArgumentCount(
         _ expression: () throws -> String,
         sourceLocation: SourceLocation = #_sourceLocation

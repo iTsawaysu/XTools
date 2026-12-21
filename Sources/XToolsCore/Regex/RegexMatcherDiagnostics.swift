@@ -1,30 +1,15 @@
 import Foundation
 import ICU
 
-/// 正则模式单趟扫描光标:把各判定函数原先各自复制的
-/// 「转义载体 → 反斜杠 → 字符组开 → 字符组关 → 组内跳过」前奏收敛成一个状态机。
-/// 每个字符位置恰好产生一个事件;早退条件、跨位置取字符与整体跳转
-/// 仍由各判定函数自持,以保证判定结果与旧实现逐字节一致。
-///
-/// 兼容旧实现的「不追踪字符组」扫描:`{`、`}`、`(` 这类目标字符永远不会
-/// 以标记事件出现,因此同时消费 `.plain` 与 `.inClass` 两种事件,
-/// 就等价于旧版「除转义载体外一律参与判定」的类无关扫描。
 private struct PatternCursor {
     enum Event {
-        /// 被反斜杠吞掉的载体字符。
         case escaped(Character)
-        /// 反斜杠本身。
         case backslash
-        /// 进入(或嵌套重入)字符组的 "["。
         case classOpen
-        /// 关闭字符组的 "]"。
         case classClose
-        /// 字符组内的普通字符。
         case inClass(Character)
-        /// 字符组外的普通字符(含不在字符组内的 "]")。
         case plain(Character)
 
-        /// 事件对应的原文首字符,供追踪「上一个字符」的判定复用。
         var character: Character {
             switch self {
             case .escaped(let character), .inClass(let character), .plain(let character):
@@ -49,8 +34,6 @@ private struct PatternCursor {
         self.index = index
     }
 
-    /// 推进一步;扫描结束返回 nil。结尾悬空的单独 "\" 不产生额外事件,
-    /// 其存在可通过 `escaped` 终值判定。
     mutating func next() -> (event: Event, index: Int)? {
         guard index < characters.count else {
             return nil
@@ -82,7 +65,6 @@ private struct PatternCursor {
         return (.plain(character), position)
     }
 
-    /// 消费完整个 `{...}`、`(?...)` 等结构后整体跳转;转义与字符组状态保持不变。
     mutating func jump(to index: Int) {
         self.index = index
     }
@@ -141,13 +123,10 @@ extension RegexMatcher {
         )
     }
 
-    /// ICU 只接受 `(?<名称>...)` 形式的命名分组；Python/PCRE 的 `(?P<名称>...)`
-    /// 会编译失败，但它并不是「量词位置」问题，需要单独说明。
     static func hasUnsupportedGroupSyntax(_ pattern: String) -> Bool {
         pattern.contains("(?P<")
     }
 
-    /// `a{` 这类缺少右花括号的量词在旧实现里只会落到笼统的「格式无效」。
     static func hasUnclosedQuantifierBrace(_ pattern: String) -> Bool {
         let characters = Array(pattern)
         var cursor = PatternCursor(characters)
@@ -169,7 +148,6 @@ extension RegexMatcher {
         var cursor = PatternCursor(characters)
 
         while let step = cursor.next() {
-            // 旧实现不追踪字符组:`(` 只要不是转义载体就参与判定,组内组外 alike。
             let isOpenParenthesis: Bool
             switch step.event {
             case .plain("("), .inClass("("):
@@ -337,7 +315,6 @@ extension RegexMatcher {
         var cursor = PatternCursor(characters)
 
         while let step = cursor.next() {
-            // 旧实现不追踪字符组:组内的 `{3,1}` 同样参与判定。
             let isQuantifierOpen: Bool
             switch step.event {
             case .plain("{"), .inClass("{"):
@@ -383,7 +360,6 @@ extension RegexMatcher {
         var cursor = PatternCursor(characters)
 
         while let step = cursor.next() {
-            // 旧实现的循环条件是 `index + 1 < count`,最后一个字符不参与判定。
             guard case .plain("{") = step.event,
                   step.index + 1 < characters.count,
                   characters[step.index + 1] == "," else {
@@ -436,8 +412,6 @@ extension RegexMatcher {
                 if previousSignificant == nil || previousSignificant == "|" {
                     return true
                 }
-                // `(?` 是分组或标志前缀（如 (?i)、(?<名称>...)），不是量词；
-                // 而 `(*`、`(+` 仍然是缺少左侧表达式的量词。
                 if previousSignificant == "(", character != "?" {
                     return true
                 }
@@ -449,8 +423,6 @@ extension RegexMatcher {
         return false
     }
 
-    /// ICU 的语法边界是 scalar；例如 `>` 后的组合符不能吞掉组名结束符。
-    /// 仍复用光标的转义/字符组规则，但每个元素只含一个 scalar。
     static func namedCaptureNames(in pattern: String) -> [String] {
         let characters = pattern.unicodeScalars.map { Character(String($0)) }
         var names: [String] = []

@@ -168,7 +168,6 @@ private final class BasicAuthPanels: ToolSurface {
             }
             scroll.contentView.scroll(to: .zero)
         }
-        // 模式切换时保留仓库中的草稿，离场的控件不再持有副本。
         switch session.mode {
         case .generate:
             if changed { clearParse() }
@@ -277,7 +276,6 @@ private final class BasicAuthFields: ToolSurface {
             window?.makeFirstResponder(nil)
         }
         username.display("")
-        // 离焦后 cell 仍持有自己的编辑器，需同步丢弃文本与两个方向的撤销记录。
         (field.cell as? IndexPaddedTextFieldCell)?.fieldEditor(for: field)?.setStringWithoutUndoRegistration("")
     }
 

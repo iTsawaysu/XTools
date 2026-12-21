@@ -54,9 +54,6 @@ final class FaviconOutputSetSession: ObservableObject {
         source.map(\.metadata).flatMap(FaviconPackageBuilder.sourceWarning(metadata:))
     }
 
-    /// 选择 Favicon 源图片并生成部署包。`selectionPublisher`/`generator`
-    /// 缺省时与 `ImageProcessedOutputSession` 同风格：发布事务直接放行、
-    /// 使用默认图标生成器（测试可用自定义 generator 收窄生成面）。
     func selectImage(
         filePanel: FileInputPanelClient,
         client: ImageWorkflowClient = ImageWorkflowClient(),
@@ -85,7 +82,6 @@ final class FaviconOutputSetSession: ObservableObject {
         )
     }
 
-    /// 接收拖放/面板路径的图片 URL 并生成部署包；参数缺省语义同 selectImage。
     func receiveImageURL(
         _ url: URL,
         client: ImageWorkflowClient = ImageWorkflowClient(),
@@ -126,7 +122,6 @@ final class FaviconOutputSetSession: ObservableObject {
             }
         }
     }
-
 
     func rejectImageInput(_ diagnostic: String) {
         cancelGeneration()
@@ -187,9 +182,6 @@ final class FaviconOutputSetSession: ObservableObject {
                         )
                     }
                 } else {
-                    // Custom generation specs are retained as a narrow test
-                    // seam. Production defaults always publish a complete
-                    // deployment package atomically.
                     self.package = nil
                     self.error = nil
                 }
@@ -270,7 +262,6 @@ final class FaviconOutputSetSession: ObservableObject {
         isProcessing = false
         workGate.invalidate()
     }
-
 
     nonisolated static func generateIcons(data: Data, sizes: [Int]) throws -> [GeneratedIcon] {
         try ImageProcessor.generateIcons(data: data, sizes: sizes)

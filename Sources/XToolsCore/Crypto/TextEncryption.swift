@@ -2,8 +2,6 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-/// Text encryption service with a modern AES-GCM default and legacy
-/// OpenSSL-compatible formats retained for interoperability.
 public enum TextEncryptionService {
     public enum Algorithm: String, CaseIterable, Identifiable {
         case aesGCM = "AES-GCM"
@@ -14,9 +12,6 @@ public enum TextEncryptionService {
 
         public var id: String { rawValue }
 
-        /// The modern AES-GCM mode is the only option intended for new data.
-        /// OpenSSL-compatible modes are unauthenticated legacy formats kept so
-        /// existing ciphertext can still be decrypted or reproduced.
         public var isInsecure: Bool {
             switch self {
             case .aesGCM:
@@ -99,9 +94,6 @@ public enum TextEncryptionService {
         }
     }
 
-    /// Encrypt plaintext with password using the specified algorithm.
-    /// AES-GCM returns a versioned payload; legacy algorithms return Base64-
-    /// encoded "Salted__" + salt + ciphertext (crypto-js/OpenSSL compatible).
     public static func encrypt(_ plaintext: String, password: String, algorithm: Algorithm) throws -> String {
         guard !password.isEmpty else { throw Error.emptyPassword }
         guard let plaintextData = plaintext.data(using: .utf8),
@@ -131,8 +123,6 @@ public enum TextEncryptionService {
         return Data(saltedHeader + salt + encryptedBytes).base64EncodedString()
     }
 
-    /// Decrypt a versioned AES-GCM envelope or legacy Base64 ciphertext with
-    /// the supplied password. Returns the original plaintext string.
     public static func decrypt(_ ciphertext: String, password: String, algorithm: Algorithm) throws -> String {
         guard !password.isEmpty else { throw Error.emptyPassword }
         guard !ciphertext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -147,14 +137,10 @@ public enum TextEncryptionService {
         }
 
         let normalizedCiphertext = ciphertext.filter { !$0.isWhitespace }
-        // 先识别错配：密文带本工具 AES-GCM 前缀却选了传统算法时，Base64 解码
-        // 必然失败，报「不是有效的 Base64」会把用户引向错误方向。
         if normalizedCiphertext.hasPrefix(modernPrefix) {
             throw Error.modernCiphertextWithLegacyAlgorithm
         }
         guard let data = try? Base64Conversion.decodeData(normalizedCiphertext) else {
-            // 共享宽容解码（去空白/base64url/自动补填充）：密文来自 openssl、
-            // 各类库与终端复制，无填充与 base64url 形态按真实输入对待。
             throw Error.invalidBase64
         }
 
@@ -242,8 +228,6 @@ public enum TextEncryptionService {
     private static func decryptModern(_ ciphertext: String, password: [UInt8]) throws -> String {
         let normalizedCiphertext = ciphertext.filter { !$0.isWhitespace }
         guard normalizedCiphertext.hasPrefix(modernPrefix) else {
-            // 反向错配：选了 AES-GCM 但密文能解出 OpenSSL 的 Salted__ 头——
-            // 给出算法切换指引，而不是笼统的「格式与算法不匹配」。
             if let data = try? Base64Conversion.decodeData(normalizedCiphertext),
                data.starts(with: Data(saltedHeader)) {
                 throw Error.legacyCiphertextWithModernAlgorithm
@@ -263,7 +247,6 @@ public enum TextEncryptionService {
 
         let bytes = Array(payload)
         let rounds = readUInt32BigEndian(bytes[0..<4])
-        // DT-AES-GCM-v1 is immutable; payload metadata must not amplify KDF work.
         guard rounds == modernPBKDF2Rounds else { throw Error.invalidFormat }
 
         let saltStart = 4
@@ -458,7 +441,6 @@ public enum TextEncryptionService {
         return Array(output.prefix(outputLength))
     }
 
-    /// EVP_BytesToKey (OpenSSL KDF) for crypto-js compatibility.
     private static func deriveKeyAndIV(
         password: [UInt8],
         salt: [UInt8],

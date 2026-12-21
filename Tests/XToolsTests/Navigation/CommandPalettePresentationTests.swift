@@ -133,8 +133,6 @@ struct CommandPalettePresentationTests {
         #expect(field.stringValue == "jwt")
 
         fixture.viewModel.closeCommandPalette()
-        // The persistent field retains its text across close, but the close
-        // path suspends it: disabled, no field editor, rows retained.
         #expect(field.stringValue == "jwt")
         try await Self.waitForCondition(label: "closed palette field suspension") {
             fixture.flush()
@@ -165,8 +163,6 @@ struct CommandPalettePresentationTests {
         #expect(!fixture.viewModel.showsCommandPalette)
         #expect(fixture.viewModel.selectedToolID == selectionBeforeStaleCommand)
 
-        // Reopening reuses the SAME persistent field: it is re-enabled,
-        // synchronously cleared for the new session, and refocused.
         fixture.activateWindow()
         fixture.viewModel.openCommandPalette()
         let reopenedField = try await Self.waitForReadyField(in: fixture)
@@ -176,8 +172,6 @@ struct CommandPalettePresentationTests {
         let panel = try #require(reopenedField.superview as? CommandPaletteView)
         #expect(panel.isLive)
 
-        // The reused field is fully live in the new session: typing filters
-        // and Return activates through the same shared activation path.
         let reopenedDelegate = try #require(reopenedField.delegate)
         let reopenedEditor = try #require(reopenedField.currentEditor() as? NSTextView)
         Self.replaceText("jwt", in: reopenedField, delegate: reopenedDelegate)
@@ -203,9 +197,6 @@ struct CommandPalettePresentationTests {
         let oldEditor = try #require(oldField.currentEditor() as? NSTextView)
         let oldDelegate = try #require(oldField.delegate)
         var oldRows: [CommandPaletteRevealView] = []
-        // 行数 = 全部注册工具 + 若干内置面板动作（当前 4 个，见下方注释）。
-        // 下限取运行时注册表工具数：既保证每个工具的原生行都真实挂载，
-        // 又让注册表增删（如 35→34 的 Hub 合并）不必再手改此锚。
         let minimumRowCount = ToolRegistry.default.matchingTools(query: "").count
         try await Self.waitForCondition(label: "initial palette native rows") {
             fixture.flush()
@@ -387,7 +378,6 @@ struct CommandPalettePresentationTests {
             let button = try #require(track.row?.primary)
             let point = fixture.hostingView.superview?.convert(location, from: nil) ?? location
             try #require(fixture.hostingView.hitTest(point) === button)
-            // 在命中测试后直接发送按钮动作，避免模拟点击启动嵌套事件循环。
             try #require(button.sendAction(button.action, to: button.target))
         } else {
             sidebar.mouseDown(with: event)
@@ -479,7 +469,6 @@ struct CommandPalettePresentationTests {
                 fixture.viewModel.openCommandPalette()
             }
             let field = try await Self.waitForReadyField(in: fixture)
-            // Let the sidebar's scheduled focus retry and the representable update run.
             try await Task.sleep(for: .milliseconds(100))
             fixture.flush()
             let editor = try #require(
@@ -700,9 +689,6 @@ struct CommandPalettePresentationTests {
             return layoutMilliseconds != nil && focusMilliseconds != nil
         }
 
-        // Field readiness may precede the end of the modal interpolation.
-        // Observe its terminal modifier sample separately without treating it
-        // as a displayed frame or adding it to layout/focus latency.
         try await waitForCondition(label: "palette session \(session) interpolation terminal") {
             fixture.flush()
             let terminalSampleCount = CommandPaletteTrace.snapshot(session: session)?
@@ -718,8 +704,6 @@ struct CommandPalettePresentationTests {
         #expect(snapshot.counters[.visibleDisabledTransaction, default: 0] == 0)
         #expect(snapshot.counters[.visibilityTerminalSample, default: 0] > 0)
         if ordinal == 0 {
-            // 首挂载行数 = 全部注册工具 + 内置面板动作；下限取运行时注册表
-            // 工具数，注册表增删不必手改此锚（与 reopeningRetains… 一致）。
             #expect(
                 snapshot.counters[.revealMake, default: 0]
                     >= ToolRegistry.default.matchingTools(query: "").count
@@ -780,8 +764,6 @@ struct CommandPalettePresentationTests {
     @MainActor
     private static func waitForCondition(
         label: String,
-        // 负载高的机器上首帧原生行构建可能超过 2 秒；条件满足即早退，
-        // 加大上限只为吸收环境抖动，不改变健康路径的耗时。
         timeout: TimeInterval = 10,
         diagnostic: () -> String = { "" },
         condition: () -> Bool

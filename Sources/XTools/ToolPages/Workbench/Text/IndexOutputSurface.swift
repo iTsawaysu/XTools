@@ -1,6 +1,5 @@
 import AppKit
 
-/// 同一模式内只更新文档。切换源码、预览或处理状态时，先停用旧视图并撤回它的图片授权。
 final class IndexOutputSurface: ToolSurface {
     private weak var owner: ToolPageController?
     private var content: NSView?

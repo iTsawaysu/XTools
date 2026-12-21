@@ -1,15 +1,7 @@
-// Adapted from MarkdownUI (https://github.com/gonzalezreal/swift-markdown-ui),
-// The MIT License, Copyright (c) 2020 Guillermo Gonzalez.
-// XTools 改动：只保留 cmark C AST → 文档模型的解析方向；未知的 C 节点类型
-// 从 fatalError 降级为"跳过该节点"（阅读器不应因新版 cmark 的节点类型而崩溃，
-// 与上游块级 init 对未处理类型的 assertionFailure+nil 策略一致）。
-
 import cmark_gfm
 import cmark_gfm_extensions
 import Foundation
 
-/// GFM（table/tasklist/strikethrough/autolink/tagfilter 扩展）解析入口。
-/// 输出与 vendored MarkdownUI 2.4.1 快照逐节点等价的文档模型。
 enum MarkdownDocument {
     static func parse(_ markdown: String) -> [MarkdownBlock] {
         let blocks = UnsafeNode.parseMarkdown(markdown) { document in
@@ -159,10 +151,6 @@ extension MarkdownInline {
 private typealias UnsafeNode = UnsafeMutablePointer<cmark_node>
 
 private extension UnsafeNode {
-    /// 未知类型字符串返回 nil 并跳过节点：cmark 升级后新增节点类型时，
-    /// 预览允许丢失该节点，不允许崩溃。
-    /// 直接按 cmark 静态 C 字符串指针首字节分流 + `strcmp` 匹配，避免为每个 AST
-    /// 节点构造临时 Swift `String` 进行 `NodeType(rawValue:)` 哈希/逐字比较。
     var knownNodeType: NodeType? {
         guard let cstr = cmark_node_get_type_string(self) else {
             return nil
@@ -345,8 +333,6 @@ private enum NodeType: String {
     case inlineAttributes = "attribute"
     case none = "NONE"
     case unknown = "<unknown>"
-
-    // Extensions
 
     case strikethrough
     case table

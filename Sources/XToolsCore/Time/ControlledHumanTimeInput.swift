@@ -67,17 +67,12 @@ public enum ControlledHumanTimePasteResult: Equatable, Sendable {
     case accepted(Date)
     case rejected
     case rejectedOutOfRange(Date)
-    /// 粘贴文本格式合法，但该本地时间因夏令时切换不存在。
     case rejectedNonexistentLocalTime
 }
 
-/// 日期时间（yyyy-MM-dd HH:mm:ss）分段受控输入。游标状态机由
-/// SegmentedFieldState 承载；本类型保留段值 clamp、夏令时诊断与显示格式化。
 public struct ControlledHumanTimeInput: Equatable, Sendable {
     public private(set) var components: HumanDateTimeComponents?
     var state: SegmentedFieldState<HumanDateTimeSegment>
-    /// 最近一次 commitActiveSegment 的失败原因；成功或无草稿时为 nil。
-    /// UI 据此把“静默 nil”区分为可解释诊断（夏令时空洞）。
     public private(set) var lastCommitFailure: HumanDateTimeConversion.ParseFailure?
 
     private typealias FieldState = SegmentedFieldState<HumanDateTimeSegment>
@@ -240,8 +235,6 @@ public struct ControlledHumanTimeInput: Equatable, Sendable {
             }
         )
         if let date, TimestampInterpreter.canonicalWholeSecondDate(for: date) == nil {
-            // Keep the accepted display. The caller still receives the
-            // attempted date to show its existing range diagnostic.
             components = previousComponents
         }
         lastCommitFailure = failure

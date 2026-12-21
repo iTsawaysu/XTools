@@ -129,8 +129,6 @@ struct ToolDiagnosticContractSupportTests {
     }
 
     @Test func sharedAndEmojiCopyFailuresUseFactualCopy() {
-        // 三处复制入口（ToolCopyButton / EmojiPickerPage / IndexGeneratedValueRowList）
-        // 共用同一常量，这里对真实交付的文案跑事实性契约。
         ToolDiagnosticContract.expectFactual(ToolFeedbackCopy.clipboardWriteFailure)
     }
 }

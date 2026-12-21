@@ -1,8 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// Prepared once for a completed request, never inferred from a parser's
-/// unspecified column unit. The source snapshot guards native edits and IME.
 struct IndexTextAreaDiagnosticMarker: Equatable, Sendable {
     let id = UUID()
     let sourceText: String
@@ -43,8 +41,6 @@ struct IndexTextAreaDiagnosticMarker: Equatable, Sendable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
 
-/// Temporary attributes leave the document, typing attributes and undo history
-/// untouched. Only an explicit navigation request changes selection or focus.
 @MainActor
 final class IndexTextAreaDiagnosticController {
     private var appliedID: UUID?
@@ -67,8 +63,6 @@ final class IndexTextAreaDiagnosticController {
         in textView: NSTextView,
         gutter: IndexEditorLineNumberGutterView?
     ) {
-        // A rejected click is consumed, never deferred onto a later source or
-        // post-IME result. Parsing a fresh diagnostic must not steal focus.
         let shouldNavigate = requestToken > 0 && requestToken != navigationToken
         navigationToken = requestToken
         guard let marker, !textView.hasMarkedText(),

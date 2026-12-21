@@ -2,7 +2,6 @@ import Foundation
 
 public enum CronScheduler {
 
-    /// 单个 cron 字段的结构化解释，供 UI 渲染逐字段说明。
     public struct CronFieldExplanation: Equatable, Sendable {
         public let label: String
         public let token: String
@@ -33,9 +32,6 @@ public enum CronScheduler {
         }
     }
 
-    /// Resolves `@keyword` presets to their 5-field equivalents.
-    /// Returns the trimmed expression if not a keyword.
-    /// Special case: `@reboot` returns empty string (no calendar schedule).
     public static func resolveExpression(_ expression: String) -> String {
         let trimmed = expression.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch trimmed {
@@ -81,8 +77,6 @@ public enum CronScheduler {
 
         let resolved = resolveExpression(expression)
 
-        // 未识别的 @ 预设不能再报「需要 5 个字段」——那会把宏当成字段数错误。
-        // resolveExpression 对无法识别的宏原样返回，据此判断。
         if trimmed.hasPrefix("@"), resolved == trimmed {
             return "不支持的 @ 预设；可用 @yearly、@annually、@monthly、@weekly、@daily、@midnight、@hourly、@reboot。"
         }
@@ -165,7 +159,6 @@ public enum CronScheduler {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = localCalendar.timeZone
 
-        // Map cron weekdays (0=Sun...6=Sat, 7=Sun) to Calendar's (1=Sun...7=Sat)
         var monthMask: UInt16 = 0
         for m in fields.months where (1...12).contains(m) { monthMask |= 1 << m }
         var domMask: UInt32 = 0
@@ -194,12 +187,9 @@ public enum CronScheduler {
         var currentOffsetSeconds = 0
         var nextOffsetChangeEpoch: Double? = afterEpoch
 
-        // Foundation.Calendar(.gregorian) 在 1582-10-15 前切换为儒略历；该阈值之后与纯公历算术逐日逐周等价。
         let gregorianFastFloorDayIndex: Int64 = -141_000
 
         while results.count < count, cursorEpoch < horizonEpoch {
-            // Enumerate one constant-offset interval at a time. A rollback
-            // can revisit an earlier local date as well as an earlier hour.
             if let change = nextOffsetChangeEpoch, cursorEpoch >= change {
                 let cursorDate = Date(timeIntervalSince1970: cursorEpoch)
                 currentOffsetSeconds = timeZone.secondsFromGMT(for: cursorDate)
@@ -230,7 +220,6 @@ public enum CronScheduler {
                 yearForMonthJump = civil.year
                 month = civil.month
                 day = civil.day
-                // 1970-01-01 (dayIndex == 0) 为周四（Calendar weekday = 5）。
                 let rawMod = (dayIndex + 4) % 7
                 weekday = Int(rawMod >= 0 ? rawMod : rawMod + 7) + 1
             } else {
@@ -265,7 +254,6 @@ public enum CronScheduler {
             if !domWild && !dowWild {
                 dayMatches = domHit || dowHit
             } else {
-                // A star prefix chooses AND semantics; */n still limits its field.
                 dayMatches = domHit && dowHit
             }
 
@@ -274,7 +262,6 @@ public enum CronScheduler {
                 continue
             }
 
-            // 固定偏移区间内按当地午夜计秒，跳过已经过去的时段。回拨后重新计算当天起点。
             let elapsed = cursorEpoch - dayStartEpoch
             for hour in sortedHours where Double((hour + 1) * 3600) > elapsed {
                 let hourBase = dayStartEpoch + Double(hour * 3600)
@@ -310,7 +297,6 @@ public enum CronScheduler {
         )
     }
 
-    /// Howard Hinnant 公历日期换算：由 1970-01-01 起的整数天数 O(1) 计算年月日。
     private static func civilFromDays(_ daysSinceEpoch: Int64) -> (year: Int, month: Int, day: Int) {
         let z = daysSinceEpoch + 719_468
         let era = (z >= 0 ? z : z - 146_096) / 146_097
@@ -335,8 +321,6 @@ public enum CronScheduler {
         }
     }
 
-    // MARK: - Field explanation
-
     public static func explainField(_ part: String, index: Int) -> String {
         let unit = ["分钟", "小时", "日", "月", "星期"][index]
 
@@ -344,7 +328,6 @@ public enum CronScheduler {
             return index == 4 ? "每天" : "每\(unit)"
         }
 
-        // 步长在日、月、星期字段中会随字段周期重置，不能描述成连续时长。
         if part.hasPrefix("*/"), let step = Int(part.dropFirst(2)) {
             switch index {
             case 2: return "每月从 1 日起按 \(step) 日步长"
@@ -354,7 +337,6 @@ public enum CronScheduler {
             }
         }
 
-        // a-b/n 或 a/n：从 a 起按字段步长匹配。
         if part.contains("/"), let slash = part.firstIndex(of: "/"),
            let step = Int(part[part.index(after: slash)...]) {
             let base = String(part[..<slash])
@@ -367,14 +349,12 @@ public enum CronScheduler {
             }
         }
 
-        // 区间：a-b
         if part.contains("-"), let dash = part.firstIndex(of: "-") {
             let lo = String(part[..<dash])
             let hi = String(part[part.index(after: dash)...])
             return "\(describeFieldValue(lo, index: index)) 到 \(describeFieldValue(hi, index: index))"
         }
 
-        // 多值：a,b,c
         if part.contains(",") {
             let items = part.split(separator: ",").map { describeFieldValue(String($0), index: index) }
             return items.joined(separator: "、")
@@ -383,8 +363,6 @@ public enum CronScheduler {
         return describeFieldValue(part, index: index)
     }
 
-    /// Explains the Unix crontab rule used when both day fields are restricted.
-    /// Standard five-field cron matches when either day-of-month or weekday matches.
     public static func dayMatchingExplanation(_ expression: String) -> String? {
         let resolved = resolveExpression(expression)
         guard !resolved.isEmpty, validationMessage(expression) == nil else { return nil }
@@ -398,7 +376,6 @@ public enum CronScheduler {
         return "日与星期字段同时受限时，任一字段匹配即运行"
     }
 
-    /// 把单个数值翻译成人类可读的时间点（星期转成中文星期，时分补足语义）。
     public static func describeFieldValue(_ raw: String, index: Int) -> String {
         let normalizedRaw = raw.uppercased()
 
@@ -424,11 +401,8 @@ public enum CronScheduler {
         }
     }
 
-    // MARK: - Structured explanation
-
     private static let fieldLabels = ["分钟 (0-59)", "小时 (0-23)", "日 (1-31)", "月 (1-12)", "星期 (0-7)"]
 
-    /// 逐字段解释；表达式无法解析为 5 个合法字段（含 `@reboot`）时返回 nil。
     public static func fieldExplanations(_ expression: String) -> [CronFieldExplanation]? {
         let resolved = resolveExpression(expression)
         guard !resolved.isEmpty, validationMessage(expression) == nil else { return nil }
@@ -444,9 +418,6 @@ public enum CronScheduler {
         }
     }
 
-    /// 用一句中文概括表达式的执行时机。这是 crontab.guru 式的「先给答案」：
-    /// 无法自信概括的写法（步长月份、超长列表等）返回 nil，UI 退回逐字段
-    /// 说明，绝不给出含糊表述。
     public static func expressionSummary(_ expression: String) -> String? {
         let trimmed = expression.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.lowercased() != "@reboot" else { return nil }
@@ -466,8 +437,6 @@ public enum CronScheduler {
         let dowWildcard = isWildcard(parts[4])
         let domCoverAll = fields.daysOfMonth.count == 31
         let dowCoverAll = Set(fields.weekdays.map { $0 == 7 ? 0 : $0 }).count == 7
-        // 月份不参与日字段的 OR 规则，只有字面 * 才算不受限；
-        // 受限却无法概括（步长展开超上限等）时放弃整句，绝不静默丢约束。
         let month: String?
         if parts[3] == "*" || fields.months.count == 12 {
             month = nil
@@ -477,20 +446,15 @@ public enum CronScheduler {
             return nil
         }
 
-        // A stepped star is not an unrestricted day set. Keep the detailed
-        // field explanations when this compact summary cannot express the AND.
         if (domWildcard && !domCoverAll) || (dowWildcard && !dowCoverAll) {
             return nil
         }
 
-        // 「每年 1 月 1 号」是同时约束月与日的常见特例，直接拼成整句。
         if let m = fields.months.first, fields.months.count == 1,
            dowWildcard, let d = fields.daysOfMonth.first, fields.daysOfMonth.count == 1 {
             return String(format: "每年 %d 月 %d 号 %@%@运行", m, d, time, time.contains(":") ? " " : "")
         }
 
-        // With full wildcard sets, the remaining field determines the day;
-        // two restricted fields use OR semantics, including full-range sets.
         let day: String
         if domWildcard && dowWildcard {
             day = "每天"
@@ -516,14 +480,10 @@ public enum CronScheduler {
             day = month == nil ? "每月 \(domText)或\(dowText)" : "\(domText)或\(dowText)"
         }
 
-        // 频率式描述（每分钟/每隔 N 分钟/每小时…）自带时间范围，不再叠加「每天」。
         let needsDaily = time.contains(":")
         let effectiveDay = needsDaily ? day : (day == "每天" ? nil : day)
 
-        // 时刻形如 "00:00" 时朗读需要空格；频率式（每分钟/每隔 N 分钟/…
-        // 每小时）自带衔接，直接接「运行」。
         let spacing = time.contains(":") && !time.hasSuffix("每小时") ? " " : ""
-        // 「月的 1 号」需要空格，「月的每周一」不需要。
         let dayConnector = day.hasPrefix("每") ? "" : " "
         switch (effectiveDay, month) {
         case (nil, nil):
@@ -537,8 +497,6 @@ public enum CronScheduler {
         }
     }
 
-    /// 时/分字段的人话描述。时刻枚举上限 4 个，超出即放弃概括；
-    /// `*` 判断走集合覆盖，`*/n` 步长仍从原文提取。
     private static func describeTimeOfDay(
         rawHours: String,
         rawMinutes: String,
@@ -561,7 +519,6 @@ public enum CronScheduler {
             guard let step = stepAfterStar(rawHours) else { return nil }
             return "每隔 \(step) 小时"
         }
-        // 整点 + 步长小时（*/6）按书写意图读作「每隔 N 小时」，先于时刻枚举。
         if minutes == [0], let step = stepAfterStar(rawHours) {
             return "每隔 \(step) 小时"
         }
@@ -586,7 +543,6 @@ public enum CronScheduler {
         return nil
     }
 
-    /// 日字段描述："1 号"、"1、15 号"、"1 至 15 号"；步长等复杂写法返回 nil。
     private static func describeDayOfMonth(days: Set<Int>) -> String? {
         if days.count == 1, let only = days.first { return "\(only) 号" }
         if isContiguous(days) {
@@ -598,9 +554,7 @@ public enum CronScheduler {
         return nil
     }
 
-    /// 星期字段描述："每周一"、"每周一至周五"、"每周六、日"。
     private static func describeDayOfWeek(weekdays: Set<Int>) -> String? {
-        // 短名按下标拼「每周X」："每周日"、"每周一"…
         let shortNames = ["日", "一", "二", "三", "四", "五", "六"]
         let normalized = Set(weekdays.map { $0 == 7 ? 0 : $0 }).sorted()
         guard !normalized.isEmpty else { return nil }
@@ -615,7 +569,6 @@ public enum CronScheduler {
         return nil
     }
 
-    /// 月字段描述："3 月"、"3 至 6 月"、"3、6、12 月"。
     private static func describeMonth(months: Set<Int>) -> String? {
         if months.count == 1, let only = months.first { return "\(only) 月" }
         if isContiguous(months) {
@@ -627,7 +580,6 @@ public enum CronScheduler {
         return nil
     }
 
-    /// `*/n` 形态的步长；其余写法（含 `a/n`、区间步长）不参与概括。
     private static func stepAfterStar(_ raw: String) -> Int? {
         guard raw.hasPrefix("*/") else { return nil }
         guard let step = Int(raw.dropFirst(2)) else { return nil }
@@ -642,8 +594,6 @@ public enum CronScheduler {
     private static func numberList(_ values: [Int], unit: String) -> String {
         values.map(String.init).joined(separator: "、") + " " + unit
     }
-
-    // MARK: - Private helpers
 
     private enum CronFieldKind {
         case standard
@@ -714,12 +664,6 @@ public enum CronScheduler {
         return describeFieldValue(raw, index: index)
     }
 
-    /// 字段是否「不受限」，用于日/星期字段的「或」语义判定。
-    ///
-    /// Vixie cron 以字段**首字符是否为 `*`** 置位 DOM_STAR / DOW_STAR，因此
-    /// `*/2` 属于不受限，而不是受限；只有「两个字段都受限（都不是以 `*` 开头）」
-    /// 时才按「任一字段匹配即运行」处理。此前只把字面量 `*` 视为通配，
-    /// 于是 `0 0 */2 * MON` 会额外在非星期一的日子触发。
     private static func isWildcard(_ raw: String) -> Bool {
         raw.hasPrefix("*")
     }

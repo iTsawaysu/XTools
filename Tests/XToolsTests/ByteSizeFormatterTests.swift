@@ -38,22 +38,18 @@ struct ByteSizeFormatterTests {
     }
 
     @Test func formatBoundaries() {
-        // Test boundary between showing decimals and whole numbers
         #expect(ByteSizeFormatter.format(bytes: 10239) == "10.0 KB")
         #expect(ByteSizeFormatter.format(bytes: 10240) == "10 KB")
 
-        // Test rounding
-        #expect(ByteSizeFormatter.format(bytes: 1126) == "1.1 KB") // 1126/1024 = 1.0996
-        #expect(ByteSizeFormatter.format(bytes: 1178) == "1.2 KB") // 1178/1024 = 1.1504
+        #expect(ByteSizeFormatter.format(bytes: 1126) == "1.1 KB")
+        #expect(ByteSizeFormatter.format(bytes: 1178) == "1.2 KB")
     }
 
     @Test func formatDecimalPlaces() {
-        // Values under 10 should show one decimal place
         #expect(ByteSizeFormatter.format(bytes: 2048) == "2 KB")
         #expect(ByteSizeFormatter.format(bytes: 2560) == "2.5 KB")
         #expect(ByteSizeFormatter.format(bytes: 3072) == "3 KB")
 
-        // Values 10 and above should show no decimal places
         #expect(ByteSizeFormatter.format(bytes: 10240) == "10 KB")
         #expect(ByteSizeFormatter.format(bytes: 10752) == "11 KB")
     }

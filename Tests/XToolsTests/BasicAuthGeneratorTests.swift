@@ -12,13 +12,13 @@ struct BasicAuthGeneratorTests {
     @Test func handlesEmptyUsername() {
         let header = BasicAuthCodec.authorizationHeader(username: "", password: "pass")
         #expect(header != nil)
-        #expect(header == "Authorization: Basic OnBhc3M=") // :pass
+        #expect(header == "Authorization: Basic OnBhc3M=")
     }
 
     @Test func handlesEmptyPassword() {
         let header = BasicAuthCodec.authorizationHeader(username: "user", password: "")
         #expect(header != nil)
-        #expect(header == "Authorization: Basic dXNlcjo=") // user:
+        #expect(header == "Authorization: Basic dXNlcjo=")
     }
 
     @Test func handlesBothEmpty() {
@@ -29,13 +29,12 @@ struct BasicAuthGeneratorTests {
     @Test func encodesSpecialCharacters() {
         let header = BasicAuthCodec.authorizationHeader(username: "user@example.com", password: "p@ss:w0rd!")
         #expect(header != nil)
-        // user@example.com:p@ss:w0rd! -> dXNlckBleGFtcGxlLmNvbTpwQHNzOncwcmQh
         #expect(header == "Authorization: Basic dXNlckBleGFtcGxlLmNvbTpwQHNzOncwcmQh")
     }
 
     @Test func rejectsColonInUsername() {
         let header = BasicAuthCodec.authorizationHeader(username: "user:name", password: "pass")
-        #expect(header == nil) // Basic Auth usernames cannot contain the credential separator
+        #expect(header == nil)
         #expect(BasicAuthCodec.validationIssue(username: "user:name", password: "pass") == .usernameContainsColon)
     }
 

@@ -63,13 +63,11 @@ struct ToolPageScrollAdversarialTests {
         var identities: [String: ObjectIdentifier] = [:]
         let firstScrollView = try #require(scroll("a"))
         identities["a"] = ObjectIdentifier(firstScrollView)
-        // 首次进入也必须真正恢复指示器；一直隐藏不能冒充修复成功。
         try await waitUntil(timeout: .seconds(IndexPageArrivalScrollerSuppressor.settleDelay + 2)) {
             hostingView.layoutSubtreeIfNeeded()
             return firstScrollView.hasVerticalScroller
         }
 
-        // 每次等待真实代际切换，立即反转，不把修改普通对象等同于导航成功。
         for i in 1...10 {
             let activeKey = i.isMultiple(of: 2) ? "a" : "b"
             let parkedKey = activeKey == "a" ? "b" : "a"
@@ -97,7 +95,6 @@ struct ToolPageScrollAdversarialTests {
                 identities[activeKey] = identity
             }
 
-            // 抑制指示器期间仍可移动内容，不改变原生滚动归属。
             activeScrollView.contentView.scroll(to: NSPoint(x: 0, y: 30))
             #expect(activeScrollView.contentView.bounds.origin.y == 30)
         }
@@ -154,7 +151,6 @@ struct ToolPageScrollAdversarialTests {
                 #expect(scrollView.autohidesScrollers, "\(title) must restore the native automatic policy")
 
                 if height == 250 {
-                    // 小视口仍须滚动到完整结果；隐藏指示器不能阻断内容滚动。
                     let maxScrollY = documentView.frame.height - viewportHeight
                     #expect(maxScrollY > 50, "\(title) must overflow the small viewport")
                     scrollView.contentView.scroll(to: NSPoint(x: 0, y: maxScrollY))
@@ -162,7 +158,6 @@ struct ToolPageScrollAdversarialTests {
                     scrollView.contentView.scroll(to: .zero)
                     #expect(scrollView.contentView.bounds.origin.y == 0)
                 } else {
-                    // 短结果页保留自然高度，不因视口最小高度触发临界溢出。
                     #expect(documentView.frame.height < viewportHeight - 100,
                             "\(title) must keep natural content height in a large viewport")
                 }

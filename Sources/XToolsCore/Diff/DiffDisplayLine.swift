@@ -1,8 +1,6 @@
 import Foundation
 import os
 
-/// 轻量进程级唯一 UUID 生成器：以 64-bit 随机进程种子 + 64-bit 递增序列构造合法 UUID，
-/// 消除 50,000 行 Diff 时每行调用两次加密随机数 CSPRNG `UUID()` 的巨大开销。
 private enum FastDiffRowUUID {
     private static let seedHigh: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) = {
         let u = UUID().uuid
@@ -59,12 +57,8 @@ public struct DiffDisplayLine: Identifiable, Equatable, Sendable {
     public let kind: Kind
     public let oldLineNumber: Int?
     public let newLineNumber: Int?
-    /// Raw text from the left and right inputs. An unchanged row may carry
-    /// different strings when the active comparison options consider their
-    /// precomputed keys equivalent.
     public let leftText: String?
     public let rightText: String?
-    /// Compatibility accessor for single-sided display-line consumers.
     public var text: String { leftText ?? rightText ?? "" }
     public let indent: Int
 
@@ -155,10 +149,6 @@ public struct DiffAlignedCell: Equatable, Sendable {
         self.originalLineNumber = originalLineNumber ?? lineNumber
     }
 
-    /// Fold placeholders carry a visual line number for gutter alignment but
-    /// must keep a nil original line number so the gutter suppresses their
-    /// number; the coalescing init above would otherwise restore the visual
-    /// number and break fold detection.
     public init(foldPlaceholderLineNumber lineNumber: Int, text: String) {
         self.lineNumber = lineNumber
         self.text = text
@@ -183,8 +173,6 @@ public struct DiffAlignedRow: Identifiable, Equatable, Sendable {
     public let kind: Kind
     public let left: DiffAlignedCell?
     public let right: DiffAlignedCell?
-    /// Set on fold placeholder rows emitted by `DiffFoldProjection` so views
-    /// can render click-to-expand affordances; nil on every content row.
     public let foldRegion: DiffFoldRegion?
 
     public init(

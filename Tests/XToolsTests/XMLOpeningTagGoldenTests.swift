@@ -2,8 +2,6 @@ import Foundation
 import Testing
 import XToolsCore
 
-/// 开标签渲染的黄金快照：锁定 Foundation 属性序列化细节（单引号保留、
-/// `>` 转义、属性空白字符引用）经 format 管线后的字节级输出。
 struct XMLOpeningTagGoldenTests {
     @Test func attributeEscapingSurvivesFormatting() throws {
         let cases: [(input: String, expected: String)] = [

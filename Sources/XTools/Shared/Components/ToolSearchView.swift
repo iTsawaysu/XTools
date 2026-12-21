@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 单行搜索和工具输入使用相同的字段编辑器、撤销基线及组合输入保护。
 class ToolInputView: ToolSurface, NSTextFieldDelegate {
     let field: IndexCaretTextField
     fileprivate let box = ToolSurface()
@@ -56,7 +55,6 @@ class ToolInputView: ToolSurface, NSTextFieldDelegate {
     }
 
     private func applyOutline() {
-        // 错误态由内联 ToolInputDiagnostic 表达，不再篡改父面板外框。
         panel?.stroke = .clear
         panel?.strokeWidth = 0
     }

@@ -165,7 +165,6 @@ struct CoreBoundaryRegressionTests {
         var yaml = "x-a0: &a0 [0, 0]\n"
         for index in 1...20 { yaml += "x-a\(index): &a\(index) [*a\(index - 1), *a\(index - 1)]\n" }
         yaml += "services: {app: {image: alpine}}\n"
-        // A shared Node graph remains allowed; only the Any consumer charges expansion.
         #expect(try YAMLProcessingPreflight.inspect(yaml).hasAliases)
         #expect(throws: StructuredTextResourceError.self) { _ = try DockerComposeToRunService.convert(yaml) }
         let small = "x-base: &base {image: alpine}\nservices: {app: *base}\n"

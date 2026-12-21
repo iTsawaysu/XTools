@@ -90,8 +90,6 @@ public struct LiveHTMLToMarkdownURLFetchClient: HTMLToMarkdownURLFetchClient {
         try Task.checkCancellation()
 
         let configuration = configurationFactory()
-        // Fetches are explicit public-resource reads, with no shared browser
-        // credentials or cookies. The caller owns any bounded in-memory cache.
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -113,8 +111,6 @@ public struct LiveHTMLToMarkdownURLFetchClient: HTMLToMarkdownURLFetchClient {
     }
 }
 
-/// Each fetch owns one session and one data task. URLSession delivers chunks;
-/// the lock also protects state from the caller's cancellation handler.
 final class HTMLToMarkdownURLSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private typealias Completion = CheckedContinuation<(Data, URLResponse), any Error>
     private typealias RedirectValidation = Task<URLFetchHostPolicy.ResolvedHostDecision, Never>
@@ -393,8 +389,6 @@ public struct HTMLToMarkdownURLFetchService: Sendable {
             return true
         }
 
-        // Single integers or dot-separated numbers that are not valid 4-octet IPv4 (e.g. "123", "123.456")
-        // cannot be valid domain names since domain TLDs cannot be numeric.
         if unbracketed.allSatisfy({ $0.isNumber || $0 == "." }) {
             return false
         }

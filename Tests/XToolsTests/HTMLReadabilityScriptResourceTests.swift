@@ -10,7 +10,6 @@ struct HTMLReadabilityScriptResourceTests {
     }
 
     @Test func repeatedLoadsReturnTheSameCachedScript() throws {
-        // 进程级缓存：第二次起不再读盘；内容必须与首次一致且稳定。
         let first = try HTMLReadabilityScriptResource.load()
         let second = try HTMLReadabilityScriptResource.load()
 

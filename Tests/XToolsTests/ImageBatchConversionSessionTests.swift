@@ -37,8 +37,6 @@ struct ImageBatchConversionSessionTests {
         #expect(!session.isProcessing)
     }
 
-    // MARK: - Import
-
     @Test func importSkipsInvalidEntriesAndSummarizesOnce() async throws {
         let goodFirst = try Self.makeImageData(width: 12, height: 8, format: .png)
         let goodSecond = try Self.makeImageData(width: 9, height: 6, format: .png)
@@ -94,7 +92,6 @@ struct ImageBatchConversionSessionTests {
         #expect(session.items.map(\.url) == [firstURL, secondURL])
         #expect(session.error == "已跳过 1 张：cap-third.png（超出 2 张上限）。")
 
-        // 已达上限后的追加导入整批跳过，不减少既有项。
         let fourthURL = URL(fileURLWithPath: "/tmp/cap-fourth.png")
         session.receiveImageURLs(
             [fourthURL],
@@ -145,7 +142,6 @@ struct ImageBatchConversionSessionTests {
         #expect(capturedRequest?.allowsMultipleSelection == true)
         #expect(session.error == nil)
 
-        // 面板取消返回 nil：导入静默结束，不产生错误诊断。
         let cancelledPanel = FileInputPanelClient(
             select: { _ in nil },
             selectFiles: { _ in nil }
@@ -160,8 +156,6 @@ struct ImageBatchConversionSessionTests {
         #expect(session.items.count == 2)
         #expect(session.error == nil)
     }
-
-    // MARK: - Conversion
 
     @Test(arguments: [1, 2])
     func rejectedImportKeepsTheAcceptedConversionRunning(capacity: Int) async throws {
@@ -243,7 +237,6 @@ struct ImageBatchConversionSessionTests {
         #expect(record.summaryText == ImageOutputPresentation.processingOutputSummary(
             ImageOutputPolicy.assess(doneOutput, for: .conversion)
         ))
-        // 输出落盘：tempURL 文件存在且内容等于渲染输出 data。
         #expect(try Data(contentsOf: record.tempURL) == doneOutput.data)
         #expect(session.items[1].state == .failed("无法将图片编码为 PNG。"))
         #expect(!session.isProcessing)
@@ -285,7 +278,6 @@ struct ImageBatchConversionSessionTests {
 
         #expect(!session.isProcessing)
         #expect(session.error == nil)
-        // 上一轮在写入前即被取消：落盘内容始终是最新一代输出。
         guard case let .done(record) = session.items[0].state else {
             Issue.record("Expected the item to finish with a spooled record")
             return
@@ -320,7 +312,6 @@ struct ImageBatchConversionSessionTests {
                 return initialOutput
             }
         })
-        // 第一张完成、第二张仍在转换时移除它：在途轮被取消，第三张回到待转换。
         try await waitUntil { session.completedCount == 1 && session.isProcessing }
         session.removeItem(id: session.items[1].id)
         #expect(!session.isProcessing)
@@ -345,8 +336,6 @@ struct ImageBatchConversionSessionTests {
             ImageBatchConversionSession.itemFailureMessage(for: OutputSpoolWriteFailure())
         )
     }
-
-    // MARK: - Save
 
     @Test func saveAllUsesSingleFilePanelForOneCompletedItem() async throws {
         let imageData = try Self.makeImageData(width: 12, height: 8, format: .png)
@@ -382,7 +371,6 @@ struct ImageBatchConversionSessionTests {
         ) == .saved)
         #expect(dialog.requestedSaveNames == ["converted.png"])
         #expect(writer.writes.map(\.url) == [saveURL])
-        // N=1 读取临时文件 data 后经 saveConvertedImage 写入。
         #expect(writer.writes.map(\.data) == [output.data])
         #expect(session.error == nil)
 
@@ -397,7 +385,6 @@ struct ImageBatchConversionSessionTests {
         session.convertAll { { _ in output } }
         try await waitUntil { session.canSave }
 
-        // 保存面板取消保持静默。
         dialog.saveURL = nil
         #expect(await session.saveAll(
             defaultBasename: "converted",
@@ -446,9 +433,7 @@ struct ImageBatchConversionSessionTests {
         #expect(writtenNames[0].hasPrefix("save-batch-first.v2-"))
         #expect(writtenNames[1].hasPrefix("save-batch-second-"))
         #expect(writtenNames.allSatisfy { $0.hasSuffix(".jpg") })
-        // 批量写入的数据来自落盘临时文件的读取结果。
         #expect(successWriter.writes.map(\.data) == [output.data, output.data])
-        // 目录面板确认按钮为「保存」，message 说明即将写入的张数。
         #expect(lastDialog?.requestedDirectoryMessages.count == 1)
         #expect(lastDialog?.requestedDirectoryMessages.first?.prompt == "保存")
         #expect(lastDialog?.requestedDirectoryMessages.first?.message == "已转换的 2 张图片将保存到所选文件夹")
@@ -465,7 +450,6 @@ struct ImageBatchConversionSessionTests {
             outputPanel: FileOutputPanelClient { _ in nil }
         ) == .partiallySaved(savedCount: 1, totalCount: 2))
 
-        // 没有完成项时保持 blocked 静默语义。
         let emptySession = ImageBatchConversionSession(
             saveClientBuilder: { _, _ in
                 ImageWorkflowClient(dialog: FakeBatchDialog(), reader: FakeBatchReader(), writer: FakeBatchWriter())
@@ -477,8 +461,6 @@ struct ImageBatchConversionSessionTests {
             outputPanel: FileOutputPanelClient { _ in nil }
         ) == .blocked)
     }
-
-    // MARK: - Removal / eviction
 
     @Test func removeItemEvictionAndResetClearStateAndCancelWork() async throws {
         let imageData = try Self.makeImageData(width: 12, height: 8, format: .png)
@@ -495,7 +477,6 @@ struct ImageBatchConversionSessionTests {
         session.convertAll(rendererProvider: { { _ in output } })
         try await waitUntil { session.completedCount == 2 }
 
-        // clearOutputs 释放全部完成项的临时文件并回到待转换。
         guard case let .done(cleared) = session.items[0].state else {
             Issue.record("Expected a spooled record before clearOutputs")
             return
@@ -515,7 +496,6 @@ struct ImageBatchConversionSessionTests {
         #expect(session.items.map(\.url) == [secondURL])
         #expect(session.completedCount == 1)
         #expect(!session.isProcessing)
-        // 移除单张即删除该张临时文件；会话子目录保留给仍在列表中的输出。
         #expect(!FileManager.default.fileExists(atPath: removed.tempURL.path))
         #expect(FileManager.default.fileExists(atPath: session.spoolDirectory.path))
 
@@ -524,7 +504,6 @@ struct ImageBatchConversionSessionTests {
         #expect(session.error == nil)
         #expect(!session.isProcessing)
         #expect(!session.isImporting)
-        // 会话级清理删除整个落盘子目录。
         #expect(!FileManager.default.fileExists(atPath: session.spoolDirectory.path))
 
         session.receiveImageURLs(
@@ -538,8 +517,6 @@ struct ImageBatchConversionSessionTests {
         #expect(session.error == nil)
         #expect(!FileManager.default.fileExists(atPath: session.spoolDirectory.path))
     }
-
-    // MARK: - Fixtures
 
     private static func makeImageData(width: Int, height: Int, format: ImageFileFormat) throws -> Data {
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -610,7 +587,6 @@ struct ImageBatchConversionSessionTests {
     }
 }
 
-/// 渲染闭包在非主线程执行，用锁记录逐张调用顺序。
 private final class RenderOrderBox: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: [Int] = []

@@ -87,7 +87,6 @@ final class FileOutputPanelCoordinator: ObservableObject, FilePanelWindowAttachi
     }
 
     func selectFile(_ request: FileOutputPanelRequest) async throws -> URL? {
-        // present 的续体类型是 URL??（取消为外层 nil）：压平成调用方期望的 URL?。
         try await core.present { [self] in
             let backend = resolvedBackend()
             backend.configure(for: request)

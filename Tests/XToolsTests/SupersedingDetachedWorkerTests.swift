@@ -66,7 +66,6 @@ struct SupersedingDetachedWorkerTests {
             generation: 1,
             operation: { _ in
                 Task { await entered.fulfill() }
-                // Spin until release is signaled via a shared lock flag.
                 while !released.isFulfilledSnapshot() {
                     Thread.sleep(forTimeInterval: 0.005)
                 }

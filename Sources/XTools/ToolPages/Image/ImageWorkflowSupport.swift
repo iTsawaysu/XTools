@@ -2,13 +2,8 @@ import AppKit
 import Combine
 import XToolsCore
 
-/// 保存结果的共享 toast 映射：成功只在确认保存后提示；写盘失败报
-/// error；取消/阻止静默；单输出页对不可能出现的部分结果同样静默（部分
-/// 成功的批量语义由计数映射降级为 warning）。
 @MainActor
 enum ImageSaveOutcomeToasts {
-    /// 单输出/具名文件保存映射：`fileName` 非 nil 时提示保存的文件名
-    /// （Favicon 单个部署文件），nil 时用通用「文件已保存」。
     static func presentSingleOutput(
         _ outcome: ImageSaveOutcome,
         fileName: String? = nil,
@@ -28,10 +23,6 @@ enum ImageSaveOutcomeToasts {
         }
     }
 
-    /// 计数保存（批量转换 / Favicon 整包）的共享映射：多件成功走计数词表，
-    /// 单件成功与单输出页同词表；部分成功降级 warning 并保留安全计数。
-    /// `successNoun` 不含量词（计数词表内部补「个」）；`partialNoun` 含量词
-    /// （部分保存模板为「已保存 x/y <名词>。」直接拼接，模板内无量词）。
     static func presentCountedOutput(
         _ outcome: ImageSaveOutcome,
         savedCount: Int,
@@ -56,7 +47,6 @@ enum ImageSaveOutcomeToasts {
     }
 }
 
-/// 只重新测量可见行。文本输入和滑动控件在工作区刷新时保留原实例与编辑焦点。
 class ImageColumn: ToolSurface {
     var spacing: CGFloat = 8
     private var rows: [(NSView, CGFloat?)] = []
@@ -263,7 +253,6 @@ private final class ImageInspectorSourceRow: ToolSurface {
     }
 }
 
-/// 五段共享上传、预览和带固定保存动作的检查器。模型与后台任务由窗口工作区持有。
 class ImageWorkflowContent: ToolHubContent {
     weak var owner: ToolPageController?
     private let emptyTitle: String
@@ -350,7 +339,6 @@ class ImageWorkflowContent: ToolHubContent {
         badge.stringValue = format ?? ""
         inspectorPanel.needsLayout = true
         inspector.needsLayout = true
-        // 上传区与预览区都可能填满同一视口，切换后即使外框不变也要重新排列两栏。
         needsLayout = true
         invalidateHeight()
         if changed { owner?.settleContent(loaded ? preview : upload) }

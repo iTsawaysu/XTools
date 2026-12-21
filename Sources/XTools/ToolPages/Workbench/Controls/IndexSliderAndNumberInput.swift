@@ -19,7 +19,6 @@ enum IndexSliderTrack {
     }
 }
 
-/// 色相、透明度和百分比共用同一套命中、步进与无障碍值。
 final class IndexSlider: ToolSurface {
     private let range: ClosedRange<Double>
     private let step: Double

@@ -1,6 +1,5 @@
 import AppKit
 
-/// 槽位按序号复用，内容和辅助功能标签始终取当前值。仅新生成时播放入场动画。
 final class IndexGeneratedValueRowList: ToolSurface {
     private weak var owner: ToolPageController?
     private let wrapsValues: Bool
@@ -148,7 +147,6 @@ private final class GeneratedValueRow: ToolSurface {
 
     override func accessibilityPerformPress() -> Bool {
         guard copy.isLive, !isHiddenOrHasHiddenAncestor, let owner, owner.entryGeneration > 0 else { return false }
-        // 整行沿用系统剪贴板，独立复制按钮使用页面注入的剪贴板。
         guard IndexPasteboard.copyString(value.stringValue) else {
             owner.toastCenter?.show(ToolFeedbackCopy.clipboardWriteFailure, tone: .error)
             return false

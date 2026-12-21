@@ -3,8 +3,6 @@ import Foundation
 import Testing
 import XToolsCore
 
-/// 大小写转换工作台护栏：小输入同步即时，大输入后台 + 防抖 + 过期结果丢弃。
-/// 结构对齐 IndexConverterWorkspaceExecutionTests（同域同一套执行语义）。
 struct CaseConverterToolWorkspaceTests {
     @MainActor
     @Test func defaultsReuseConverterFamilyBoundary() {
@@ -161,8 +159,6 @@ struct CaseConverterToolWorkspaceTests {
         #expect(!model.isProcessing)
     }
 
-    // MARK: - Support
-
     @MainActor
     private func makeModel(
         synchronousInputByteLimit: Int,
@@ -201,4 +197,3 @@ private final class LockedStyleRendererRecorder: @unchecked Sendable {
 }
 
 private typealias CaseConversionExecutionGate = TestKeyedAsyncGate<String, [CaseConversionStyleRow]>
-

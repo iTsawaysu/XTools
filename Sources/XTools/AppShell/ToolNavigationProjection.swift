@@ -61,7 +61,6 @@ struct ToolNavigationCommandEntry: Identifiable, Hashable {
         self.systemImage = systemImage
     }
 
-    /// Maps a registered tool into the palette's narrow entry shape.
     init(
         tool: RegisteredTool,
         categoryTitle: String?
@@ -75,12 +74,6 @@ struct ToolNavigationCommandEntry: Identifiable, Hashable {
     }
 }
 
-/// Palette-only projection. It intentionally skips favorite grouping,
-/// selection lookup, sidebar sections, and default-tool calculation.
-///
-/// `matches` stays aligned with `entries` (index-for-index); each element is
-/// nil only for the unfiltered empty-query list and otherwise carries the
-/// engine match that ranked the entry, including title highlight ranges.
 struct ToolNavigationCommandProjection: Equatable {
     let entries: [ToolNavigationCommandEntry]
     let matches: [ToolSearchEngine.Match?]

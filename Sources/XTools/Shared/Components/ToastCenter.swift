@@ -1,10 +1,6 @@
 import AppKit
 import Combine
 
-// MARK: - App-level toast center
-
-/// A transient message shown by the window-level toast, mirroring the toast in
-/// the design reference (a checkmark or warning glyph plus a short message).
 struct ToolToastMessage: Identifiable, Equatable {
     typealias Tone = ToolFeedbackTone
 
@@ -36,8 +32,6 @@ struct ToolAccessibilityAnnouncer: ToolAccessibilityAnnouncing {
     }
 }
 
-/// Window-scoped toast queue. Injected into the environment at the shell so any
-/// tool can surface copy/paste/clear feedback through one consistent surface.
 @MainActor
 final class ToolToastCenter: ObservableObject {
     static let maxVisibleMessages = 4
@@ -55,10 +49,7 @@ final class ToolToastCenter: ObservableObject {
     }
 
     func show(_ text: String, tone: ToolToastMessage.Tone = .success) {
-        // 同一句话仍在显示时再次触发（连点复制、反复粘贴）只重置计时，
-        // 不叠加第二张相同卡片——一列相同文案读起来像出错而不是确认。
         if let duplicate = messages.first(where: { $0.text == text && $0.tone == tone }) {
-            // 同一张卡片不再触发 mouseEntered，指针移出前只重置剩余时长。
             if pausedIDs.contains(duplicate.id) {
                 remainingDurations[duplicate.id] = tone.defaultToastDuration
                 return
@@ -82,8 +73,6 @@ final class ToolToastCenter: ObservableObject {
         messages.removeAll { $0.id == id }
     }
 
-    /// 只播报、不显示卡片。内联诊断自己有可见落点，读屏需要同一句话
-    /// 被念出来；屏幕上则不该再出现第二份。
     func announce(_ text: String, tone: ToolToastMessage.Tone = .error) {
         announcer.announceStatus("\(tone.accessibilityPrefix)：\(text)")
     }

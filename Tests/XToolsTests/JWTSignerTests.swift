@@ -76,7 +76,6 @@ struct JWTSignerTests {
     }
 
     @Test func unpaddedBase64SecretSignsAndRoundTrips() throws {
-        // 43 字符无填充的 HS256 密钥（32 字节）是 API 输出的常见形态。
         let padded = Data((0..<32).map { UInt8($0) }).base64EncodedString()
         let unpadded = String(padded.dropLast())
         #expect(padded.count == 44)
@@ -107,7 +106,6 @@ struct JWTSignerTests {
     }
 
     @Test func base64URLSecretMatchesStandardAlphabet() throws {
-        // 32 字节密钥，标准字母表编码同时含 `+` 与 `/`。
         var key: [UInt8] = []
         for _ in 0..<10 {
             key.append(contentsOf: [0xFB, 0xFF, 0xEF])
@@ -138,7 +136,6 @@ struct JWTSignerTests {
     }
 
     @Test func foldedBase64SecretMatchesSingleLine() throws {
-        // openssl `base64` 输出按 64 字符折行，整段粘贴必须可用。
         var key: [UInt8] = []
         for index in 0..<64 {
             key.append(UInt8((index * 7 + 3) & 0xFF))
@@ -254,7 +251,6 @@ struct JWTSignerTests {
                 secretEncoding: .utf8
             ))
         }
-
 
         #expect(throws: JWTSigner.SigningError.invalidHeaderValue("kid")) {
             _ = try JWTSigner.sign(config: .init(

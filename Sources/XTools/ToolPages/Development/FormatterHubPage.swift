@@ -14,8 +14,6 @@ final class FormatterHubWorkspaceModel: ObservableObject {
         default: .json
     )
 
-    /// Hub 分段：rawValue 即 IndexSegmentedControl 的 item id，
-    /// 顺序 JSON | XML | YAML | SQL（用户原始表述顺序）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
         case json
         case xml
@@ -31,7 +29,6 @@ final class FormatterHubWorkspaceModel: ObservableObject {
             }
         }
 
-        /// 页面副标题沿用合并前各工具的文案，随分段切换。
         var subtitle: String {
             switch self {
             case .json: return "格式化、压缩和验证 JSON，支持自定义选项。"
@@ -42,7 +39,6 @@ final class FormatterHubWorkspaceModel: ObservableObject {
         }
     }
 
-    /// 当前分段；切换即写入偏好，重启后回到上次使用的分段（全新用户默认 JSON）。
     @Published var segment: Segment {
         didSet {
             guard segment != oldValue else { return }

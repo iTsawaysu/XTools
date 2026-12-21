@@ -83,7 +83,6 @@ function publish(candidate, target, expectedIdentity, bundleIdentifier) {
     const exists = checkDestination(target, expectedIdentity, bundleIdentifier);
     if ($.renamex_np(candidate, target, exists ? renameSwap : renameExclusive) === 0) return;
     const code = $.__error()[0];
-    // Darwin ENOTSUP / EOPNOTSUPP. Other failures leave the old app in place.
     if (code !== 45 && code !== 102) throw Error("Cannot publish " + target + " (errno " + code + ")");
 
     publishByMoving(candidate, target, checkDestination(target, expectedIdentity, bundleIdentifier));

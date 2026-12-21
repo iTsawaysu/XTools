@@ -2,16 +2,10 @@ import Foundation
 @testable import XTools
 import Testing
 
-/// 2026-10 审计：真实窗口插值采样段（首挂载全弧、20/50/100ms 三档反转循环、
-/// 进度 ≥0.999/≤0.001 边界轮询、定时 toggle 爆发）已整体移出留档至
-/// /Users/sun/Downloads/tmp/xtools-tests-archive-2026-10-09/CommandPaletteMotionSamplingTests.swift。
-/// 本文件只保留调用产品几何与动效token的断言，不证明真实窗口插值或响应期限。
 @Suite(.serialized)
 struct CommandPaletteMotionTests {
     @Test
     func visibilityGeometryIsAContinuousFunctionOfProgress() {
-        // Check the product geometry across the full progress range.
-        // The current palette fades without moving or scaling its native views.
         var previous = CommandPaletteVisibilityGeometry.resolve(
             progress: 0,
             reduceMotion: false
@@ -43,9 +37,6 @@ struct CommandPaletteMotionTests {
         }
     }
 
-    // MARK: - Wave 2 palette choreography (prototype MOTION cmdk*)
-
-    /// v9 fade timing: quick opening, exit closing, no positional travel.
     @Test
     func paletteMotionTokensMatchWave2Prototype() {
         #expect(ToolMotion.PaletteMotion.riseDistance == 0)
@@ -53,11 +44,8 @@ struct CommandPaletteMotionTests {
                      curve: ToolMotion.Curve.standardControlPoints)
         expectMotion(ToolMotion.AppKitPreset.paletteClose, duration: ToolMotion.Duration.exit,
                      curve: ToolMotion.Curve.standardControlPoints)
-        // Keyboard selection highlight is instant (no interpolation token).
     }
 
-    /// Fade-only presentation: opacity spans 0→1 across the progress range
-    /// with no positional travel, one continuous mapping for both directions.
     @Test
     func visibilityGeometryMatchesWave2Endpoints() {
         let start = CommandPaletteVisibilityGeometry.resolve(
@@ -79,7 +67,6 @@ struct CommandPaletteMotionTests {
                 progress: progress,
                 reduceMotion: false
             )
-            // Fade-only: no positional travel at any intermediate progress.
             #expect(geometry.offsetY == 0)
             #expect(geometry.opacity > 0 && geometry.opacity < 1)
         }

@@ -1,11 +1,3 @@
-// Adapted from MarkdownUI (https://github.com/gonzalezreal/swift-markdown-ui),
-// The MIT License, Copyright (c) 2020 Guillermo Gonzalez.
-// Modifications for XTools: types renamed from BlockNode/InlineNode and made
-// Sendable, unused rewrite helpers dropped, comments localized where they
-// document app-specific decisions. The parsed-shape parity with the vendored
-// 2.4.1 snapshot is locked by HTMLToMarkdownConverterTests' GFM oracle.
-
-/// GFM 文档模型由 `MarkdownDocument.parse` 产出，供 `IndexMarkdownPreviewContent` 渲染。
 enum MarkdownBlock: Hashable, Sendable {
     case blockquote(children: [MarkdownBlock])
     case bulletedList(isTight: Bool, items: [MarkdownListItem])
@@ -56,8 +48,6 @@ struct MarkdownTableCell: Hashable, Sendable {
     let content: [MarkdownInline]
 }
 
-/// 段落里"独立成块"的图片：source 为图片地址，alt 为替代文本，
-/// destination 是包在外面的链接地址（`[![alt](src)](href)`）。
 struct MarkdownImageData: Hashable, Sendable {
     var source: String
     var alt: String
@@ -65,7 +55,6 @@ struct MarkdownImageData: Hashable, Sendable {
 }
 
 extension MarkdownInline {
-    /// 顶层图片或"链接恰好只包一张图片"的复合图片；其余嵌套位置返回 nil。
     var imageData: MarkdownImageData? {
         switch self {
         case .image(let source, let children):
@@ -81,7 +70,6 @@ extension MarkdownInline {
 }
 
 extension Sequence where Element == MarkdownInline {
-    /// 纯文本投影：文本/行内代码/HTML 按字面收集，软换行折叠成空格。
     func renderPlainText() -> String {
         flatMap { inline -> [String] in
             switch inline {

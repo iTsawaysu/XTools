@@ -83,8 +83,6 @@ struct ImageExportConcurrencyTests {
         #expect(session.items.isEmpty)
         #expect(!session.isSaving)
         #expect(probe.paths.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
-        // /dev/fd can no longer stat unlinked paths: retain their inode identity
-        // before reset and compare descriptors against it after save returns.
         #expect(try probe.openDescriptorsAfterSave() == 0)
         for index in 0..<count {
             if count == 1 {

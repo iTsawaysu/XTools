@@ -1,6 +1,5 @@
 import AppKit
 
-/// 菜单目标始终指向当前主窗口。编辑命令沿 responder chain 交给正在编辑的控件。
 @MainActor
 final class ApplicationMenu: NSObject, NSMenuItemValidation {
     weak var mainController: MainWindowController?

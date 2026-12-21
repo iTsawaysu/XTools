@@ -35,7 +35,6 @@ struct SidebarNavigationLayoutTests {
             }
         }
 
-        // Disclosure content collapses by zeroing height while keeping track identity.
         let collapsedHeights = Dictionary(
             uniqueKeysWithValues: collapsed.targets.map { ($0.id, $0.frame.height) }
         )
@@ -160,8 +159,6 @@ struct SidebarNavigationLayoutTests {
         )
         #expect(undersized.resolvedOriginY(documentHeight: 900, viewportHeight: 400) == 0)
 
-        // Middle section expanded while list was scrolled to bottom:
-        // MUST keep stationary origin (0px shift) so clicked header does not fly up offscreen!
         let middleSectionExpandedWhileScrolled = SidebarNavigationScrollAnchor.capture(
             originY: 300,
             documentHeight: 700,
@@ -170,7 +167,6 @@ struct SidebarNavigationLayoutTests {
         )
         #expect(middleSectionExpandedWhileScrolled.resolvedOriginY(documentHeight: 900, viewportHeight: 400) == 300)
 
-        // Ordinary section without bounds keeps origin clamped to max
         let ordinary = SidebarNavigationScrollAnchor.capture(
             originY: 120,
             documentHeight: 700,
@@ -178,8 +174,6 @@ struct SidebarNavigationLayoutTests {
         )
         #expect(ordinary.resolvedOriginY(documentHeight: 900, viewportHeight: 400) == 120)
 
-        // Bottom section expanded and its children extend beyond viewport:
-        // Smart Reveal gently scrolls down to reveal children (up to 550 - 400 = 150)
         let bottomSectionSmartReveal = SidebarNavigationScrollAnchor.capture(
             originY: 50,
             documentHeight: 600,
@@ -188,8 +182,6 @@ struct SidebarNavigationLayoutTests {
         )
         #expect(bottomSectionSmartReveal.resolvedOriginY(documentHeight: 800, viewportHeight: 400) == 150)
 
-        // Giant section expanded at bottom:
-        // Must NEVER scroll section header past top of viewport (guarded by headerMinY - 6pt breathing room = 194)
         let giantSectionHeaderPinnedGuard = SidebarNavigationScrollAnchor.capture(
             originY: 50,
             documentHeight: 600,
@@ -198,7 +190,6 @@ struct SidebarNavigationLayoutTests {
         )
         #expect(giantSectionHeaderPinnedGuard.resolvedOriginY(documentHeight: 1000, viewportHeight: 400) == 194)
 
-        // Shrinking / collapse smoothly clamps to maximumOriginY without whitespace
         let shrinking = SidebarNavigationScrollAnchor.capture(
             originY: 220,
             documentHeight: 800,

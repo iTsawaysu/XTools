@@ -1,8 +1,5 @@
 import Foundation
 
-/// One explicit authorization owns one session. Completed successes and failures
-/// remain memoized within that scope: no retry loop, cache eviction/reload churn,
-/// or cross-result sharing. The URL ceiling also bounds tasks and queued work.
 public actor MarkdownRemoteImageSession {
     public nonisolated let id = UUID()
     private nonisolated let cancellation = WorkerCancellationToken()
@@ -29,8 +26,6 @@ public actor MarkdownRemoteImageSession {
 
     public nonisolated var isCancelled: Bool { cancellation.isCancelled }
 
-    /// Revoke publication synchronously; cancellation of URLSession and queued
-    /// work is drained on the actor without blocking the UI/responder thread.
     public nonisolated func cancel() {
         cancellation.cancel()
         Task { await invalidate() }
@@ -99,7 +94,6 @@ public actor MarkdownRemoteImageSession {
         if isCancelled { throw CancellationError() }
     }
 
-    // Tests inspect bounded resource ownership, not timing-only performance.
     var resourceUsage: (urlCount: Int, decodedBytes: Int, active: Int, queued: Int) {
         (jobs.count, decodedByteCount, activeLoads, waiters.count)
     }

@@ -147,7 +147,6 @@ struct WorkspacePayloadEvictionTests {
         let workspace = DiffToolWorkspaceModel(kind: .text)
         workspace.left = "alpha\nbeta\n"
         workspace.right = "alpha\ngamma\n"
-        // 等待防抖后的 diff 计算落地，让 binding 持有对齐行集。
         let deadline = Date().addingTimeInterval(5)
         while workspace.diffRows.isEmpty, Date() < deadline {
             try? await Task.sleep(for: .milliseconds(20))
@@ -166,7 +165,6 @@ struct WorkspacePayloadEvictionTests {
         let workspace = repository.model(for: RegexToolWorkspaceModel.key)
         workspace.pattern = "a+"
         workspace.text = "aaa bb aaa"
-        // 页面经由 debouncer 触发执行；测试直接执行同一入口即可拿到报告。
         workspace.execution.run(pattern: workspace.pattern, text: workspace.text, flags: workspace.flags)
         let deadline = Date().addingTimeInterval(5)
         while workspace.execution.state.result?.report == nil, Date() < deadline {

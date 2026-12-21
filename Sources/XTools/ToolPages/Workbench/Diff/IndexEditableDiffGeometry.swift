@@ -1,8 +1,6 @@
 import XToolsCore
 import AppKit
 
-/// Owned by one native editor. Character edits invalidate the source index;
-/// scrolling and temporary syntax attributes never rescan the source text.
 @MainActor
 final class IndexDiffTextIndex: NSObject {
     private weak var storage: NSTextStorage?
@@ -38,9 +36,6 @@ final class IndexDiffTextIndex: NSObject {
     }
 
     func documentHeight(for view: NSTextView) -> CGFloat {
-        // Independent noncontiguous holes give the same source line different
-        // estimated Y positions in the two panes. Keep the laid-out prefix
-        // contiguous, and estimate only the as-yet-unseen document height.
         let laidHeight = IndexNativeViewportLayout.documentHeight(
             for: view, allowsNonContiguousLayout: false
         )
@@ -80,8 +75,6 @@ enum IndexDiffTextLayoutGeometry {
         return IndexTextKitGeometry.measuredTextHeight(for: textView)
     }
 
-    /// The outer scroller estimates only the unlaid height. Source-line Y
-    /// positions remain exact and consistent between the two native panes.
     static func synchronizeTextGeometry(
         for textView: NSTextView, visibleWidth: CGFloat, minimumHeight: CGFloat,
         trailingReadingGuard: CGFloat
@@ -124,8 +117,6 @@ enum IndexDiffTextLayoutGeometry {
             let layoutRange = lineLayoutRange(for: contentRange, in: nsText)
             var blockRect = NSRect.null
             if layoutRange.length > 0 {
-                // Layout only the requested logical lines; glyph and character
-                // ranges are distinct for emoji, ligatures and combining text.
                 layoutManager.ensureLayout(forCharacterRange: layoutRange)
                 let glyphRange = layoutManager.glyphRange(forCharacterRange: layoutRange, actualCharacterRange: nil)
                 layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { fragment, _, _, _, _ in
@@ -134,8 +125,6 @@ enum IndexDiffTextLayoutGeometry {
                 }
             }
             if blockRect.isNull {
-                // A terminal empty line uses TextKit's extra line fragment,
-                // independent of how far the viewport is from the first line.
                 let extra = layoutManager.extraLineFragmentRect
                 let y = layoutManager.extraLineFragmentTextContainer === textContainer
                     ? extra.minY + origin.y
@@ -147,7 +136,6 @@ enum IndexDiffTextLayoutGeometry {
         return result
     }
 
-    /// Zero-based logical lines, with one line of overscan at both boundaries.
     static func visibleLineSpan(for textView: NSTextView, ranges: [NSRange], visibleRect: NSRect) -> Range<Int> {
         guard !ranges.isEmpty, !visibleRect.isEmpty,
               let manager = textView.layoutManager,

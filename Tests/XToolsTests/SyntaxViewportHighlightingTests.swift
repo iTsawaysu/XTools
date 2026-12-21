@@ -3,7 +3,6 @@ import Testing
 @testable import XTools
 
 struct SyntaxViewportHighlightingTests {
-    // MARK: - YAML tokens
 
     @Test func yamlColorsKeyBeforeTopLevelColon() {
         let tokens = StructuredSyntaxHighlighter.yamlTokens(line: "image: nginx:alpine")
@@ -47,8 +46,6 @@ struct SyntaxViewportHighlightingTests {
         #expect(key?.length == 6)
     }
 
-    // MARK: - SQL tokens
-
     @Test func sqlKeywordsAreCaseInsensitive() {
         let tokens = StructuredSyntaxHighlighter.sqlTokens(line: "select id from users")
         #expect(tokens.filter { $0.kind == .key }.count == 2)
@@ -79,8 +76,6 @@ struct SyntaxViewportHighlightingTests {
         #expect(!tokens.contains { $0.kind == .comment })
     }
 
-    // MARK: - XML tokens
-
     @Test func xmlTagNameAttributeAndValueColor() {
         let tokens = StructuredSyntaxHighlighter.xmlTokens(line: #"<user id="123" role="admin">"#)
         #expect(tokens.contains { $0.kind == .key && $0.length == 4 }, "tag name colors as key")
@@ -110,15 +105,11 @@ struct SyntaxViewportHighlightingTests {
         #expect(header.contains { $0.kind == .string })
     }
 
-    // MARK: - JSON tokens
-
     @Test func jsonTokensPassThroughCoreHighlighting() {
         let tokens = JSONSyntaxHighlighter.tokens(line: #"  "name": "XTools""#)
         #expect(tokens.contains { $0.kind == .key })
         #expect(tokens.contains { $0.kind == .string })
     }
-
-    // MARK: - Grapheme-to-UTF-16 mapping
 
     @Test func utf16RangeMapHandlesExtendedGraphemeClusters() {
         let line = "A👨‍👩‍👧‍👦e\u{301}🇨🇳Z"
@@ -188,10 +179,7 @@ struct SyntaxViewportHighlightingTests {
         }
     }
 
-    // MARK: - Viewport line-span math
-
     @Test func lineSpanCoversVisibleRangePlusMargin() {
-        // 5 lines of length 6 each (including newline): ranges 0..<6, 6..<12, …
         let lineRanges = (0..<5).map { NSRange(location: $0 * 6, length: 6) }
 
         let span = IndexViewportHighlightMath.lineSpan(

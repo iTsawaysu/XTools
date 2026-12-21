@@ -61,7 +61,6 @@ final class MathToolWorkspaceModel: ObservableObject {
         evaluation = .empty
     }
 
-    /// 追加片段，供快捷按钮使用，用户不必背语法。
     func insert(_ snippet: String) {
         expression += snippet
     }
@@ -85,8 +84,6 @@ final class MathToolWorkspaceModel: ObservableObject {
     }
 }
 
-// MARK: - 快捷片段
-
 private struct MathSnippetGroup {
     let title: String
     let items: [String]
@@ -96,8 +93,6 @@ private struct MathSnippetGroup {
         MathSnippetGroup(title: "常量", items: ["pi", "e", "phi"]),
         MathSnippetGroup(
             title: "函数",
-            // 不带右括号：插入后光标落在括号内，用户直接输入参数再补 `)`，
-            // 与计算器的用法一致。自带 `()` 会让下一个字符落到括号外。
             items: [
                 "sqrt(", "abs(", "round(", "floor(", "ceil(", "min(", "max(",
                 "sin(", "cos(", "tan(", "asin(", "acos(", "atan(",

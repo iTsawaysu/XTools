@@ -24,8 +24,6 @@ public struct LineDiffBudget: Equatable, Sendable {
     func validateInputBytes(leftByteCount: Int, rightByteCount: Int) throws {
         guard leftByteCount <= maximumInputBytesPerSide,
               rightByteCount <= maximumInputBytesPerSide else {
-            // 字节超限与行数超限是两种不同的原因，此前复用了 inputTooLarge 并填入
-            // 0 行/0 行，既说不出真实规模也指不出是哪条限制被突破。
             throw LineDiffError.inputBytesTooLarge(
                 leftByteCount: leftByteCount,
                 rightByteCount: rightByteCount,
@@ -85,8 +83,6 @@ public enum LineDiffError: Error, Equatable, LocalizedError, Sendable {
     """
 
     public var errorDescription: String? {
-        // 带上实际规模与上限：只说「过大」既不说明差多少，也不说明该裁到多少。
-        // 关联值此前从未被渲染，于是超限提示永远是同一句空话。
         switch self {
         case let .inputTooLarge(leftLineCount, rightLineCount, maximumLCSCells):
             return """
@@ -99,8 +95,6 @@ public enum LineDiffError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
-    /// 千分位分组。上限动辄七位数，直接输出 `12000000` 几乎无法一眼读准。
-    /// 手写而非用 `formatted()`，是为了不依赖运行环境locale，保证文案在任意机器上一致。
     private static func grouped(_ value: Int) -> String {
         let digits = String(value)
         guard digits.count > 3 else { return digits }
@@ -160,8 +154,6 @@ public enum LineDiffer {
         )
     }
 
-    /// Internal instrumentation seam used to prove that comparison keys are
-    /// created once per input line rather than inside the LCS matrix loop.
     static func safeAlignedDiff(
         left: String,
         right: String,
@@ -178,8 +170,6 @@ public enum LineDiffer {
             return []
         }
 
-        // Reject oversized byte payloads before newline normalization or line
-        // storage can duplicate the input in memory.
         try budget.validateInputBytes(
             leftByteCount: left.utf8.count,
             rightByteCount: right.utf8.count
@@ -229,7 +219,6 @@ public enum LineDiffer {
         )
     }
 
-    /// Test-only unbounded display rows. Prefer `safeAlignedDiff` in production.
     static func displayDiff(
         left: String,
         right: String,
@@ -343,8 +332,6 @@ public enum LineDiffer {
         } else if middleLeftCount > 0 && middleRightCount > 0 {
             try cancellation.check()
 
-            // 若原始矩阵规模已在预算内则不启用步数截断（兼容小矩形严格预算测试）；
-            // 超出矩形预算时不再直接拒算，改由线性空间 Myers 按实际探索步数受控执行。
             let rectFitsBudget: Bool = {
                 guard let cells = LineDiffBudget.estimatedLCSCells(
                     leftLineCount: middleLeftCount,
@@ -359,7 +346,6 @@ public enum LineDiffer {
             let middleRightStart = prefixCount
             let middleRightEnd = rightLines.count - suffixCount
 
-            // 单遍将中间区段所有行整数化为 Int32 ID，使内层 Myers 比较退化为单条整数指令。
             var internTable: [ExactUTF8Identity: Int32] = [:]
             internTable.reserveCapacity(middleLeftCount + min(middleRightCount, 1024))
             var nextID: Int32 = 0

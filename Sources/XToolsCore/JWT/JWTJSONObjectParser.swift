@@ -1,12 +1,5 @@
 import Foundation
 
-/// JWT 分段 JSON 统一使用 UTF-8，先验证结构，再检测对象成员名重复。
-///
-/// 背景：`JSONSerialization` 不拒绝重复键，而 JWT 的
-/// header 决定验证算法——重复的 `alg` 成员会让"取哪个算法"变得含糊，
-/// 属于经典的算法混淆攻击面（RFC 7519 §4.1.1 要求成员名唯一）。
-/// 扫描是正向检测：只有"确认发现重复"才抛错，任何看不懂的结构都
-/// 静默放行交给序列化器，因此合法 JWT 的解析结果与既有行为逐字节一致。
 enum JWTJSONObjectParser {
     enum ParseFailure: Error, Equatable {
         case invalidEncoding
@@ -14,7 +7,6 @@ enum JWTJSONObjectParser {
     }
 
     static func parse(_ data: Data) throws -> Any {
-        // 原始 NUL 在 JSON 中无效，且会让 JSONSerialization 自行探测宽字符编码。
         guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
             throw ParseFailure.invalidEncoding
         }
@@ -24,8 +16,6 @@ enum JWTJSONObjectParser {
         return value
     }
 
-    /// 单遍迭代扫描，深度沿用 Foundation 已验证的 JSON 上限；不能在
-    /// 深层字段处静默退出，否则后续同级成员的重复键会漏检。
     private struct DuplicateKeyScanner {
         private let scalars: String.UnicodeScalarView
         private var index: String.UnicodeScalarView.Index
@@ -45,7 +35,6 @@ enum JWTJSONObjectParser {
         mutating func scan() throws {
             var inString = false
             var escape = false
-            // 仅当"处于对象内且正等待成员名"时，字符串内容才需要解码留证。
             var capturingKey = false
             var decodedKeyUnits: [UInt16] = []
 
@@ -144,7 +133,6 @@ enum JWTJSONObjectParser {
             }
         }
 
-        /// 向栈顶对象登记成员名；返回 false 表示重复。
         private mutating func insert(key: String) -> Bool {
             guard let last = stack.indices.last, stack[last].isObject else { return true }
             if stack[last].keys.contains(key) {

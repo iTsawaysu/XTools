@@ -3,7 +3,6 @@ import Testing
 import XToolsCore
 
 struct SmartPasteDetectorTests {
-    // MARK: - JSON
 
     @Test func detectsJSONObjectsAndArrays() {
         #expect(SmartPasteDetector.detect(#"{"name":"x","n":1}"#) == .json)
@@ -16,8 +15,6 @@ struct SmartPasteDetectorTests {
         #expect(SmartPasteDetector.detect("{\"a\": 1") == nil)
     }
 
-    // MARK: - JWT
-
     @Test func detectsJWT() {
         let token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
             + ".eyJzdWIiOiIxMjM0NTY3ODkwIn0"
@@ -29,8 +26,6 @@ struct SmartPasteDetectorTests {
         #expect(SmartPasteDetector.detect("a.b.c") == nil)
         #expect(SmartPasteDetector.detect("1.2.3.4") == nil)
     }
-
-    // MARK: - HTML / XML
 
     @Test func detectsHTMLDocument() {
         #expect(SmartPasteDetector.detect("<html><body><p>hi</p></body></html>") == .html)
@@ -48,8 +43,6 @@ struct SmartPasteDetectorTests {
         #expect(SmartPasteDetector.detect("<note><to>a</note>") == nil)
     }
 
-    // MARK: - CSS color
-
     @Test func detectsCSSColors() {
         #expect(SmartPasteDetector.detect("#ff8800") == .cssColor)
         #expect(SmartPasteDetector.detect("#FFF") == .cssColor)
@@ -60,28 +53,24 @@ struct SmartPasteDetectorTests {
     }
 
     @Test func rejectsNonColorHashesAndNames() {
-        #expect(SmartPasteDetector.detect("#ff88") == .cssColor)  // valid 4-digit RGBA
-        #expect(SmartPasteDetector.detect("#12345") == nil)       // 5 digits is not a CSS color
+        #expect(SmartPasteDetector.detect("#ff88") == .cssColor)
+        #expect(SmartPasteDetector.detect("#12345") == nil)
         #expect(SmartPasteDetector.detect("red") == nil)
         #expect(SmartPasteDetector.detect("#gggggg") == nil)
     }
 
-    // MARK: - Unix timestamp
-
     @Test func detectsPlausibleTimestamps() {
-        #expect(SmartPasteDetector.detect("1700000000") == .unixTimestamp)      // seconds
-        #expect(SmartPasteDetector.detect("1700000000000") == .unixTimestamp)   // milliseconds
+        #expect(SmartPasteDetector.detect("1700000000") == .unixTimestamp)
+        #expect(SmartPasteDetector.detect("1700000000000") == .unixTimestamp)
     }
 
     @Test func rejectsOutOfRangeOrAmbiguousNumbers() {
         #expect(SmartPasteDetector.detect("0") == nil)
         #expect(SmartPasteDetector.detect("12345") == nil)
-        #expect(SmartPasteDetector.detect("17000000000") == nil)                // 11 digits
+        #expect(SmartPasteDetector.detect("17000000000") == nil)
         #expect(SmartPasteDetector.detect("999999999999999") == nil)
         #expect(SmartPasteDetector.detect("3.14") == nil)
     }
-
-    // MARK: - URL encoding
 
     @Test func detectsPercentEncodedStrings() {
         #expect(SmartPasteDetector.detect("hello%20world%21") == .urlEncoded)
@@ -89,11 +78,9 @@ struct SmartPasteDetectorTests {
     }
 
     @Test func rejectsSingleEscapeAndMalformedEscapes() {
-        #expect(SmartPasteDetector.detect("50%25 off") == nil)      // only one escape
-        #expect(SmartPasteDetector.detect("100% sure %zz") == nil)  // no valid pairs
+        #expect(SmartPasteDetector.detect("50%25 off") == nil)
+        #expect(SmartPasteDetector.detect("100% sure %zz") == nil)
     }
-
-    // MARK: - Data URL and base64
 
     @Test func detectsDataURLBeforeBase64() {
         #expect(SmartPasteDetector.detect("data:image/png;base64,iVBORw0KGgo=") == .dataURL)
@@ -111,13 +98,11 @@ struct SmartPasteDetectorTests {
     }
 
     @Test func rejectsPlainWordsAndShortTokens() {
-        #expect(SmartPasteDetector.detect("abcdefghijklmnop") == nil)   // 16 chars, decodes to garbage
+        #expect(SmartPasteDetector.detect("abcdefghijklmnop") == nil)
         #expect(SmartPasteDetector.detect("hello world") == nil)
         #expect(SmartPasteDetector.detect("abc") == nil)
         #expect(SmartPasteDetector.detect("The quick brown fox jumps over") == nil)
     }
-
-    // MARK: - Bounds and precedence
 
     @Test func ignoresOversizedInput() {
         let huge = String(repeating: "a", count: SmartPasteDetector.maxInspectedLength + 1)

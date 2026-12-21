@@ -2,7 +2,6 @@ import XToolsCore
 import Testing
 
 struct UserAgentParserTests {
-    // MARK: - Empty input
 
     @Test func returnsNilForEmptyOrWhitespaceInput() {
         #expect(UserAgentParser.parse("") == nil)
@@ -30,8 +29,6 @@ struct UserAgentParserTests {
         #expect(UserAgentParser.validationIssue(terminalLog) == .missingProductToken)
     }
 
-    // MARK: - Browser detection
-
     @Test func detectsChromeWithVersion() {
         let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         let result = UserAgentParser.parse(ua)
@@ -40,7 +37,6 @@ struct UserAgentParserTests {
     }
 
     @Test func detectsEdgeAndNotChrome() {
-        // Edge UA also contains "chrome/"; the edg/ branch must win.
         let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"
         let result = UserAgentParser.parse(ua)
         #expect(result?.browser == "Microsoft Edge")
@@ -81,8 +77,6 @@ struct UserAgentParserTests {
         #expect(result?.browserVersion == "(未知)")
     }
 
-    // MARK: - OS detection
-
     @Test func mapsKnownWindowsNTVersions() {
         #expect(UserAgentParser.parse("Mozilla/5.0 (Windows NT 10.0)")?.osVersion == "10")
         #expect(UserAgentParser.parse("Mozilla/5.0 (Windows NT 6.3)")?.osVersion == "8.1")
@@ -93,7 +87,6 @@ struct UserAgentParserTests {
     }
 
     @Test func normalizesUnderscoresInMacVersion() {
-        // macOS reports its version with underscores; the parser normalizes to dots.
         let mac = UserAgentParser.parse("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
         #expect(mac?.os == "macOS")
         #expect(mac?.osVersion == "10.15.7")
@@ -118,8 +111,6 @@ struct UserAgentParserTests {
         #expect(linux?.os == "Linux")
         #expect(linux?.osVersion == "(未知)")
     }
-
-    // MARK: - Device detection
 
     @Test func classifiesExplicitMobileAndTabletEvidence() {
         #expect(UserAgentParser.parse("Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X)")?.device == "Mobile")

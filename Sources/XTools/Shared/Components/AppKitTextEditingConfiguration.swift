@@ -20,9 +20,6 @@ enum AppKitTextEditingConfiguration {
         configurePlainTextEditor(fieldEditor, allowsUndo: allowsUndo)
     }
 
-    /// Borderless single-line body text field style shared by the controlled
-    /// segment input and the undoable text input. Only `alignment` differs
-    /// between call sites, so it stays a parameter.
     static func applyBorderlessBodyStyle(
         _ textField: NSTextField,
         placeholder: String,

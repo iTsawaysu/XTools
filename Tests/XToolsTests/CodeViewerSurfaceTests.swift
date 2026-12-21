@@ -51,7 +51,6 @@ struct CodeViewerSurfaceTests {
         if !isJSON { try #require(save?.isEnabled == true) }
         let count = board.changeCount
         replace("next")
-        // 输入和导出可发生在同一轮事件中，不能依赖下一轮重新渲染才撤销旧输出。
         #expect(!copy.isEnabled)
         #expect(!copy.accessibilityPerformPress())
         #expect(board.changeCount == count)
@@ -66,8 +65,6 @@ struct CodeViewerSurfaceTests {
         if !isJSON { #expect(save?.isEnabled == true) }
     }
 
-    // MARK: - Syntax Highlighting Conversion Tests
-
     @Test func jsonHighlightingConvertsToNSAttributedStringWithColors() {
         let line = #"  "name": "XTools", "count": 42, "active": true"#
         let attributed = JSONSyntaxHighlighter.highlight(line: line)
@@ -75,7 +72,6 @@ struct CodeViewerSurfaceTests {
 
         #expect(nsAttr.length == (line as NSString).length)
 
-        // Verify that attributes exist and foregroundColor is assigned
         var colorFound = false
         nsAttr.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: nsAttr.length)) { value, range, _ in
             if value != nil {
@@ -152,8 +148,6 @@ struct CodeViewerSurfaceTests {
         #expect(snapshot.string.utf8.elementsEqual(line.utf8))
     }
 
-    // MARK: - Real-World Payload Formatting & View Model Tests
-
     @Test func realWorldComplexJSONFormatsAndColors() throws {
         let complexJSON = """
         {
@@ -185,7 +179,6 @@ struct CodeViewerSurfaceTests {
         let formatted = try JSONFormatting.format(complexJSON, sortKeys: true, indentWidth: 2)
         #expect(!formatted.isEmpty)
 
-        // Test each line through highlighter
         for line in formatted.components(separatedBy: "\n") {
             let highlighted = JSONSyntaxHighlighter.highlight(line: line)
             let nsAttr = NSAttributedString(highlighted)
@@ -428,14 +421,12 @@ struct CodeViewerSurfaceTests {
         let initialContainerWidth = textContainer.containerSize.width
         #expect(initialContainerWidth > 200 && initialContainerWidth < 350, "Initial container width should fit 350pt view")
 
-        // Resize hosting view to wider container
         hostingView.frame = NSRect(x: 0, y: 0, width: 900, height: 400)
         hostingView.layoutSubtreeIfNeeded()
 
         let expandedContainerWidth = textContainer.containerSize.width
         #expect(expandedContainerWidth > 750, "Container width must expand past 750pt when resized to 900pt, not stuck at 300-400pt: was \(expandedContainerWidth)")
 
-        // Shrink hosting view to narrower container
         hostingView.frame = NSRect(x: 0, y: 0, width: 250, height: 400)
         hostingView.layoutSubtreeIfNeeded()
 
@@ -598,7 +589,6 @@ struct CodeViewerSurfaceTests {
         let textViews = Self.findAllDescendants(of: hostingView, type: NSTextView.self)
         #expect(textViews.count >= 2, "Expected input and output NSTextViews in XML format page")
 
-        // Resize to widescreen
         hostingView.frame = NSRect(x: 0, y: 0, width: 1400, height: 700)
         hostingView.layoutSubtreeIfNeeded()
 

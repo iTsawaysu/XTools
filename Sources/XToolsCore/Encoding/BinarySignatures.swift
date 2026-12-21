@@ -1,7 +1,5 @@
 import Foundation
 
-/// Shared magic-byte / content-signature table for binary sniffing.
-/// Used by Base64 file typing and FileTypeDetector so rules cannot drift.
 enum BinarySignatures {
     enum Match: Equatable, Sendable {
         case png
@@ -29,8 +27,6 @@ enum BinarySignatures {
             return .gif
         }
 
-        // Accept "%PDF" with or without the version hyphen so Base64 and
-        // FileTypeDetector stay aligned on truncated or nonstandard headers.
         if data.starts(with: Array("%PDF".utf8)) {
             return .pdf
         }

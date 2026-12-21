@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 选项栏的短输入沿用工作台的字段编辑器。失焦或回车才确认数字，组合输入期间不改写文本。
 class ToolOptionInput: ToolSurface, NSTextFieldDelegate {
     let field = IndexCaretTextField(frame: .zero)
     private let width: CGFloat
@@ -185,8 +184,6 @@ final class ToolOptionSwitch: ToolSurface {
     }
 }
 
-/// 统一的胶囊开关组件：供设置面板与权限矩阵等基于 NSButton 的开关共用，
-/// 保持无描边轨道、.exterior 焦点环、hover 过渡与统一滑块动画。
 class ToolCapsuleSwitch: NSButton {
     private let thumb = ToolSurface()
     private var lastValue: Bool?

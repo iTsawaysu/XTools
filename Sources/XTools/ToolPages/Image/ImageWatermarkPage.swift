@@ -18,7 +18,6 @@ final class ImageWatermarkPreviewSession: ObservableObject {
 
     private let workGate = AsyncWorkGate()
 
-    /// 零 PNG 编解码往返的实时预览直出通道：直接基于已解码底图 CGImage 绘制并生成 NSImage。
     func render(
         baseImage: CGImage,
         sourcePixelWidth: Int,
@@ -153,8 +152,6 @@ final class ImageWatermarkPreviewSession: ObservableObject {
 
 @MainActor
 final class ImageWatermarkToolWorkspaceModel: ObservableObject {
-    /// 并入「图片处理」Hub 后与四段共用 toolID，slot 隔离各自的源图与结果；
-    /// 偏好键沿用合并前的 imageWatermark.* 命名。
     static let key = ToolWorkspaceKey<ImageWatermarkToolWorkspaceModel>(toolID: ImageHubWorkspaceModel.toolID, slot: "watermark") { preferences in
         ImageWatermarkToolWorkspaceModel(preferences: preferences)
     }

@@ -277,4 +277,3 @@ struct IntegerBaseWorkspaceTests {
 
 private typealias IntegerBaseConversionGate = TestKeyedAsyncGate<Int, IntegerBaseConverter.Conversions>
 private typealias LockedCallCounter = TestLockedCounter
-

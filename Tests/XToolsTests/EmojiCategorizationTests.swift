@@ -9,14 +9,12 @@ struct EmojiCategorizationTests {
         let data = try #require(EmojiCatalog.bundledPrecompiledCatalogData())
         let decoded = try #require(EmojiCatalog.decodePrecompiledCatalog(data))
 
-        // 独立比对移出仓库前的 v1 目录。固定键顺序，排除二进制 plist 编码差异。
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let digest = try SHA256.hash(data: encoder.encode(decoded))
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         #expect(hex == "9b4f78b5328cb7ccb134f29679200af4f6c6e0af5bc68724704b4a94d8c5b28c")
 
-        // 再从编译输入独立重建，捕获资源复制、插件依赖或增量构建错误。
         let inputs = try sourcePackageRoot().appendingPathComponent("tools/EmojiCatalogCompiler")
         let sourceData = try EmojiCatalogCompiler.readSource(at: inputs.appendingPathComponent("emoji-test.txt.xz"))
         let annotationsXML = try EmojiCatalogCompiler.readSource(at: inputs.appendingPathComponent("zh-annotations.xml.xz"))
@@ -35,7 +33,6 @@ struct EmojiCategorizationTests {
 
     @Test func searchPreservesLiteralAndCanonicalMatches() {
         let terms = ["panda", "火箭", "👩‍💻", "♥", "a\u{0}b", "🇯🇵", "e"]
-        // 原有的音标折叠会将带圈 x 化为普通 x，参考扫描必须使用折叠后的关键词。
         for (input, term) in terms.map({ ($0, $0) }) + [("x\u{20dd}", "x")] {
             var seen = Set<String>()
             let expected = EmojiCatalog.allEntries.filter {
@@ -170,7 +167,6 @@ struct EmojiCategorizationTests {
     }
 
     @Test func chineseKeywordSearchHitsCoreVocabulary() {
-        // CLDR zh 注解并入 searchText 后，核心中文词汇必须命中。
         let dogMatches = EmojiCatalog.entries(matching: "狗", limit: 50)
         let coffeeMatches = EmojiCatalog.entries(matching: "咖啡", limit: 50)
         let heartMatches = EmojiCatalog.entries(matching: "爱心", limit: 50)
@@ -179,22 +175,17 @@ struct EmojiCategorizationTests {
         #expect(dogMatches.contains { canonicalGlyph($0.base) == "🐕" })
         #expect(dogMatches.contains { canonicalGlyph($0.base) == "🐶" })
         #expect(coffeeMatches.contains { canonicalGlyph($0.base) == "☕" })
-        // “爱心”是 CLDR 给 🤎/🤍 等心形 emoji 的注解关键词（❤️ 的短名是“红心”）。
         #expect(heartMatches.contains { $0.base == "🤎" || $0.base == "🤍" })
         #expect(rocketMatches.contains { $0.base == "🚀" })
     }
 
     @Test func chineseKeywordSearchKeepsEnglishSearchWorking() {
-        // 中文关键词并入不得挤掉既有英文搜索语义（coffee 不是 ☕ 的英文
-        // 名——其 Unicode 名为 hot beverage，故用 beverage 断言）。
         #expect(EmojiCatalog.entries(matching: "dog", limit: 50).contains { canonicalGlyph($0.base) == "🐕" })
         #expect(EmojiCatalog.entries(matching: "beverage", limit: 50).contains { canonicalGlyph($0.base) == "☕" })
         #expect(EmojiCatalog.entries(matching: "rocket", limit: 50).contains { $0.base == "🚀" })
     }
 
     @Test func scalarFallbackCatalogStaysUsableWithoutPrecompiledData() {
-        // 预编译 plist 缺失/损坏时的运行时降级路径：scalar 内建兜底 +
-        // 特殊符号组仍产出可用目录（groups 的 guard-else 走同一组合）。
         let fallback = EmojiCatalog.fallbackCatalog()
 
         #expect(!fallback.isEmpty)
@@ -246,7 +237,7 @@ struct EmojiCategorizationTests {
     }
 
     @Test func skinToneListUsesSafeScalars() {
-        #expect(EmojiCatalog.skinTones.count == 6) // default + 5 tones
+        #expect(EmojiCatalog.skinTones.count == 6)
         #expect(EmojiCatalog.skinTones.first?.label == "默认")
         #expect(EmojiCatalog.skinTones.first?.scalar == nil)
         #expect(EmojiCatalog.skinTones.dropFirst().compactMap(\.scalar).count == 5)
@@ -259,7 +250,7 @@ struct EmojiCategorizationTests {
 
         #expect(wave.skinToneCapable == true)
         #expect(EmojiCatalog.apply(tone: lightTone, to: wave) == "👋🏻")
-        #expect(EmojiCatalog.apply(tone: lightTone, to: rocket) == "🚀") // non-capable emoji unchanged
+        #expect(EmojiCatalog.apply(tone: lightTone, to: rocket) == "🚀")
     }
 
     @Test func skinToneApplicationLeavesPlainSymbolsUnchanged() throws {

@@ -97,14 +97,12 @@ final class TimezoneViewerPageController: ToolPageController {
     private static let dateCalendar = Calendar(identifier: .gregorian)
 
     @MainActor static func clockText(at instant: Date, in timezone: TimeZone) -> (time: String, date: String) {
-        // 按该时刻的实际偏移换算墙上时间，所有城市共享同一时区的格式化器。
         let local = instant.addingTimeInterval(TimeInterval(timezone.secondsFromGMT(for: instant)))
         let time = local.formatted(.verbatim(timeFormat, timeZone: .gmt, calendar: .current))
         let date = local.formatted(.verbatim(dateFormat, locale: dateLocale, timeZone: .gmt, calendar: dateCalendar))
         return (time, date)
     }
 }
-
 
 private final class TimezoneList: ToolSurface {
     private struct Section: Equatable {
@@ -142,7 +140,6 @@ private final class TimezoneList: ToolSurface {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// 夏令时切换会合并或拆分偏移分组。目录不变时只改时钟，保留按钮焦点和滚动位置。
     func refresh() {
         guard live else { return }
         let instant = now()

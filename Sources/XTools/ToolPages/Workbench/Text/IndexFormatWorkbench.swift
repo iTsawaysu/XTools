@@ -16,7 +16,6 @@ enum IndexFormatWorkbenchAction {
     }
 }
 
-/// 格式化、Docker 和 HTML 转换共享固定双栏。诊断只占用独立的一行，不重建编辑器或切换焦点。
 final class IndexFormatWorkbench: ToolHubContent {
     let editor: ToolTextEditor
     let outputFileName: String
@@ -120,14 +119,12 @@ final class IndexFormatWorkbench: ToolHubContent {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// 合并渲染要等到下一轮，旧结果的导出权限则必须在本轮撤销。
     func invalidateOutputActions() {
         copy.isEnabled = false
         copy.resetCopyFeedback()
         save?.display(output, fresh: false)
     }
 
-    /// 同一轮输入、诊断与执行结果会发布多次，统一在属性写入后刷新一次。
     func bind(_ execution: IndexFormatExecutionSession, refresh: @escaping (IndexFormatWorkbench) -> Void) {
         self.refresh = refresh
         execution.objectWillChange.sink { [weak self] in
@@ -195,7 +192,6 @@ final class IndexFormatWorkbench: ToolHubContent {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
            event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
            let primary {
-            // 与图片工作台相同，直接把快捷键交给活动按钮，避免模拟鼠标点击的嵌套事件循环。
             return isLive && primary.accessibilityPerformPress()
         }
         return super.performKeyEquivalent(with: event)

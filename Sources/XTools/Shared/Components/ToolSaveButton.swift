@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 保存使用点击时的完整结果。窗口停用或输出更新后不再把完成反馈附在新结果上。
 final class ToolSaveButton: ToolSurface {
     private weak var owner: ToolPageController?
     private let fileName: String

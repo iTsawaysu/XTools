@@ -55,7 +55,6 @@ func isToolIDType(_ type: TypeSyntax) -> Bool {
     return false
 }
 
-// Decode only the literal forms whose ToolID context is explicit at the caller.
 func staticToolIDValue(_ expression: ExprSyntax) -> String? {
     let expression = unparenthesized(expression)
     if let literal = expression.as(StringLiteralExprSyntax.self) {
@@ -99,7 +98,6 @@ func toolIDOwner(_ declaration: VariableDeclSyntax) -> (name: String, conditiona
     var foundMemberOwner = false
     var conditional = false
     while let node = ancestor {
-        // Local types and extension ancestry are outside the global owner contract.
         if node.is(CodeBlockSyntax.self) || node.is(ClosureExprSyntax.self)
             || node.is(AccessorBlockSyntax.self) || node.is(ExtensionDeclSyntax.self) { return nil }
         if node.is(IfConfigDeclSyntax.self) { conditional = true }

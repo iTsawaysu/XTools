@@ -104,9 +104,6 @@ struct ImageWorkflowClientTests {
             color: .white
         )
 
-        // 慢/快两次渲染制造发布竞争。注意：被取代的渲染任务可能被会话
-        // 直接取消丢弃（闭包根本不执行），因此下面用固定窗口而非轮询
-        // "慢渲染完成"——这里验证的是非事件（迟到结果不得覆盖最新值）。
         session.render(
             previewData: first,
             sourcePixelWidth: 12,
@@ -146,7 +143,6 @@ struct ImageWorkflowClientTests {
         #expect(session.image == nil)
         #expect(!session.isRendering)
     }
-
 
     @Test func watermarkPreviewSessionKeepsPriorImageUntilReplacementPublishes() async throws {
         let session = ImageWatermarkPreviewSession()
@@ -276,8 +272,6 @@ struct ImageWorkflowClientTests {
     @Test func prepareSelectionInBackgroundPropagatesCallerCancellation() async throws {
         let imageData = try Self.makeImageData(width: 12, height: 8, format: .png)
         let url = URL(fileURLWithPath: "/tmp/slow-source.png")
-        // Keep the fake read slow enough that cancel is observed before
-        // completion even under full-suite main-actor congestion.
         let reader = FakeImageWorkflowReader(
             dataByURL: [url: imageData],
             readDelayByURL: [url: 5.0]
@@ -298,7 +292,6 @@ struct ImageWorkflowClientTests {
             _ = try await task.value
             Issue.record("Expected caller cancellation to cancel image preparation")
         } catch is CancellationError {
-            // Expected.
         } catch {
             Issue.record("Unexpected failure: \(error)")
         }
@@ -652,7 +645,6 @@ struct ImageWorkflowClientTests {
         #expect(try await client.saveConvertedImages(candidates))
         #expect(writer.writes.map { $0.url.lastPathComponent } == ["beach.jpg", "city night.png"])
         #expect(writer.writes.map(\.data) == spool.files.map(\.data))
-        // 目录面板确认按钮为「保存」，message 说明即将写入的张数。
         #expect(dialog.requestedDirectoryMessages.count == 1)
         #expect(dialog.requestedDirectoryMessages.first?.prompt == "保存")
         #expect(dialog.requestedDirectoryMessages.first?.message == "已转换的 2 张图片将保存到所选文件夹")
@@ -663,7 +655,6 @@ struct ImageWorkflowClientTests {
             .appendingPathComponent("xtools-batch-collision-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        // 预置同名文件模拟目录冲突；另一处冲突来自本批同名条目。
         try Data([1]).write(to: directory.appendingPathComponent("beach.jpg"))
         try Data([2]).write(to: directory.appendingPathComponent("beach 2.jpg"))
         let spool = try Self.makeSpoolFiles(counts: [4, 5])
@@ -1516,8 +1507,6 @@ struct ImageWorkflowClientTests {
         }
 
         try await Self.waitForOutput(in: session, matching: second)
-        // 固定窗口：被取代的渲染任务可能被取消而不执行闭包，无可观测的
-        // 完成信号；此处验证的是非事件（迟到结果不得覆盖最新值）。
         try await Task.sleep(nanoseconds: 120_000_000)
 
         #expect(session.output == second)
@@ -1601,8 +1590,6 @@ struct ImageWorkflowClientTests {
         }
         try await waitUntil { session.isProcessing }
         session.reset()
-        // 固定窗口：reset 会使 in-flight 渲染任务作废（闭包可能不再执行），
-        // 无完成信号可轮询；此处验证的是非事件（迟到结果不得复活状态）。
         try await Task.sleep(nanoseconds: 120_000_000)
 
         #expect(session.source == nil)
@@ -1700,8 +1687,6 @@ struct ImageWorkflowClientTests {
             outputPanel: makeOutputPanelClient(outputBox)
         )
 
-        // A blocked compression save is a persistent state the user resolves by
-        // changing parameters, so it stays in the inline workspace diagnostic.
         #expect(outcome == .blocked)
         #expect(session.error == "当前压缩结果不小于原图，不能作为压缩结果保存。")
         #expect(outputBox.requestedNames.isEmpty)
@@ -1744,8 +1729,6 @@ struct ImageWorkflowClientTests {
             #expect(outcome == .saved)
             #expect(session.error == nil)
             #expect(outputBox.requestedNames == ["output.png"])
-            // Session saves use the real Foundation writer; assert through the
-            // file that actually landed at the panel-provided URL.
             #expect(FileManager.default.contents(atPath: saveURL.path) == output.data)
         }
     }
@@ -1801,9 +1784,6 @@ struct ImageWorkflowClientTests {
         )
         try await Self.waitForOutput(in: session, matching: output)
         let outputBox = FakeOutputPanelBox()
-        // A path inside a missing directory makes the real Foundation writer
-        // fail — the session must treat it as a transient `.failed` action
-        // result (toast) and not linger in the inline workspace diagnostic.
         outputBox.url = FileManager.default.temporaryDirectory
             .appendingPathComponent("xtools-missing-dir/failed-output.png")
         #expect(await session.save(
@@ -2104,9 +2084,6 @@ struct ImageWorkflowClientTests {
         })
 
         try await Self.waitForIcons(in: session, matching: secondIcons)
-        // 固定窗口：被取代的生成任务可能在闭包执行前就被取消（闭包根本
-        // 不执行，无完成信号可轮询）；此处验证的是非事件（迟到结果不得
-        // 覆盖最新值）。
         try await Task.sleep(nanoseconds: 120_000_000)
 
         #expect(session.sourceURL == secondURL)
@@ -2114,8 +2091,6 @@ struct ImageWorkflowClientTests {
         #expect(session.icons != firstIcons)
         #expect(session.error == nil)
     }
-
-
 
     @Test @MainActor func faviconOutputSetSessionResetClearsWorkflowState() async throws {
         let sourceData = try Self.makeImageData(width: 12, height: 8, format: .png)
@@ -2160,9 +2135,6 @@ struct ImageWorkflowClientTests {
         })
         try await waitUntil { session.sourceURL == sourceURL && session.isProcessing }
         session.reset()
-        // 固定窗口：reset 会使 in-flight 生成任务作废（闭包可能在执行前就
-        // 被取消，无完成信号可轮询）；此处验证的是非事件（迟到结果不得
-        // 复活状态）。
         try await Task.sleep(nanoseconds: 120_000_000)
 
         #expect(session.source == nil)
@@ -2171,8 +2143,6 @@ struct ImageWorkflowClientTests {
         #expect(session.isProcessing == false)
     }
 
-    // MARK: - Challenger M2 并入：结构化并发压力
-
     @Test func imageWorkflowClientStructuredConcurrencyUnderRapidCancellation() async throws {
         let validPNGData = try Self.makeImageData(width: 100, height: 100, format: .png)
         let sampleURL = URL(fileURLWithPath: "/tmp/sample_\(UUID().uuidString).png")
@@ -2180,7 +2150,6 @@ struct ImageWorkflowClientTests {
         let completedCounter = TestLockedCounter(initialValue: 0)
         let cancelledCounter = TestLockedCounter(initialValue: 0)
 
-        // Launch 30 tasks with varied cancellation timings (from 0ms up to 20ms)
         for i in 0..<30 {
             let reader = FakeImageWorkflowReader(
                 dataByURL: [sampleURL: validPNGData],
@@ -2204,10 +2173,8 @@ struct ImageWorkflowClientTests {
             }
 
             if i % 2 == 0 {
-                // Rapid cancel
                 task.cancel()
             } else {
-                // Slightly delayed cancel or let complete
                 try await Task.sleep(for: .milliseconds(i % 5))
                 if i % 3 == 0 {
                     task.cancel()
@@ -2233,7 +2200,6 @@ struct ImageWorkflowClientTests {
             writer: FakeImageWorkflowWriter()
         )
 
-        // Fire 20 parallel requests concurrently
         var tasks: [Task<Result<ImageInputSelection, Error>, Never>] = []
         for _ in 0..<20 {
             tasks.append(Task { @MainActor in
@@ -2307,8 +2273,6 @@ struct ImageWorkflowClientTests {
         in session: ImageProcessedOutputSession,
         matching expected: ProcessedImage? = nil
     ) async throws {
-        // 共享轮询等待：条件满足即早退；超时会抛错，比旧的固定 50×10ms
-        // 循环（静默放弃）更可靠，也免受高负载下的时长不足影响。
         try await waitUntil {
             if let expected {
                 return session.output == expected
@@ -2373,7 +2337,6 @@ struct ImageWorkflowClientTests {
         )
     }
 
-    /// 批量保存的落盘替身：真实临时目录中的 spool 文件（保存按需读取）。
     private static func makeSpoolFiles(counts: [Int]) throws -> (directory: URL, files: [(url: URL, data: Data)]) {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("xtools-spool-fixture-\(UUID().uuidString)", isDirectory: true)
@@ -2414,9 +2377,6 @@ private final class ImageRendererSelectionState {
     var usesLatest = false
 }
 
-/// Session saves now build their own sheet dialog from the two panel clients.
-/// These fakes capture the requested filename and hand back a canned URL, so
-/// session-level tests assert through the same seam the pages use.
 private final class FakeOutputPanelBox: @unchecked Sendable {
     var requestedNames: [String] = []
     var url: URL?
@@ -2429,5 +2389,3 @@ private func makeOutputPanelClient(_ box: FakeOutputPanelBox) -> FileOutputPanel
         return box.url
     }
 }
-
-

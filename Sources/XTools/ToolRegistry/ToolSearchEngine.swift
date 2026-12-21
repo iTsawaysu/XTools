@@ -1,44 +1,17 @@
 import Foundation
 import os
 
-/// Alias ownership attached to one keyword-tier match surface: the display
-/// label to report, the hub segment to deep-link, and — only when the surface
-/// IS the label's own text — the label text so highlight ranges can map back
-/// to the original label string. Variants and pinyin projections inherit the
-/// label/segment but carry no label text, so their hits show the label
-/// unhighlighted.
 struct ToolSearchAliasSurface: Sendable {
     let label: String
     let segment: String?
     let labelText: ToolSearchText?
 }
 
-/// One keyword-tier match surface plus the alias it reports for (nil = a
-/// plain recall keyword with nothing to display).
 struct ToolSearchKeywordEntry: Sendable {
     let text: ToolSearchText
     let alias: ToolSearchAliasSurface?
 }
 
-/// One prebuilt searchable corpus: a title plus alias-owned surfaces and
-/// alias keywords.
-///
-/// Records fold (case- and diacritic-insensitive) their text at build time,
-/// so registry construction stays cheap and every keystroke only runs
-/// comparisons against the folded forms. Alias labels join the corpus in
-/// title form (they carry a grapheme map, so label hits report highlight
-/// ranges); variants and plain keywords are fold-only. Exact folded
-/// duplicates drop out here — the earlier surface wins, and alias labels are
-/// appended before their variants, so an alias label beats its own identical
-/// variant and reports ranges. Pinyin projection is deliberately NOT part of
-/// construction: the first ICU Han→Latin transliteration in a process costs
-/// ~45ms of engine construction (subsequent calls ~35µs), so pinning it to
-/// registry init would tax app launch. It materializes lazily, once per
-/// record, on the first query that falls through to the keyword tier — the
-/// app prewarms the engine in the background at startup
-/// (`ToolSearchEngine.prewarmTransliterationEngine`), making even that first
-/// materialization cheap. A pinyin variant inherits its source's alias
-/// ownership (label + segment, no label ranges).
 final class ToolSearchRecord: Sendable {
     let titleText: ToolSearchText
 
@@ -110,11 +83,6 @@ final class ToolSearchRecord: Sendable {
         )
     }
 
-    /// Folded alias/keyword surfaces plus engine-generated pinyin projections
-    /// (full syllables + initials), so “时间戳转换” also matches “sjz” and
-    /// “shijian”. Engine-uniform for every record — there is deliberately no
-    /// per-entry alias configuration. Builds the pinyin layer once per record
-    /// under the lock; later calls return the cached combined list.
     func keywordEntriesForMatching() -> [ToolSearchKeywordEntry] {
         keywordState.withLock { state in
             if let combined = state.combined {
@@ -127,12 +95,6 @@ final class ToolSearchRecord: Sendable {
         }
     }
 
-    /// Pinyin projection turns Han titles and aliases into latin
-    /// searchables. `toLatin` is the ICU Han→Latin (Mandarin pinyin)
-    /// channel: it transliterates Han characters and leaves other scripts
-    /// alone. Each projection keeps its source's alias ownership minus the
-    /// label text — a pinyin hit displays the label but cannot highlight
-    /// inside it.
     private static func pinyinKeywordEntries(
         for sources: [PinyinSource]
     ) -> [ToolSearchKeywordEntry] {
@@ -179,8 +141,6 @@ final class ToolSearchRecord: Sendable {
         }
     }
 
-    /// 内置 31 个工具与 4 个面板动作的静态预计算拼音表（与 ICU `.toLatin` 逐字符等价），
-    /// 首次打开命令面板或侧栏按拼音搜索时零 ICU 引擎冷启动阻塞；未命中词条仍回退 `.toLatin`。
     static let precomputedPinyinTable: [String: (full: String, initials: String)] = [
         "Base64 文件": ("base64wenjian", "bwj"),
         "文件": ("wenjian", "wj"),
@@ -280,17 +240,12 @@ final class ToolSearchRecord: Sendable {
     ]
 }
 
-/// A folded text plus, per folded character, the originating grapheme's range
-/// in the original string and its word-boundary bonus. The grapheme map lets
-/// the engine report title highlight ranges as original `String.Index` ranges
-/// even though matching runs on folded characters.
 struct ToolSearchText: Equatable {
     let folded: [Character]
     let graphemes: [Range<String.Index>]
     let bonuses: [Int]
     let characterMask: UInt64
 
-    // 只排除肯定缺字的候选。哈希碰撞时仍走原有的连续和模糊匹配。
     static func mask(_ characters: [Character]) -> UInt64 {
         characters.reduce(0) { $0 | (1 &<< $1.hashValue) }
     }
@@ -316,7 +271,6 @@ struct ToolSearchText: Equatable {
             return
         }
 
-        // An expanding fold earns the source character's bonus only once.
         var foldedCharacters: [Character] = []
         var graphemeRanges: [Range<String.Index>] = []
         var foldedBonuses: [Int] = []
@@ -351,9 +305,6 @@ struct ToolSearchText: Equatable {
         return bonuses
     }
 
-    /// fzf-style boundary classification: matches at the start of the text or
-    /// after whitespace outrank delimiter boundaries, which outrank camelCase
-    /// humps. Matching inside a run of ordinary characters earns nothing.
     private static func bonus(for current: Character, after previous: Character?) -> Int {
         guard let previous else { return ToolSearchEngine.bonusBoundaryWhite }
         if previous.isWhitespace { return ToolSearchEngine.bonusBoundaryWhite }
@@ -365,20 +316,7 @@ struct ToolSearchText: Equatable {
     }
 }
 
-/// The single ranked-match engine behind palette tool search, sidebar search,
-/// and command matching (one matcher, three consumers — do not grow a fourth).
-///
-/// Ranking keeps the locked tier order title-prefix > title-contains >
-/// keyword-contains, then widens recall below it: title subsequence >
-/// keyword subsequence (fzf-style fuzzy matching, so “two or three characters
-/// are enough”). Whitespace-separated query tokens must all match (AND
-/// semantics); each token contributes its best alignment and the record's
-/// tier is its worst token's tier. Within one tier, higher fzf scores rank
-/// first and registry order breaks exact ties.
 enum ToolSearchEngine {
-    /// Lower raw values rank earlier. The first three tiers preserve the
-    /// historical prefix/contains/keyword contract; the fuzzy tiers only add
-    /// results below every contains match.
     enum Tier: Int, Comparable, Equatable {
         case titlePrefix = 0
         case titleContains = 1
@@ -391,23 +329,12 @@ enum ToolSearchEngine {
         }
     }
 
-    /// One alias that the query matched: the display label, its hub segment
-    /// (for deep-link activation), and — when the match landed on the label's
-    /// own surface — merged highlight ranges into the original label string.
     struct AliasMatch: Equatable {
         let label: String
         let segment: String?
         let labelRanges: [Range<String.Index>]
     }
 
-    /// One record's combined result for a whole query. `titleRanges` are
-    /// merged, sorted ranges into the ORIGINAL title string, ready for
-    /// highlight rendering; keyword-tier matches carry none. `aliasMatches`
-    /// are the query's keyword-tier alias hits (deduped by label, ranked by
-    /// contribution score, capped) for match-reason display, and
-    /// `deepLinkSegment` is the best-scoring matched alias that owns a hub
-    /// segment. Ranking reads only `tier`/`score` — alias reporting is
-    /// display metadata and never reorders results.
     struct Match: Equatable {
         let tier: Tier
         let score: Int
@@ -416,13 +343,8 @@ enum ToolSearchEngine {
         let deepLinkSegment: String?
     }
 
-    /// How many distinct matched aliases a row displays; more than two
-    /// crowds the subtitle past its one-line budget.
     static let aliasDisplayLimit = 2
 
-    /// fzf scoring constants (see fzf's algo.go): a boundary bonus is
-    /// deliberately cancelled by ~8 characters of gap, which keeps this a
-    /// fuzzy finder rather than an acronym matcher.
     static let scoreMatch = 16
     static let bonusBoundaryWhite = 10
     static let bonusBoundary = 8
@@ -432,11 +354,6 @@ enum ToolSearchEngine {
     static let penaltyGapExtension = -1
     static let firstCharMultiplier = 2
 
-    /// Pays the process-wide ICU Han→Latin engine construction (~45ms)
-    /// off the main thread. Call once at app startup; afterwards every
-    /// record's lazy pinyin materialization costs only microseconds.
-    /// ("\u{6587}" is 文, written as an escape so the string stays out of
-    /// the localized-catalog surface — it is engine warmup, not UI copy.)
     static func prewarmTransliterationEngine() {
         Task.detached(priority: .userInitiated) {
             _ = "\u{6587}".applyingTransform(.toLatin, reverse: false)
@@ -469,8 +386,6 @@ enum ToolSearchEngine {
                 return
             }
 
-            // Repeated terms contribute their original weight without
-            // repeating alignment and highlight work for every record.
             var unique: [Token] = []
             var indexByToken: [Substring: Int] = [:]
             for token in foldedTokens {
@@ -519,10 +434,6 @@ enum ToolSearchEngine {
         )
     }
 
-    /// Fuses per-token alias hits into per-label results: a label matched by
-    /// several tokens merges its label-surface highlight ranges (they all map
-    /// into the same label string) and keeps the best contribution score;
-    /// labels order by score with first-seen as the tiebreak.
     private static func aggregateAliases(
         _ contributions: [(alias: AliasMatch, score: Int, position: Int)]
     ) -> [(alias: AliasMatch, score: Int, position: Int)] {
@@ -556,8 +467,6 @@ enum ToolSearchEngine {
             return left.position < right.position
         }
     }
-
-    // MARK: - Tokens
 
     private struct TokenMatch {
         let tier: Tier
@@ -630,10 +539,6 @@ enum ToolSearchEngine {
         return nil
     }
 
-    /// Projects a winning keyword-tier alignment onto its entry's alias.
-    /// Label ranges only exist when the winning surface is the label's own
-    /// text (title form, grapheme-mapped); variant and pinyin hits display
-    /// the label without inner highlighting.
     private static func aliasMatch(
         for entry: ToolSearchKeywordEntry,
         contiguous: ContiguousMatch
@@ -664,16 +569,11 @@ enum ToolSearchEngine {
         return AliasMatch(label: alias.label, segment: alias.segment, labelRanges: ranges)
     }
 
-    // MARK: - Contiguous matching
-
     private struct ContiguousMatch {
         let range: Range<Int>
         let score: Int
     }
 
-    /// Scores every occurrence of the token as a contiguous substring and
-    /// keeps the highest-scoring one (occurrences at boundaries beat
-    /// mid-word ones).
     private static func bestContiguous(
         _ token: [Character],
         in text: ToolSearchText
@@ -716,9 +616,6 @@ enum ToolSearchEngine {
         return nil
     }
 
-    /// A contiguous occurrence scores as one unbroken fzf run: every matched
-    /// character earns `scoreMatch`, the first earns its boundary bonus
-    /// (doubled), and the rest earn the consecutive upgrade.
     private static func contiguousScore(
         token: [Character],
         in text: ToolSearchText,
@@ -730,17 +627,11 @@ enum ToolSearchEngine {
             + (token.count - 1) * (scoreMatch + runBonus)
     }
 
-    // MARK: - Fuzzy (subsequence) matching
-
     struct Alignment {
         let score: Int
         let positions: [Int]
     }
 
-    /// Greedy forward alignment (fzf V1 lineage): consume pattern characters
-    /// in order, accumulate gap penalties between matches, and upgrade runs
-    /// of consecutive matches. Leading and trailing unmatched text is free,
-    /// so match position matters only through boundary bonuses.
     static func fuzzyAlign(
         _ token: [Character],
         in text: ToolSearchText
@@ -776,8 +667,6 @@ enum ToolSearchEngine {
                 inGap = false
             } else {
                 consecutive = 0
-                // Gaps between matches are penalized; text before the first
-                // and after the last match is free.
                 if !positions.isEmpty {
                     score += inGap ? penaltyGapExtension : penaltyGapStart
                     inGap = true
@@ -788,8 +677,6 @@ enum ToolSearchEngine {
         guard patternIndex == token.count else { return nil }
         return Alignment(score: score, positions: positions)
     }
-
-    // MARK: - Helpers
 
     private static func mergeSorted(
         _ ranges: [Range<String.Index>]
@@ -805,8 +692,6 @@ enum ToolSearchEngine {
                 merged.append(range)
                 continue
             }
-            // Overlapping (or touching) highlight ranges fuse into one so
-            // adjacent tokens never double-paint a grapheme.
             if range.lowerBound <= last.upperBound {
                 merged[merged.count - 1] = last.lowerBound..<Swift.max(last.upperBound, range.upperBound)
             } else {
@@ -818,10 +703,6 @@ enum ToolSearchEngine {
 }
 
 private extension ToolSearchText {
-    /// Maps a folded-character range back to the original string's grapheme
-    /// range. Only title texts (which always carry a full map) call this,
-    /// and folded indexes come from the same text's storage, so the inputs
-    /// are valid by construction.
     func originalRange(for foldedRange: Range<Int>) -> Range<String.Index> {
         graphemes[foldedRange.lowerBound].lowerBound
             ..< graphemes[foldedRange.upperBound - 1].upperBound

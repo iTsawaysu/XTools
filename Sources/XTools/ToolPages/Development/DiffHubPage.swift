@@ -14,8 +14,6 @@ final class DiffHubWorkspaceModel: ObservableObject {
         default: .json
     )
 
-    /// Hub 分段：rawValue 即 IndexSegmentedControl 的 item id，
-    /// 顺序 JSON | 文本（用户原始表述顺序，亦为合并前注册表顺序）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
         case json
         case text
@@ -27,7 +25,6 @@ final class DiffHubWorkspaceModel: ObservableObject {
             }
         }
 
-        /// 页面副标题沿用合并前两工具的文案，随分段切换。
         var subtitle: String {
             switch self {
             case .json: return "对比两段 JSON，以左右对齐视图显示差异。"
@@ -36,7 +33,6 @@ final class DiffHubWorkspaceModel: ObservableObject {
         }
     }
 
-    /// 当前分段；切换即写入偏好，重启后回到上次使用的分段（全新用户默认 JSON）。
     @Published var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
@@ -52,7 +48,6 @@ final class DiffHubWorkspaceModel: ObservableObject {
     }
 }
 
-/// 两个分段持有独立的草稿，重访时按需重建已被回收的结果。
 final class DiffHubPageController: ToolHubPageController<DiffHubWorkspaceModel.Segment> {
     private let repository: ToolWorkspaceRepository
 

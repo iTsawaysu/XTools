@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 转换工具共享同一对编辑器。文本编码使用带模式的整栏，安全工具的操作各在对应面板内。
 final class ToolTextConversionView: ToolSurface {
     let editor: ToolTextEditor
     var outputView: NSTextView { output.textView }
@@ -193,7 +192,6 @@ final class ToolTextConversionView: ToolSurface {
     }
 }
 
-/// 栏头标题：保持干净中文标题，不强加 STDIN/STDOUT 胶囊标签。
 final class ToolConversionTitle: ToolSurface {
     let title = NSTextField.toolLabel("", font: ToolFonts.bodyMedium(), color: ToolPalette.textSecondary)
 

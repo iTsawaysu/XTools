@@ -13,9 +13,6 @@ final class ImageHubWorkspaceModel: ObservableObject {
         default: .convert
     )
 
-    /// Hub 分段：rawValue 对应分段标识，
-    /// 顺序 格式转换 | 压缩 | 灰度 | 水印 | Favicon（前三段为重编码工作流，
-    /// 水印为图层合成工作流，Favicon 为部署产物生成器）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
         case convert
         case compress
@@ -33,7 +30,6 @@ final class ImageHubWorkspaceModel: ObservableObject {
             }
         }
 
-        /// 页面副标题沿用合并前各工具的文案，随分段切换。
         var subtitle: String {
             switch self {
             case .convert: return "把图片另存为不同格式；不用于压缩体积。"
@@ -45,7 +41,6 @@ final class ImageHubWorkspaceModel: ObservableObject {
         }
     }
 
-    /// 当前分段；切换即写入偏好，重启后回到上次使用的分段（全新用户默认格式转换）。
     @Published var segment: Segment {
         didSet {
             guard segment != oldValue else { return }

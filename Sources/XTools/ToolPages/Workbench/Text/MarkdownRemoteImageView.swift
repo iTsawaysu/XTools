@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 原生富文本中的图片。网络、解码和共享预算由同一授权会话管理。
 @MainActor
 final class MarkdownRemoteImageView {
     let attachment = NSTextAttachment()

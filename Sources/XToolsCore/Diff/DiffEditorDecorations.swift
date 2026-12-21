@@ -80,9 +80,6 @@ public enum DiffSourceText {
         return ranges
     }
 
-    /// Shared logical lines for the algorithm and editor decorations. Only CR,
-    /// LF and CRLF delimit lines; Unicode separators remain literal content.
-    /// Yields before allocating line strings so callers can enforce budgets.
     static func forEachLine(
         in text: String,
         checkpoint: () throws -> Void = {},

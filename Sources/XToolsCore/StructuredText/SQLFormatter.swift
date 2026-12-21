@@ -117,9 +117,7 @@ struct SQLFormatter {
         case .select:
             conditionIndentLevel = nil
             startClause(text, indent: blockIndentLevel, wordKind: wordKind)
-            // Only flush if DISTINCT doesn't follow.
             if let next = peekWord(at: index), Self.asciiEqualsUpper(next, "DISTINCT") {
-                // Keep DISTINCT on the same line as SELECT.
             } else {
                 flushLine()
                 listIndentLevel = blockIndentLevel + 1
@@ -252,8 +250,6 @@ struct SQLFormatter {
     private mutating func consume(_ token: SQLToken) {
         switch token {
         case .word(let value):
-            // 全部 inline-paren 前缀关键字（IN/EXISTS/VALUES/OVER）均已在 peekKeyword 拦截，
-            // 非关键字标识符必然不会触发前缀空格规则。
             appendWord(value, wordKind: .other)
         case .number(let value), .stringLiteral(let value):
             appendWord(value, wordKind: nil)

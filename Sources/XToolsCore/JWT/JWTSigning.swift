@@ -45,8 +45,6 @@ public enum JWTSecretMaterial {
         case .utf8:
             bytes = Array(secret.utf8)
         case .base64:
-            // 空白（openssl 折行密钥整段粘贴等）由共享入口 decodeData 在归一时
-            // 剥离；无填充/base64url 也在那里统一补齐。这里不再前置拦截。
             let data: Data
             do {
                 data = try Base64Conversion.decodeData(secret)
@@ -142,7 +140,6 @@ public enum JWTSigner {
         case invalidBase64Secret
         case weakKey(actualBytes: Int, requiredBytes: Int)
 
-        /// 生成侧错误文案；调用方经 error.localizedDescription 读取。
         public var errorDescription: String? {
             switch self {
             case .invalidAdvancedHeaderJSON:
@@ -391,9 +388,6 @@ public enum JWTSigner {
         let pretty: String
         do {
             minifiedResult = try JSONFormatting.minifyResult(source)
-            // pretty 是签名页的展示字段：必须走自研 formatter。JSONSerialization
-            // 的 prettyPrinted 会改变 "： " 间距、数字（1.0→1）与空集合格式，
-            // 属于用户可见的输出回归。
             pretty = try JSONFormatting.format(source, sortKeys: true, indentWidth: 2)
         } catch {
             throw JSONObjectError.invalidJSON

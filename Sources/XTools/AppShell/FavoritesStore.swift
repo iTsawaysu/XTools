@@ -1,7 +1,5 @@
 import Foundation
 
-/// Persists the favorites order as raw ToolID strings in UserDefaults, decoupled
-/// from the registry.
 @MainActor
 final class FavoritesStore: ObservableObject {
     private static let storageKey = "tools.favorites.v1"

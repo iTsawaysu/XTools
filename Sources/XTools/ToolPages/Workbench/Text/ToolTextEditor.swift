@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 编辑器沿用工作区滚动语义、TextKit 布局、查找和撤销策略。
 final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
     let textView: IndexCaretTextView
     private let scrollView: IndexTextViewportScrollView
@@ -94,7 +93,6 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
         needsLayout = true
     }
 
-    /// 明确清空时终止当前组字。普通模型同步仍保留正在编辑的标记文本。
     func clear() {
         if textView.hasMarkedText() { textView.unmarkText() }
         textView.invalidateDroppedFile()
@@ -130,7 +128,6 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
     }
 
     func refreshTemporaryHighlights(_ highlights: IndexTextAreaTemporaryHighlights?) {
-        // 实测高度编辑器首次访问 layoutManager 时才切入 TextKit 1，固定视口须保持 TextKit 2。
         guard renderingMode == .measuredContent, highlights != appliedHighlights else { return }
         var mutable = highlights
         let reached = IndexTextAreaTemporaryHighlightRenderer.apply(
@@ -144,7 +141,6 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
         syncViewportHighlightObserver()
     }
 
-    /// 仅活动匹配项变更时的 O(1) 差量高亮刷新：跳过全量清除与全表扫描，且返回/保留已建好的视口索引。
     @discardableResult
     func updateActiveTemporaryHighlight(
         from previousRange: NSRange?,
@@ -236,7 +232,6 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
         guard range.location >= 0, range.location <= length, range.length >= 0,
               range.length <= length - range.location else { return }
         textView.scrollRangeToVisible(range)
-        // 布局初次完成后再定位一次，避免旧请求在编辑或连续切换匹配时抢回滚动位置。
         DispatchQueue.main.async { [weak self] in
             guard let self, processedScrollToken == request.token,
                   range.upperBound <= (textView.string as NSString).length else { return }
@@ -263,7 +258,6 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
     private func clearDecorations() {
         diagnosticController.clear(in: textView, gutter: gutter)
         if appliedHighlights != nil || appliedHighlightWindow != nil || extraActiveHighlightRange != nil {
-            // 编辑/文本替换会使临时属性随插入文本漂移出旧窗口，此处必须整文档清除杜绝残影。
             IndexTextAreaTemporaryHighlightRenderer.clear(
                 in: textView,
                 appliedWindow: &appliedHighlightWindow,

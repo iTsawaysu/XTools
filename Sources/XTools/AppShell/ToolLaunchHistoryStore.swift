@@ -200,7 +200,6 @@ final class ToolLaunchHistoryStore: ObservableObject, PaletteUsageScoring {
         persistence?.flush()
     }
 
-    /// Appended order controls the ring, including out-of-order timestamps.
     private var paletteWindow: [LegacyPaletteLaunch] {
         let limit = ToolLaunchHistorySnapshot.paletteEventLimit
         let shared = snapshot.events.suffix(limit).map {
@@ -262,7 +261,6 @@ final class ToolLaunchHistoryStore: ObservableObject, PaletteUsageScoring {
     }
 }
 
-/// Encoding, writes and readback stay on one queue; only current + latest exist.
 private final class ToolLaunchHistoryPersistence: @unchecked Sendable {
     private let defaults: UserDefaults
     private let key: String
@@ -287,7 +285,6 @@ private final class ToolLaunchHistoryPersistence: @unchecked Sendable {
     }
 
     func flush() {
-        // queue.sync may run its block on the caller. Always dispatch real work.
         let completion = DispatchGroup()
         completion.enter()
         queue.async {

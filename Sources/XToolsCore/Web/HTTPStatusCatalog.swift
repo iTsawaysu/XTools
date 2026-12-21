@@ -23,7 +23,6 @@ public enum HTTPStatusCatalog {
         "全部", "1xx 信息", "2xx 成功", "3xx 重定向", "4xx 客户端错误", "5xx 服务器错误",
     ]
 
-    /// 族编号 → 族名。1…5 之外一律归入 5xx 文案（与页面原行为一致）。
     public static func familyName(_ family: Int) -> String {
         switch family {
         case 1: return "1xx 信息"

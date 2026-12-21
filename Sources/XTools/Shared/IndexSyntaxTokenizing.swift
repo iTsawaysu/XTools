@@ -1,9 +1,6 @@
 import AppKit
 import Foundation
 
-/// Per-line syntax token shared by the read-only code viewer. Offsets count
-/// `String` characters (grapheme clusters), matching `JSONHighlightToken`;
-/// AppKit surfaces convert them to UTF-16 ranges at apply time.
 struct IndexSyntaxToken: Equatable {
     enum Kind: Equatable {
         case key
@@ -20,10 +17,6 @@ struct IndexSyntaxToken: Equatable {
     let kind: Kind
 }
 
-/// Converts grapheme-cluster token offsets into the UTF-16 ranges AppKit uses.
-/// Build one map per logical line, then reuse it for every token on that line.
-/// Pure-ASCII lines (without `\r\n` cluster fusion) take a zero-allocation O(1)
-/// fast path since character offset equals UTF-16 offset identically.
 struct IndexSyntaxUTF16RangeMap {
     private let asciiLength: Int?
     private let utf16Offsets: [Int]
@@ -99,9 +92,6 @@ struct IndexSyntaxUTF16RangeMap {
     }
 }
 
-/// Languages the shared code viewer can colorize viewport-lazily. Scanning is
-/// stateless per line, so any visible window can be colored independently
-/// without cross-line parser state.
 enum IndexSyntaxKind {
     case json
     case yaml
@@ -123,8 +113,6 @@ enum IndexSyntaxKind {
 }
 
 extension IndexSyntaxToken.Kind {
-    /// Content-only syntax palette stays sourced from `ToolTheme`; comments
-    /// reuse the muted tertiary tone instead of introducing a new theme slot.
     var nsColor: NSColor {
         switch self {
         case .key:
@@ -145,11 +133,7 @@ extension IndexSyntaxToken.Kind {
     }
 }
 
-/// Pure line-span math behind viewport highlighting, isolated so the visible
-/// window expansion is unit-testable without AppKit layout.
 enum IndexViewportHighlightMath {
-    /// Returns the logical-line index span covering `characterRange` plus
-    /// `margin` lines on both sides, clamped to the available line count.
     static func lineSpan(
         covering characterRange: NSRange,
         lineRanges: [NSRange],
@@ -157,7 +141,6 @@ enum IndexViewportHighlightMath {
     ) -> Range<Int> {
         guard !lineRanges.isEmpty else { return 0..<0 }
         guard characterRange.length > 0 || characterRange.location > 0 || lineRanges.count == 1 else {
-            // Zero-length range at the very top still targets the first line.
             return clampedSpan(0, 0, lineRanges.count, margin)
         }
 

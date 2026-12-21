@@ -1490,8 +1490,6 @@ struct Base64FileWorkflowTests {
         }
     }
 
-    // MARK: - Challenger M2 并入：roundtrip 属性与边界输入
-
     @Test func roundtripArbitraryBinaryBuffersOfVaryingSizes() async throws {
         let testSizes = [0, 1, 2, 3, 4, 15, 16, 17, 255, 256, 1024, 65536]
 
@@ -1528,7 +1526,6 @@ struct Base64FileWorkflowTests {
     }
 
     @Test func roundtripBoundaryPaddingCases() async throws {
-        // 1 byte -> 2 padding chars (==)
         let oneByte = Data([0x41])
         let encoded1 = await Base64FileWorkflow.fullOutput(
             for: Base64FileSelection(fileName: "1.bin", data: oneByte, mimeType: "application/octet-stream"),
@@ -1542,7 +1539,6 @@ struct Base64FileWorkflowTests {
         }
         #expect(p1.data == oneByte)
 
-        // 2 bytes -> 1 padding char (=)
         let twoBytes = Data([0x41, 0x42])
         let encoded2 = await Base64FileWorkflow.fullOutput(
             for: Base64FileSelection(fileName: "2.bin", data: twoBytes, mimeType: "application/octet-stream"),
@@ -1556,7 +1552,6 @@ struct Base64FileWorkflowTests {
         }
         #expect(p2.data == twoBytes)
 
-        // 3 bytes -> 0 padding chars
         let threeBytes = Data([0x41, 0x42, 0x43])
         let encoded3 = await Base64FileWorkflow.fullOutput(
             for: Base64FileSelection(fileName: "3.bin", data: threeBytes, mimeType: "application/octet-stream"),
@@ -1572,15 +1567,13 @@ struct Base64FileWorkflowTests {
     }
 
     @Test func decodeRejectsMalformedAndPinsLenientBase64Edges() async {
-        // 一律拒绝：字母表外字符（含非 ASCII 与 NUL）、长度余 1 的不可能
-        // Base64、缺逗号/缺 base64 标记的残缺 data URL。
         let rejected = [
             "???not_base64???",
-            "abcde",                             // 5 字符，长度余 1
-            "data:",                             // 无逗号
-            "data:image/png",                    // 无 base64 标记与逗号
-            "data:image/png;base64",             // 无逗号
-            "data:image/png;base64,invalid!@#$", // payload 含字母表外字符
+            "abcde",
+            "data:",
+            "data:image/png",
+            "data:image/png;base64",
+            "data:image/png;base64,invalid!@#$",
             "中文测试内容",
             "\0\0\0\0",
         ]
@@ -1589,8 +1582,6 @@ struct Base64FileWorkflowTests {
             #expect(result == .failure(.invalidPayload), "应拒绝: \(input)")
         }
 
-        // 宽容语义（decodeData 的既有契约）：纯空白与全填充串归一为空数据；
-        // 缺失/多余填充补齐后照常解码。
         for input in ["", "   \n\t  ", "======"] {
             let result = await Base64FileWorkflow.decodePayload(input)
             guard case .success(let payload) = result else {
@@ -1610,8 +1601,6 @@ struct Base64FileWorkflowTests {
             #expect(payload.data == Data("hello".utf8))
         }
 
-        // data URL 边界：空 payload 用 URL 元数据产出类型；缺 mime 按 RFC
-        // 兜底 text/plain;charset=us-ascii。
         let emptyPNG = await Base64FileWorkflow.decodePayload("data:image/png;base64,")
         guard case .success(let pngPayload) = emptyPNG else {
             Issue.record("空 payload 的 data URL 应成功解码")

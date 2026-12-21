@@ -64,8 +64,6 @@ final class ImageConverterToolWorkspaceModel: ObservableObject {
 }
 
 private extension ImageConverterToolWorkspaceModel {
-    /// 目标格式候选 = 所有已导入图片源格式可用转换目标的交集；
-    /// 交集为空（含任一源格式无目标）时提示"无可转换目标"。
     var outputFormats: [ImageFileFormat] {
         guard !session.items.isEmpty else { return [] }
         let available = ImageFileFormat.supportedOutputFormats
@@ -171,7 +169,6 @@ private extension ImageConverterToolWorkspaceModel {
     }
 
     func normalizeCustomTransparencyFillHex() {
-        // 无效输入保留原文并依赖 convert() 的就地诊断，不再静默重置为白色。
         guard let color = ImageRGBColor(hex: customTransparencyFillHex) else { return }
         customTransparencyFillHex = color.hexString
     }
@@ -448,7 +445,6 @@ private final class ImageConversionQueue: ToolSurface {
 
     override func layout() {
         super.layout()
-        // 隐藏的空队列也参与布局，内缩零尺寸会得到原点无穷大的 CGRect.null。
         let viewport = bounds.insetBy(dx: 10, dy: 10)
         scroll.frame = viewport.isNull ? .zero : viewport
         let w = scroll.contentSize.width

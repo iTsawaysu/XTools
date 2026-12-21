@@ -222,7 +222,6 @@ public enum DeviceInspector {
             return nil
         }
         guard let offset else { return nil }
-        // Darwin netmasks can omit trailing zero bytes.
         let bytes = UnsafeRawBufferPointer(start: netmask, count: Int(netmask.pointee.sa_len))
         return bytes.dropFirst(offset).prefix(byteCount).reduce(0) { $0 + $1.nonzeroBitCount }
     }

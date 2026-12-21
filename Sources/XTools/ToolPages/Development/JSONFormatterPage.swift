@@ -111,8 +111,6 @@ final class JSONFormatterToolWorkspaceModel: ObservableObject {
         execution.schedule(snapshot: snapshot, sourceText: snapshot.unescape ? nil : snapshot.input, delay: .zero, cooperativeCancellation: true) { snapshot in
             return FormatRunner.run(snapshot.input) { raw -> JSONFormatting.FormattingResult in
                 let value = snapshot.unescape ? try JSONFormatting.unescapeJSONChecked(raw) : raw
-                // Unescaping may produce empty/whitespace text. Preserve the
-                // original quiet-empty behavior after this transformation.
                 guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     return JSONFormatting.FormattingResult(text: "")
                 }
@@ -152,7 +150,6 @@ final class JSONFormatterToolWorkspaceModel: ObservableObject {
     }
 }
 
-/// 选项可独立勾选，转义与去转义的互斥及偏好持久化由工作区统一处理。
 private final class JSONFormatOptions: NSPopUpButton {
     private let workspace: JSONFormatterToolWorkspaceModel
     private let didChange: () -> Void

@@ -3,7 +3,6 @@ import Foundation
 import Testing
 
 struct ToolLogicTests {
-    /// Simulates a failing conversion inside a `ConverterModeBackfill` probe closure.
     private struct ConversionProbeError: Error {}
 
     @Test func basicAuthUsesUTF8CredentialEncoding() throws {

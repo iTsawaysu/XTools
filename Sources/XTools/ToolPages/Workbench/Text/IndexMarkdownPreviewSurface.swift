@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 预览只消费 cmark 解析后的节点。图片授权以当前结果的精确字节和输入版本为界。
 final class IndexMarkdownPreviewSurface: ToolSurface {
     private let placeholder: NSTextField
     private let scroll = NSScrollView()
@@ -81,7 +80,6 @@ final class IndexMarkdownPreviewSurface: ToolSurface {
     func display(_ text: String, authorizationGeneration: Int) {
         let next = MarkdownRemoteImageAuthorizationScope(resultText: text, generation: authorizationGeneration)
         guard next != scope else {
-            // 同一轮连续切回预览时，授权已同步撤销，输出模式的刷新可能被合并。
             if live && scroll.documentView == nil && parsing == nil { prepare() }
             return
         }
@@ -178,8 +176,6 @@ struct MarkdownPreviewParseResult: Sendable {
     let containsRemoteImages: Bool
 }
 
-/// cmark finishes a document synchronously. Serialize the work so obsolete
-/// results cannot pile up while a newer draft waits.
 actor MarkdownPreviewParser {
     func parse(_ text: String) -> MarkdownPreviewParseResult? {
         guard !Task.isCancelled else { return nil }
@@ -212,9 +208,6 @@ struct MarkdownRemoteImageAuthorizationScope: Hashable, Sendable {
     }
 }
 
-/// A bounded one-result cache for the parser-backed remote-image scan. The
-/// current scope gates publication so cancelled work cannot reveal an
-/// authorization action for an obsolete Markdown result.
 struct MarkdownRemoteImageDetectionState: Equatable {
     private var detectedScope: MarkdownRemoteImageAuthorizationScope?
     private var detectedValue: Bool?
@@ -284,9 +277,6 @@ struct MarkdownRemoteImagePolicy: Sendable {
 enum MarkdownRemoteImageDetector {
     static let maximumSourceByteCount = 5 * 1024 * 1024
 
-    /// 与预览的加载行为严格对齐：只有 Markdown 语法的图片（含引用式，解析期
-    /// 已由 cmark 解析为 image 节点）会经图片出口加载；原始 HTML（`<img>`）在
-    /// 预览中按纯文本渲染，因此不算可加载图片。直接遍历 GFM AST 判定。
     static func containsRemoteImage(in markdown: String, cachedBlocks: [MarkdownBlock]? = nil) -> Bool {
         guard !markdown.isEmpty,
               markdown.utf8.count <= maximumSourceByteCount else {
@@ -392,7 +382,6 @@ struct MarkdownPreviewInlineImageProvider {
         }
     }
 
-    /// 缺省出口：未授权占位；正常链路由 Surface 注入当前会话的出口。
     static var unavailable: Self {
         .init(authorized: false, policy: .httpAndHTTPSOnly)
     }

@@ -12,8 +12,6 @@ typealias HTMLToMarkdownManualOperation = @Sendable (
     _ html: String
 ) throws -> HTMLToMarkdownConversionResult
 
-// SwiftSoup 在同步解析期间可能来不及响应取消。一个会话内只允许一次解析，
-// 排队时已过期的输入在进入解析器前退出。
 private actor ManualHTMLParser {
     func convert(_ html: String, with operation: HTMLToMarkdownManualOperation) throws -> HTMLToMarkdownConversionResult {
         try Task.checkCancellation()
@@ -154,12 +152,12 @@ final class HTMLToMarkdownSession: ObservableObject {
 
                 self.inputHTML = result.cleanedHTML
                 self.markdown = result.markdown
-                
+
                 if self.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.finishFailure("提取结果为空。页面可能由客户端 JS 动态渲染，或无有效文本内容。", generation: currentGeneration)
                     return
                 }
-                
+
                 self.error = nil
                 self.warning = HTMLToMarkdownDiagnostics.conversionWarningMessage(
                     for: result.warnings
@@ -167,7 +165,6 @@ final class HTMLToMarkdownSession: ObservableObject {
                 self.diagnostic = HTMLToMarkdownDiagnostics.conversionWarningDiagnostic(for: result.warnings)
                 self.phase = .ready
             } catch is CancellationError {
-                // A new action, clear, or session deallocation owns the replacement state.
             } catch let conversionError as HTMLToMarkdownConversionError {
                 self.finishFailure(
                     conversionError.localizedDescription,
@@ -207,7 +204,6 @@ final class HTMLToMarkdownSession: ObservableObject {
 
         phase = .waitingForManualConversion
         let manualOperation = self.manualOperation
-        // 超过现有大文档提示阈值时，首次粘贴也留出合并编辑和清空的时间。
         let isLarge = HTMLToMarkdownInputBudget.manual.completedResultThreshold.map { html.utf8.count > $0 } ?? false
         let delay = manualDebounce ?? (isLarge ? IndexDebouncer.keystrokeDebounce : edits.delay())
 
@@ -225,7 +221,6 @@ final class HTMLToMarkdownSession: ObservableObject {
                 self.diagnostic = HTMLToMarkdownDiagnostics.conversionWarningDiagnostic(for: result.warnings)
                 self.phase = .ready
             } catch is CancellationError {
-                // Superseded generation or explicit cancel — do not publish markdown.
             } catch let conversionError as HTMLToMarkdownConversionError {
                 self?.finishFailure(
                     conversionError.localizedDescription,
@@ -252,8 +247,6 @@ final class HTMLToMarkdownSession: ObservableObject {
         phase = .idle
     }
 
-    /// 停止进行中的 URL 抓取：失效当前世代让在途任务按 CancellationError
-    /// 静默结束（不落错误诊断），页面状态立即回到抓取前的就绪态。
     func cancelURLFetch() {
         guard isURLProcessing else { return }
         _ = workGate.invalidate()

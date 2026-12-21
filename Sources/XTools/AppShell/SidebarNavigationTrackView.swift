@@ -22,8 +22,6 @@ final class SidebarNavigationTrackView: NSView {
     private(set) var naturalContentHeight: CGFloat
     private(set) var interaction: SidebarNavigationTrackInteraction
     let hostedContentView: NSView
-    /// v3 full-row hit target: fires when any point of the row activates it.
-    /// The trailing favorite slot stays a separate button.
     var onActivateRow: (() -> Void)?
     var onActivateHeader: ((NSEvent) -> Void)?
 
@@ -89,9 +87,6 @@ final class SidebarNavigationTrackView: NSView {
         return true
     }
 
-    /// v3: activates this row for any point outside the trailing favorite
-    /// slot (24pt control + 9pt padding stays a star pass-through). Header
-    /// rows activate across their full width.
     func activateRowIfOutsideFavoriteSlot(at point: NSPoint, event: NSEvent? = nil) -> Bool {
         guard onActivateRow != nil || onActivateHeader != nil, interaction.isInteractionEnabled else {
             return false
@@ -117,11 +112,9 @@ final class SidebarNavigationTrackView: NSView {
     }
 
     func applyInteraction(_ next: SidebarNavigationTrackInteraction) {
-        // 仅在交互状态改变时遍历控件，常规导航不会改动整棵子树。
         guard next != interaction else { return }
         interaction = next
         setAccessibilityHidden(next.isAccessibilityHidden)
-        // 隐藏整行，避免重置收藏按钮独立的可见状态。
         hostedContentView.setAccessibilityHidden(next.isAccessibilityHidden)
         updateControls(in: superview as? SidebarNavigationDocumentView)
         isHidden = next.isHidden
@@ -286,9 +279,6 @@ final class SidebarNavigationDocumentView: NSView {
         if onActivatePresentationSelection?(point) == true {
             return
         }
-        // v3 full-row hit target: clicks that fall through the hosted label
-        // (e.g. the blank trailing area) still activate the row, matching
-        // native sidebar rows where the whole row is the target.
         if activateRowTrack(at: point, event: event) {
             return
         }
@@ -313,9 +303,6 @@ final class SidebarNavigationDocumentView: NSView {
 @MainActor
 final class SidebarNavigationScrollView: NSScrollView {    var onViewportSizeChange: ((CGSize) -> Void)?
     var onViewportBoundsChange: (() -> Void)?
-    /// Self-drawn thin scroll indicator (the sidebar installs no native
-    /// scroller lane — see the class docs); the scroll view drives its
-    /// geometry sync and fade lifecycle.
     let sidebarScrollIndicator = SidebarScrollIndicatorView()
     private var lastViewportSize = CGSize.zero
     private(set) var isLiveScrolling = false
@@ -380,15 +367,6 @@ final class SidebarNavigationScrollView: NSScrollView {    var onViewportSizeCha
     }
 }
 
-/// Sliding selection chrome for the flat sidebar document.
-///
-/// Owns the selection syntax the tool row used to paint itself — the
-/// `selectionFill` pill and the 3×17pt accent rail — as one layer-backed view
-/// living *below* every track. A tool switch springs it from the outgoing row
-/// to the incoming row (`ToolMotion.AppKitPreset.selectionSlide`) while the
-/// hosted row text colors flip instantly; disclosure accordion and structural
-/// relayouts (expand/collapse, search, favorite reorder, resize) reposition it
-/// without its own spring. Reduce Motion always lands frames directly.
 @MainActor
 final class SidebarSelectionIndicatorView: NSView {
     override var isFlipped: Bool { true }
@@ -424,10 +402,8 @@ final class SidebarSelectionIndicatorView: NSView {
         CATransaction.commit()
     }
 
-    /// The indicator is presentation-only chrome; it never intercepts hits.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    /// Refreshes layer colors for the current appearance (light/dark).
     func updateColors() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -435,12 +411,6 @@ final class SidebarSelectionIndicatorView: NSView {
         CATransaction.commit()
     }
 
-    /// Positions the indicator over the selected row's track frame.
-    ///
-    /// - `slide`: spring the move (pure tool switch); the model frame still
-    ///   lands immediately, the layer presentation springs and can retarget
-    ///   mid-flight from its presentation value.
-    /// - Size changes (resize) and Reduce Motion always land directly.
     func setSelectionFrame(_ frame: CGRect, slide: Bool, reduceMotion: Bool) {
         let wasHidden = alphaValue < 0.01
         let sizeChanged = bounds.size != frame.size
@@ -464,8 +434,6 @@ final class SidebarSelectionIndicatorView: NSView {
         alphaValue = hidden ? 0 : 1
     }
 
-    /// Drops any in-flight selection spring so structural motion (accordion,
-    /// animator-driven frames) becomes the sole geometry owner.
     func prepareForStructuralMotion() {
         removeSlideAnimation()
     }

@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// 工作区归窗口所有。控制器只持有本次挂载的控件、观察和焦点。
 @MainActor
 class ToolPageController: NSViewController {
     var toastCenter: ToolToastCenter?
@@ -26,7 +25,6 @@ class ToolPageController: NSViewController {
         button.confirmCopy()
     }
 
-    /// 分段替换仅淡入新内容，避免过渡快照带出旧页中的明文。
     func settleContent(_ content: NSView) {
         guard entryGeneration > 0, !reduceMotion, !ToolMotion.systemReduceMotionEnabled else { return }
         content.wantsLayer = true
@@ -64,7 +62,6 @@ class ToolPageController: NSViewController {
             guard isViewLoaded else { return }
             defer { updateInteraction() }
             guard let window = view.window else { return }
-            // NSTextField 的 field editor 属于窗口，不能用 isDescendant 单独判断。
             if let responder = window.firstResponder as? NSView,
                responder.isDescendant(of: view) || (initialFocus as? NSTextField)?.currentEditor() === responder {
                 window.makeFirstResponder(nil)

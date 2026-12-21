@@ -1,6 +1,5 @@
 import AppKit
 
-/// 工作台中的复合卡片以单个按钮参与焦点和辅助功能导航。
 final class DashboardButton: NSButton {
     enum Style {
         case search
@@ -37,7 +36,6 @@ final class DashboardButton: NSButton {
         wantsLayer = true
         target = self
         action = #selector(activate)
-        // 默认由 NSButtonCell 代发 AX，使用自绘标签时需让按钮自身保留名称和标识。
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(label ?? title)

@@ -6,8 +6,6 @@ public enum TokenGenerationMode: String, CaseIterable, Equatable, Sendable {
     case characterSet
 }
 
-/// Keeps byte-oriented representations separate from the existing unbiased
-/// character-pool recipe so changing a display format cannot change its source entropy.
 public enum TokenGenerator {
     public enum Options: Equatable, Sendable {
         case base64URL(byteCount: Int, quantity: Int)

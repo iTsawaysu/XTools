@@ -158,7 +158,6 @@ struct NativeTextBridgeRegressionTests {
         let otherEditor = try #require(otherField.currentEditor())
         pasteboard.clearContents()
         pasteboard.setString("2024/01/02", forType: .string)
-        // An active but unfocused field must also decline the window's shortcut traversal.
         #expect(!field.performKeyEquivalent(with: commandV))
         field.paste(nil)
         #expect(!previousEditor.performKeyEquivalent(with: commandV))

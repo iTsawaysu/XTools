@@ -46,13 +46,11 @@ struct ToolPageStageModelTests {
         #expect(model.displayed == key1)
         #expect(!model.isParked(key1))
 
-        // Key1 departs
         model.depart(key1)
         #expect(model.displayed == nil)
         #expect(model.isParked(key1))
         #expect(model.mounted == [key1])
 
-        // Key2 arrives
         model.arrive(key2)
         #expect(model.mounted.contains(key1))
         #expect(model.mounted.contains(key2))
@@ -60,7 +58,6 @@ struct ToolPageStageModelTests {
         #expect(model.isParked(key1))
         #expect(!model.isParked(key2))
 
-        // Key1 revisited: the start pose survives until this generation is mounted.
         model.depart(key2)
         model.arrive(key1)
         #expect(model.pendingArrivals.contains(key1))
@@ -79,7 +76,6 @@ struct ToolPageStageModelTests {
         let key4 = ToolPageKey.tool(ToolID("tool4"))
         let key5 = ToolPageKey.tool(ToolID("tool5"))
 
-        // Navigate 1 -> 2 -> 3 -> 4
         model.arrive(key1)
         model.depart(key1)
 
@@ -89,17 +85,14 @@ struct ToolPageStageModelTests {
         model.arrive(key3)
         model.depart(key3)
 
-        // Currently parked: 1, 2, 3 (count = 3 == parkedCapacity)
         #expect(model.parked.count == 3)
         model.evictOverflow()
         #expect(model.parked.count == 3)
 
-        // Key4 arrives and departs -> parked: 1, 2, 3, 4 (count = 4 > 3)
         model.arrive(key4)
         model.depart(key4)
         #expect(model.parked.count == 4)
 
-        // Evict overflow -> oldest parked (key1) should be evicted
         model.evictOverflow()
         #expect(model.parked.count == ToolPageStageModel.parkedCapacity)
         #expect(!model.mounted.contains(key1))
@@ -108,13 +101,12 @@ struct ToolPageStageModelTests {
         #expect(model.parked.contains(key3))
         #expect(model.parked.contains(key4))
 
-        // Navigate to 5 -> departs -> evict
         model.arrive(key5)
         model.depart(key5)
         model.evictOverflow()
 
         #expect(model.parked.count == ToolPageStageModel.parkedCapacity)
-        #expect(!model.mounted.contains(key2)) // oldest (key2) evicted
+        #expect(!model.mounted.contains(key2))
         #expect(model.parked.contains(key3))
         #expect(model.parked.contains(key4))
         #expect(model.parked.contains(key5))
@@ -146,7 +138,6 @@ struct ToolPageStageModelTests {
             await controller.focusRequest?.value
             #expect(window.firstResponder === other)
 
-            // Navigation away before queued focus executes must invalidate it.
             focus(2)
             focus(0)
             await controller.focusRequest?.value

@@ -64,8 +64,6 @@ public enum JSONStructuralDiff {
         )
     }
 
-    /// Internal instrumentation seam for proving that one diff request starts
-    /// the ordered parser at most once per non-empty side.
     static func cancellablePreparedDiff(
         left: String,
         right: String,
@@ -79,8 +77,6 @@ public enum JSONStructuralDiff {
         try cancellation.check()
 
         do {
-            // This gate deliberately precedes trimming, parser construction,
-            // canonical rendering, and line preprocessing.
             try budget.validateInputBytes(
                 leftByteCount: left.utf8.count,
                 rightByteCount: right.utf8.count

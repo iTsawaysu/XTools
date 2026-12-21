@@ -35,7 +35,6 @@ final class UserAgentToolWorkspaceModel: ObservableObject {
         let parsed = UserAgentParser.parse(trimmed)
         let issue = trimmed.isEmpty || parsed != nil ? nil
             : UserAgentParser.validationIssue(trimmed)?.errorDescription ?? "User-Agent 结构无效。"
-        // 连续编辑同一种错误时保留提示，避免反复关闭弹窗或重复播报。
         if result != parsed { result = parsed }
         if error != issue { error = issue }
     }
@@ -103,7 +102,6 @@ final class UserAgentParserPageController: ToolPageController {
             }.store(in: &observations)
     }
 
-    // 此工具默认不抢焦点，仍需在停靠时关闭编辑器。
     override func setEntryGeneration(_ generation: Int) {
         super.setEntryGeneration(generation)
         if isViewLoaded { setEditingEnabled(generation > 0) }

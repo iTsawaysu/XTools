@@ -3,17 +3,7 @@ import Foundation
 import Testing
 import XToolsCore
 
-/// 大规模提示信息语料审计。
-///
-/// 目标：把尽可能多、尽可能全的测试数据喂进每个工具的真实诊断路径，
-/// 收集用户实际会看到的文案，然后：
-///   1. 用 `ToolDiagnosticContract` 做客观校验（长度/单段/禁用片段/回显/行列泄漏）；
-///   2. 把全部观测打印成报告，供人工核对语义质量（是否说明原因、是否有引导）。
-///
-/// 这里只对「客观契约」断言；语义问题只在报告中呈现，由产品决策单独处理。
 struct DiagnosticMessageCorpusAuditTests {
-
-    // MARK: - 观测账本
 
     struct Observation: Sendable {
         let tool: String
@@ -50,8 +40,6 @@ struct DiagnosticMessageCorpusAuditTests {
         if flattened.count <= limit { return flattened }
         return String(flattened.prefix(limit)) + "…"
     }
-
-    // MARK: - 采集助手
 
     @discardableResult
     static func collectDiagnostic(
@@ -107,7 +95,6 @@ struct DiagnosticMessageCorpusAuditTests {
         return row
     }
 
-    /// 运行一个会抛错的入口，记录抛出的本地化文案。
     @discardableResult
     static func collectThrowing<T>(
         _ ledger: Ledger,
@@ -134,8 +121,6 @@ struct DiagnosticMessageCorpusAuditTests {
         }
     }
 
-    // MARK: - 主审计
-
     static func verify(_ ledger: Ledger, section: String) {
         let rows = ledger.snapshot()
         print(Self.render(rows))
@@ -151,7 +136,6 @@ struct DiagnosticMessageCorpusAuditTests {
 
     static func violations(for row: Observation) -> [String] {
         guard row.channel != "silent" else { return [] }
-        // 短输入容易与正常文案用词重合；原文必须保持未裁短、未转义。
         let sensitive = row.rawInputs.filter { $0.count >= 16 }
         var offenders: [String] = []
         let messageViolations = ToolDiagnosticContract.violations(
@@ -208,9 +192,6 @@ struct DiagnosticMessageCorpusAuditTests {
         #expect(Self.violations(for: safe).isEmpty)
     }
 
-    /// XML 诊断文案依赖 libxml 的错误码，且 `parser.parserError` 只给出笼统的
-    /// 5/111，必须优先取 delegate 的细粒度错误。这里用真实语料把码值固定下来，
-    /// 防止后续误改映射（码值语义见 XMLFormatting.xmlMessage 的注释）。
     @Test func xmlErrorCodesMatchTheDocumentedMapping() {
         let expectations: [(input: String, code: Int)] = [
             ("<root><1bad/></root>", 68),
@@ -272,8 +253,6 @@ struct DiagnosticMessageCorpusAuditTests {
         Self.verify(ledger, section: "对比与 Docker")
     }
 
-    // MARK: - 报告渲染
-
     static func render(_ rows: [Observation]) -> String {
         var out = "\n========== 提示信息语料审计报告 ==========\n"
         out += "总观测：\(rows.count)\n"
@@ -290,8 +269,6 @@ struct DiagnosticMessageCorpusAuditTests {
         }
         return out
     }
-
-    // MARK: - 结构化文本
 
     static func auditStructuredText(_ ledger: Ledger) {
         for input in jsonCorpus {
@@ -356,8 +333,6 @@ struct DiagnosticMessageCorpusAuditTests {
         }
     }
 
-    // MARK: - 编解码
-
     static func auditEncoders(_ ledger: Ledger) {
         for entry in integerBaseCorpus {
             collectThrowing(ledger, tool: "integer-base-converter", input: entry.0,
@@ -418,8 +393,6 @@ struct DiagnosticMessageCorpusAuditTests {
         }
     }
 
-    // MARK: - 开发者工具
-
     static func auditDeveloperTools(_ ledger: Ledger) {
         for entry in regexCorpus {
             collectThrowing(ledger, tool: "regex-tester", input: entry.0) {
@@ -471,8 +444,6 @@ struct DiagnosticMessageCorpusAuditTests {
         }
     }
 
-    // MARK: - Web / 安全
-
     static func auditWebSecurity(_ ledger: Ledger) {
         for input in userAgentCorpus {
             if let issue = UserAgentParser.validationIssue(input) {
@@ -503,8 +474,6 @@ struct DiagnosticMessageCorpusAuditTests {
             }
         }
 
-        // 算法与密文格式错配：用只带格式签名的静态样本触发前缀/头检测，
-        // 避免每次审计都跑真实的 PBKDF2 加密。
         let algorithmMismatchCorpus: [(String, TextEncryptionService.Algorithm)] = [
             ("DT-AES-GCM-v1:QUFBQUFBQUFBQUFB", .aes),
             (Data("Salted__".utf8 + [UInt8](repeating: 0, count: 16)).base64EncodedString(), .aesGCM)
@@ -524,8 +493,6 @@ struct DiagnosticMessageCorpusAuditTests {
             }
         }
 
-        // 走会话层而非直调 JWTParser：parseError 是页面实际显示的字段，
-        // 这样 core 文案与会话层硬编码漂移（core 已改、UI 停旧版）会被语料直接拦下。
         for input in jwtCorpus {
             var session = JWTWorkspaceSession()
             session.parseInput = input
@@ -535,8 +502,6 @@ struct DiagnosticMessageCorpusAuditTests {
             }
         }
     }
-
-    // MARK: - 工具 / 时间 / 颜色
 
     static func auditUtilityTimeColor(_ ledger: Ledger) {
         for input in timestampCorpus {
@@ -565,8 +530,6 @@ struct DiagnosticMessageCorpusAuditTests {
             }
         }
     }
-
-    // MARK: - 对比 / Docker
 
     static func auditDiffAndDocker(_ ledger: Ledger) {
         for entry in textDiffCorpus {
@@ -610,8 +573,6 @@ struct DiagnosticMessageCorpusAuditTests {
             }
         }
     }
-
-    // MARK: - 语料
 
     static let jsonCorpus: [String] = [
         "", "   ", "\n\t  \n", "{}", "[]", "null", "true", "false", "0",
@@ -888,7 +849,6 @@ struct DiagnosticMessageCorpusAuditTests {
     ]
 }
 
-/// 探查用：捕获 `XMLParserDelegate` 上报的细粒度解析错误。
 final class XMLProbeDelegate: NSObject, XMLParserDelegate {
     var error: Error?
 

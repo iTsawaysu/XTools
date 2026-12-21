@@ -250,8 +250,6 @@ public struct ImageRGBColor: Codable, Equatable, Sendable {
         let trimmed = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = trimmed.first == "#" ? String(trimmed.dropFirst()) : trimmed
 
-        // CSS 简写：#ABC → #AABBCC；#ABCD → #AABBCCDD（alpha 分量对不透明
-        // 填充无意义，展开时取 RGB 部分）。其余长度或不合法十六进制 → nil。
         let expanded: String
         switch normalized.count {
         case 3, 4:

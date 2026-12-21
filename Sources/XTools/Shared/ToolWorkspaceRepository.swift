@@ -1,7 +1,6 @@
 import Combine
 import Foundation
 
-/// Only derived data that can be rebuilt from the retained workspace.
 @MainActor
 protocol ToolWorkspacePayloadEvicting: AnyObject {
     func evictHeavyPayloads()

@@ -4,7 +4,6 @@ import Testing
 @testable import XTools
 
 struct HTMLToMarkdownConverterTests {
-    // MARK: - Headings
 
     @Test func tablePaddingUsesACumulativeBudgetAndTheFirstNonemptyRow() {
         let table = "<table><tr></tr><tr><th align='right'>A</th></tr><tr><td>1</td><td>2</td></tr></table>"
@@ -32,8 +31,6 @@ struct HTMLToMarkdownConverterTests {
         #expect(HTMLToMarkdownConverter.convert(#"<code class="language-swift">let x = 1</code>"#) == "`let x = 1`")
         #expect(HTMLToMarkdownConverter.convert(#"<hr class="sep">"#) == "---")
     }
-
-    // MARK: - Inline emphasis
 
     @Test func convertsBoldItalicStrikethrough() {
         #expect(HTMLToMarkdownConverter.convert("<strong>x</strong>") == "**x**")
@@ -75,8 +72,6 @@ struct HTMLToMarkdownConverterTests {
     @Test func isCaseInsensitiveOnTags() {
         #expect(HTMLToMarkdownConverter.convert("<STRONG>x</STRONG>") == "**x**")
     }
-
-    // MARK: - Links & images
 
     @Test func convertsLinks() {
         #expect(HTMLToMarkdownConverter.convert("<a href=\"https://example.com\">link</a>") == "[link](https://example.com)")
@@ -199,13 +194,9 @@ struct HTMLToMarkdownConverterTests {
 
     @Test func convertsImagesInBothAttributeOrders() {
         #expect(HTMLToMarkdownConverter.convert("<img src=\"a.png\" alt=\"cap\">") == "![cap](a.png)")
-        // alt-before-src order is handled by a second pattern
         #expect(HTMLToMarkdownConverter.convert("<img alt=\"cap\" src=\"a.png\">") == "![cap](a.png)")
-        // src only, no alt
         #expect(HTMLToMarkdownConverter.convert("<img src=\"a.png\">") == "![](a.png)")
     }
-
-    // MARK: - Unsafe and unsupported HTML
 
     @Test func ignoresScriptAndStyleContentWhileKeepingVisibleBody() {
         let html = """
@@ -268,8 +259,6 @@ struct HTMLToMarkdownConverterTests {
         #expect(!markdown.localizedCaseInsensitiveContains("<summary"))
     }
 
-    // MARK: - Code
-
     @Test func convertsInlineAndBlockCode() {
         #expect(HTMLToMarkdownConverter.convert("<code>x</code>") == "`x`")
         #expect(HTMLToMarkdownConverter.convert("<pre><code>let x = 1</code></pre>") == "```\nlet x = 1\n```")
@@ -323,8 +312,6 @@ struct HTMLToMarkdownConverterTests {
         #expect(HTMLToMarkdownConverter.convert(cPlusPlus) == "```c++\nint main() {\n\n\n}\n```")
     }
 
-    // MARK: - Lists
-
     @Test func convertsUnorderedList() {
         let html = "<ul><li>a</li><li>b</li></ul>"
         #expect(HTMLToMarkdownConverter.convert(html) == "+ a\n+ b")
@@ -352,19 +339,13 @@ struct HTMLToMarkdownConverterTests {
         #expect(markdown.contains("  + child"))
     }
 
-    // MARK: - Blockquotes
-
     @Test func convertsBlockquote() {
         #expect(HTMLToMarkdownConverter.convert("<blockquote>quoted</blockquote>") == "> quoted")
     }
 
-    // MARK: - Horizontal rule & line break
-
     @Test func convertsHorizontalRule() {
         #expect(HTMLToMarkdownConverter.convert("<hr>") == "---")
     }
-
-    // MARK: - Tables
 
     @Test func convertsTableWithHeaderSeparator() {
         let html = "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>"
@@ -402,16 +383,12 @@ struct HTMLToMarkdownConverterTests {
         #expect(MarkdownDocument.parse(markdown).renderHTML().contains("<code>a|b</code>"))
     }
 
-    /// `select("tr")` 是递归匹配：嵌套表格的内层行曾被同时算进外层表格，
-    /// 于是内层行既出现在外层单元格里、又作为独立行重复渲染，列数也错乱。
     @Test func nestedTablesDoNotDuplicateInnerRows() {
         let html = "<table><tr><td><table><tr><td>x</td></tr></table></td></tr></table>"
         let markdown = HTMLToMarkdownConverter.convert(html)
 
-        // 内层内容只应出现一次（作为外层单元格的内容），不能再多出一行。
         #expect(markdown.components(separatedBy: "x").count - 1 == 1, Comment(rawValue: markdown))
 
-        // 外层表格只有一行：渲染成表头行 + 分隔行，共 2 行。
         #expect(markdown.components(separatedBy: "\n").count == 2, Comment(rawValue: markdown))
         #expect(markdown.hasSuffix("| --- |"), Comment(rawValue: markdown))
     }
@@ -542,15 +519,10 @@ struct HTMLToMarkdownConverterTests {
         #expect(markdown.contains("![A](https://example.com/assets/a.png)"))
     }
 
-    // MARK: - Whitespace cleanup
-
     @Test func collapsesExcessBlankLinesAndTrims() {
-        // three paragraphs would produce many blank lines; cleanup collapses runs to \n\n
         let html = "<p>a</p><p>b</p>"
         #expect(HTMLToMarkdownConverter.convert(html) == "a\n\nb")
     }
-
-    // MARK: - Cooperative cancellation
 
     @Test func cancellableConvertThrowsWhenShouldCancelFlips() {
         let nestedItems = (0..<80).map { index in
@@ -641,7 +613,7 @@ struct HTMLToMarkdownURLFetchServiceTests {
             "https://",
             "ftp://example.com",
             "javascript:alert(1)",
-            "example.c", // single letter TLD
+            "example.c",
             "http://127.0.0.1",
             "http://localhost",
             "http://192.168.1.1"

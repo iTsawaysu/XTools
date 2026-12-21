@@ -28,8 +28,6 @@ final class IndexTextAreaScrollView: IndexTextViewportScrollView {
             height: 12
         )
         if embedsFlat || lineNumbers {
-            // Keep the editor's visual line rhythm on the output surface's
-            // 6pt line spacing so both workbench panes read consistently.
             let paragraphStyle = NSMutableParagraphStyle()
             paragraphStyle.lineSpacing = 6
             textView.defaultParagraphStyle = paragraphStyle

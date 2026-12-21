@@ -1,7 +1,5 @@
 import Foundation
 
-/// Color spaces understood by the CSS color converter. The canonical value is
-/// always XYZ D65; the other cases describe a boundary representation only.
 public enum CSSColorSpace: String, CaseIterable, Equatable, Sendable {
     case sRGB = "srgb"
     case sRGBLinear = "srgb-linear"
@@ -442,8 +440,6 @@ public enum CSSColorMath {
         let minValue = min(rgb.x, min(rgb.y, rgb.z))
         let lightness = (maxValue + minValue) / 2
         let delta = maxValue - minValue
-        // XYZ matrix/gamma round trips can separate neutral channels by a few
-        // representable values. Absorb at most eight ULPs, not a color-scale epsilon.
         let neutralNoise = 8 * max(maxValue.ulp, minValue.ulp)
         guard delta > neutralNoise else { return SIMD3(0, 0, lightness * 100) }
         let saturation = lightness > 0.5 ? delta / (2 - maxValue - minValue) : delta / (maxValue + minValue)

@@ -31,9 +31,6 @@ final class SidebarNavigationListCoordinator {
     private var rowContentKeysByTrackID: [String: RowContentKey] = [:]
     private var currentConfiguration: SidebarNavigationListConfiguration?
     private var currentPlan: SidebarNavigationLayoutPlan?
-    /// The first presentation can run before the representable has a nonzero
-    /// viewport. Retry that one initial reveal when AppKit publishes the real
-    /// size, without turning ordinary resizes into selection re-centering.
     private var hasCompletedInitialSelectionReveal = false
     private var animationGate = SidebarNavigationAnimationGate()
     private var activeAnimationToken: SidebarNavigationAnimationToken?
@@ -41,15 +38,9 @@ final class SidebarNavigationListCoordinator {
     private let pointerLocationProvider: SidebarNavigationPointerLocationProvider
     private var hoveredTrackID: String?
     private weak var scrollView: NSScrollView?
-    /// The scroll view handed back by the representable is always the
-    /// `SidebarNavigationScrollView` created in `makeScrollView`; the cast only
-    /// recovers the subclass surface (scroll indicator chrome).
     private var sidebarScrollView: SidebarNavigationScrollView? {
         scrollView as? SidebarNavigationScrollView
     }
-    /// Sliding selection chrome below every track (v3). Owns the selection
-    /// pill + rail so tool switches can spring it between rows; the hosted
-    /// rows keep only their text/icon color states.
     private let selectionIndicator = SidebarSelectionIndicatorView()
 
     var activeTrackIDs: [String] {
@@ -63,9 +54,6 @@ final class SidebarNavigationListCoordinator {
     ) {
         self.pointerLocationProvider = pointerLocationProvider
         documentView.onFrameSizeChange = { [weak self] in
-            // Document growth/shrink moves the knob proportion on every
-            // animation tick; refresh before the anchor guard so accordion
-            // motion never leaves a stale capsule length behind.
             (self?.sidebarScrollView)?.sidebarScrollIndicator.refresh()
             guard self?.activeAnimationToken == nil else { return }
             self?.applyScrollAnchor()
@@ -94,11 +82,6 @@ final class SidebarNavigationListCoordinator {
         scrollView.contentView.wantsLayer = true
         scrollView.contentView.drawsBackground = false
         scrollView.hasHorizontalScroller = false
-        // No native scroller lane: the stock overlay knob fattens into a
-        // grabber under the pointer, AppKit offers no opt-out, and its overlay
-        // rendering bypasses scroller draw overrides. The scroll view paints
-        // its own thin capsule instead (see SidebarScrollIndicatorView) with
-        // the same idle geometry and a native-style fade lifecycle.
         scrollView.horizontalScrollElasticity = .none
         scrollView.verticalScrollElasticity = .automatic
         scrollView.usesPredominantAxisScrolling = true
@@ -107,11 +90,7 @@ final class SidebarNavigationListCoordinator {
         documentView.wantsLayer = true
         documentView.layerContentsRedrawPolicy = .onSetNeedsDisplay
         documentView.frame = CGRect(x: 0, y: 0, width: SidebarView.idealWidth, height: 0)
-        // Below every track: reordering cycles only touch tracks, so the
-        // indicator keeps its backmost slot through the list's lifetime.
         documentView.addSubview(selectionIndicator, positioned: .below, relativeTo: nil)
-        // Topmost overlay chrome: above the document, never in the hit-test
-        // path, so track z-ordering cycles cannot bury the scroll indicator.
         scrollView.addSubview(scrollView.sidebarScrollIndicator, positioned: .above, relativeTo: nil)
         scrollView.sidebarScrollIndicator.frame = scrollView.bounds
         scrollView.onViewportSizeChange = { [weak self] size in
@@ -132,8 +111,6 @@ final class SidebarNavigationListCoordinator {
         let width = resolvedDocumentWidth(for: scrollView)
         let plan = SidebarNavigationLayout.plan(entries: configuration.entries, width: width)
 
-        // Skip full hosted-content rewrite and track reconcile when plan geometry and
-        // presentation-driving configuration are unchanged (ADR-0015-local hygiene).
         if shouldSkipPresentationUpdate(configuration: configuration, plan: plan) {
             currentConfiguration = configuration
             return
@@ -161,10 +138,6 @@ final class SidebarNavigationListCoordinator {
 
         switch mode {
         case .immediate:
-            // Search results land here and present directly (same path as
-            // Reduce Motion): the former per-row stagger/crossfade entrance
-            // was pure decoration on a long filtered list — a motion
-            // exclusion zone (CONTEXT.md 动效禁区).
             applyImmediate(plan: plan, configuration: configuration)
         case .animated:
             applyAnimated(
@@ -193,8 +166,6 @@ final class SidebarNavigationListCoordinator {
         case .contentOnly:
             applyWidth(plan: plan)
             currentPlan = plan
-            // Pure tool switch on an unchanged plan: the only path that
-            // springs the selection chrome between rows.
             positionSelectionIndicator(
                 configuration: configuration,
                 plan: plan,
@@ -213,18 +184,11 @@ final class SidebarNavigationListCoordinator {
             _ = revealSelectedToolIfNeeded(configuration: configuration, plan: plan)
         }
 
-        // The initial presentation can legitimately have no selection (for
-        // example when "resume last tool" is off). Once AppKit has a real
-        // viewport, the initial reveal phase is complete even if there was no
-        // row to reveal; later resizes must not start reclaiming the viewport.
         if isFirstPresentation, scrollView.contentView.bounds.height > 0 {
             hasCompletedInitialSelectionReveal = true
         }
     }
 
-    /// Selection-driven updates may move the viewport just enough to expose the
-    /// selected row. Structural paths (resize, accordion, favorites) must never
-    /// reclaim a viewport the user scrolled away.
     private func shouldRevealSelection(
         mode: UpdateMode,
         isFirstPresentation: Bool,
@@ -233,9 +197,6 @@ final class SidebarNavigationListCoordinator {
         configuration: SidebarNavigationListConfiguration
     ) -> Bool {
         let selectionChanged = previousSelectedToolID != configuration.selectedToolID
-        // A selection change is always user intent to see that row, even when
-        // the same update also expands a section or reorders favorites and
-        // therefore lands on an animated layout path.
         if selectionChanged {
             return true
         }
@@ -246,16 +207,12 @@ final class SidebarNavigationListCoordinator {
             if isFirstPresentation {
                 return true
             }
-            // Clearing search re-presents the selected tool without changing
-            // the selection itself, so treat that restore as a fresh reveal.
             return wasSearchActive && !configuration.isSearchActive
         default:
             return false
         }
     }
 
-    /// Scrolls the minimal distance that makes the selected tool row fully
-    /// visible, with an 8pt breathing margin only when a scroll is required.
     @discardableResult
     private func revealSelectedToolIfNeeded(
         configuration: SidebarNavigationListConfiguration,
@@ -309,10 +266,6 @@ final class SidebarNavigationListCoordinator {
         return true
     }
 
-    /// Resolves the frame the sliding selection chrome should occupy, or nil
-    /// when the selected tool is absent from the plan (search filtering,
-    /// workspace focus) or its section is not the active one — the exact
-    /// `shouldHighlight` parity the row-level fill used to own.
     private func selectionIndicatorFrame(
         configuration: SidebarNavigationListConfiguration,
         plan: SidebarNavigationLayoutPlan
@@ -329,9 +282,6 @@ final class SidebarNavigationListCoordinator {
         return target.frame
     }
 
-    /// Lays the sliding selection chrome. `slide` is reserved for pure tool
-    /// switches; every structural path (immediate relayout, disclosure
-    /// accordion, resize) lands or rides without its own spring.
     private func positionSelectionIndicator(
         configuration: SidebarNavigationListConfiguration,
         plan: SidebarNavigationLayoutPlan,
@@ -379,8 +329,6 @@ final class SidebarNavigationListCoordinator {
         tracksByID[trackID]?.debugState
     }
 
-    /// Test-support: resolved sliding-selection chrome state, mirroring
-    /// `debugTrackState` for the indicator lane.
     var debugSelectionIndicatorState: (frame: CGRect, isVisible: Bool) {
         (
             selectionIndicator.frame,
@@ -481,9 +429,6 @@ final class SidebarNavigationListCoordinator {
                 documentView.addSubview(track)
                 requiresLayout = true
             } else if track.alphaValue < 0.99 {
-                // Reclaim a row that an interrupted fade (e.g. a mid-flight
-                // accordion reveal) was leaving partial; land it at full
-                // alpha for the pass below.
                 track.layer?.removeAllAnimations()
                 track.alphaValue = 1
             }
@@ -501,8 +446,6 @@ final class SidebarNavigationListCoordinator {
                 entry: entry,
                 configuration: configuration
             ) || requiresLayout
-            // Immediate mode lands every frame and hosted root in applyImmediate.
-            // Avoid walking the same row subtree once here and again there.
             if mode != .immediate, requiresLayout {
                 track.layoutSubtreeIfNeeded()
             }
@@ -550,7 +493,6 @@ final class SidebarNavigationListCoordinator {
             naturalContentHeight: target.naturalHeight,
             hostedContentView: contentView
         )
-        // 直接从当前配置读取动作，让行复用和收藏迁移不保留旧回调。
         track.row?.currentConfiguration = { [weak self] in self?.currentConfiguration }
         switch target.kind {
         case .tool(let toolID):
@@ -590,7 +532,6 @@ final class SidebarNavigationListCoordinator {
     ) -> Bool {
         guard let row = track.row else { return false }
 
-        // 只刷新选中状态变化的行和分组，收藏菜单在打开时读取最新顺序。
         let highlighted: Bool
         switch entry.content {
         case .header(let group, _):
@@ -719,8 +660,6 @@ final class SidebarNavigationListCoordinator {
             } else {
                 contentChanged = false
             }
-            // The frame setter and root assignment both mark layout dirty. A
-            // clean existing track needs no recursive layout walk.
             if contentChanged || track.needsLayout || track.hostedContentView.needsLayout {
                 track.layoutSubtreeIfNeeded()
             }
@@ -733,10 +672,6 @@ final class SidebarNavigationListCoordinator {
         reconcilePointerLocation()
     }
 
-    /// Cross-section favorite toggle: the moved row lands at its new slot
-    /// with a short fade-in while the remaining rows reflow; no track flies
-    /// across groups. The selection chrome snaps to the new slot instead of
-    /// sliding, matching the "cross-group = fade" rule.
     private func applyFavoriteToggle(
         plan: SidebarNavigationLayoutPlan,
         configuration: SidebarNavigationListConfiguration,
@@ -773,8 +708,6 @@ final class SidebarNavigationListCoordinator {
                     return movedFavorites.contains(toolID)
                 }()
                 if isMovedFavorite {
-                    // Land at the destination immediately and fade the row
-                    // in; the previous location is removed by the reflow.
                     track.layer?.removeAllAnimations()
                     track.frame = target.frame
                     track.alphaValue = 0
@@ -839,10 +772,6 @@ final class SidebarNavigationListCoordinator {
         reconcilePointerLocation()
     }
 
-    /// Reduce Motion favorite structure change: land all frames immediately
-    /// (no positional interpolation) and fade only the tool tracks whose
-    /// geometry changed. The selection chrome keeps its direct landing from
-    /// `applyImmediate`; no second spring is introduced.
     private func applyFavoriteReducedMotion(
         plan: SidebarNavigationLayoutPlan,
         configuration: SidebarNavigationListConfiguration,
@@ -910,8 +839,6 @@ final class SidebarNavigationListCoordinator {
                 track.animator().frame = frame
                 track.animator().alphaValue = 0.0
             }
-            // Selection chrome rides the same disclosure motion as the rows —
-            // never its own spring during structural changes.
             selectionIndicator.updateColors()
             sidebarScrollView?.sidebarScrollIndicator.updateColors()
             selectionIndicator.prepareForStructuralMotion()
@@ -1034,14 +961,10 @@ final class SidebarNavigationListCoordinator {
         if plan != currentPlan {
             applyWidth(plan: plan)
             currentPlan = plan
-            // Width-only relayout: keep the chrome glued to the (resized) row.
             positionSelectionIndicator(configuration: configuration, plan: plan, slide: false)
             reconcilePointerLocation()
         }
 
-        // A first update can arrive while the representable still has a zero
-        // viewport. Once AppKit publishes the real size, finish that pending
-        // initial reveal; later resizes keep respecting the user's scroll.
         if !hasCompletedInitialSelectionReveal, size.height > 0 {
             _ = revealSelectedToolIfNeeded(configuration: configuration, plan: plan)
             hasCompletedInitialSelectionReveal = true
@@ -1143,10 +1066,6 @@ final class SidebarNavigationListCoordinator {
     }
 
     private func resolveHoveredTrackID(at point: CGPoint) -> String? {
-        // Static tracks do not overlap, but preserve the presentation helper's
-        // reverse-order semantics for the animated case. This path runs for
-        // every mouse move and scroll-bound change, so do not allocate a target
-        // array and a ToolID lookup dictionary before testing one point.
         guard let currentPlan else { return nil }
         for target in currentPlan.targets.reversed() {
             guard target.kind != .spacing else { continue }

@@ -41,7 +41,6 @@ final class ImageCompressorToolWorkspaceModel: ObservableObject {
 }
 
 private extension ImageCompressorToolWorkspaceModel {
-    // 配置生效时同步使旧输出失效。尚在导入的文件会在读取结束后取得最新配置。
     func renderIfLoaded() {
         guard session.source != nil else { return }
         session.renderInBackground(operation: .compression, compressorRenderer())

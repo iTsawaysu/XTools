@@ -91,7 +91,6 @@ struct TextStatisticsWorkspaceModelTests {
 
         probe.release("slow")
         try await waitUntil { probe.finishedInputs.contains("slow") }
-        // The operation has really returned; allow its queued completion to run.
         try await Task.sleep(for: .milliseconds(30))
         #expect(workspace.stats == .zero)
         #expect(probe.publishedCharacters == [0, "seed".count, 0])

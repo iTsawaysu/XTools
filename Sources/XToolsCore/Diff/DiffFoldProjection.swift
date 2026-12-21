@@ -1,8 +1,5 @@
 import Foundation
 
-/// A collapsible run of unchanged rows. The identity is the left original
-/// line number of the first hidden row, which stays stable across typing in
-/// the other pane and therefore survives diff recomputation.
 public struct DiffFoldRegion: Equatable, Sendable {
     public let id: Int
     public let hiddenRowCount: Int
@@ -13,18 +10,10 @@ public struct DiffFoldRegion: Equatable, Sendable {
     }
 }
 
-/// Plans and applies "collapse unchanged regions" projections over aligned
-/// diff rows. Folding is a pure view-mode projection: the binding keeps the
-/// full canonical rows and display text, and this type re-projects them with
-/// a set of expanded region IDs. Re-projecting after an expand click is a
-/// local operation — the diff itself never re-runs.
 public enum DiffFoldProjection {
-    /// Context lines kept visible around a change inside a folded region.
     public static let contextLines = 3
-    /// Minimum hidden lines for a run to be worth folding.
     static let minimumHiddenLines = 2
 
-    /// All foldable regions in `rows`, in document order.
     public static func regions(in rows: [DiffAlignedRow]) -> [DiffFoldRegion] {
         guard rows.contains(where: { $0.kind.isDifference }) else {
             return []
@@ -65,10 +54,6 @@ public enum DiffFoldProjection {
         return planned
     }
 
-    /// Projects `rows` with all regions collapsed except those in
-    /// `expandedRegionIDs`. Returns the visible rows plus the per-side
-    /// display texts (visual line numbers re-indexed, placeholder rows carry
-    /// their region metadata for click-to-expand).
     public static func apply(
         rows: [DiffAlignedRow],
         expandedRegionIDs: Set<Int>
@@ -138,9 +123,6 @@ public enum DiffFoldProjection {
         return reindexed(resultRows)
     }
 
-    /// Re-assigns visual line numbers and rebuilds the per-side texts from
-    /// the projected rows. Placeholder rows keep `originalLineNumber` nil so
-    /// the gutter suppresses their number.
     private static func reindexed(_ rows: [DiffAlignedRow]) -> (rows: [DiffAlignedRow], leftText: String, rightText: String) {
         var leftLine = 1
         var rightLine = 1

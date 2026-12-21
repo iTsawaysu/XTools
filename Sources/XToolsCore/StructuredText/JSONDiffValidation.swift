@@ -1,7 +1,5 @@
 import Foundation
 
-/// JSON 对比的分侧格式校验：把 SPEC §D1 的三态决策
-///（两侧空则安静、只报非法侧、都合法才对比）收进一个可测接缝。
 public enum JSONDiffValidation {
     public struct SideLabels: Equatable, Sendable {
         public let left: String
@@ -46,8 +44,6 @@ public enum JSONDiffValidation {
         }
     }
 
-    /// 顶栏通栏横幅只承载单段文案，因此两侧同时格式错误时不能用换行拼接。
-    /// 优先给出双侧原因；总长超出可读上限时退化为不指明具体原因的双侧结论。
     static func bothSidesErrorMessage(
         left: FormatDiagnostic,
         right: FormatDiagnostic,
@@ -62,7 +58,6 @@ public enum JSONDiffValidation {
         return "\(labels.left) 与 \(labels.right) 均有格式错误。"
     }
 
-    /// 与 `ToolDiagnosticContract.maximumMessageCharacters` 保持一致的可读上限。
     static let maximumMessageCharacters = 180
 
     static func comparisonWarning(

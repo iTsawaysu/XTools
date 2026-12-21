@@ -8,9 +8,6 @@ package func normalizedEmojiSearchText(_ text: String) -> String {
         .lowercased()
 }
 
-/// NSCache is internally synchronized, but its Foundation declaration is not
-/// Sendable. This small wrapper makes that thread-safety explicit to Swift 6's
-/// concurrency checker while keeping the cache implementation private.
 private final class EmojiStringCache: @unchecked Sendable {
     private let storage = NSCache<NSString, NSString>()
 
@@ -94,8 +91,6 @@ public struct EmojiEntry: Identifiable, Equatable, Sendable, Codable {
     }
 }
 
-/// A bounded catalog search result. `isTruncated` means one additional unique
-/// match exists beyond `entries`; it deliberately does not imply a total count.
 public struct EmojiSearchResult: Equatable, Sendable {
     public let entries: [EmojiEntry]
     public let isTruncated: Bool
@@ -197,7 +192,6 @@ public struct EmojiSkinTone: Identifiable, Equatable, Sendable {
     }
 }
 
-/// 编译工具和运行时共用的目录格式、分类与符号数据。
 public enum EmojiCatalog {
     public static let specialSymbolGroupName = "特殊符号"
 
@@ -254,10 +248,6 @@ public enum EmojiCatalog {
         let ranges: [ClosedRange<UInt32>]
     }
 
-    // Runtime fallback category ranges for when the bundled precompiled plist
-    // is unavailable, corrupt, or incompatible. emoji-test.txt is a compile-time
-    // tool input (tools/EmojiCatalogCompiler), not a runtime resource, so this
-    // scalar-derived catalog is the last runtime resort.
     private static let rangeCategories: [RangeCategory] = [
         RangeCategory(name: "笑脸与情感", ranges: [0x1F600...0x1F64F, 0x1F910...0x1F92F, 0x1F970...0x1F97A, 0x2639...0x263A]),
         RangeCategory(name: "人物与身体", ranges: [0x1F440...0x1F487, 0x1F574...0x1F575, 0x1F9B0...0x1F9FF, 0x1F90C...0x1F90F, 0x1F930...0x1F945, 0x1F48B...0x1F48F, 0x261D...0x261D, 0x270A...0x270D]),

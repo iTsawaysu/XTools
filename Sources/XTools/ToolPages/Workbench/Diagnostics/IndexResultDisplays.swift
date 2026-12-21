@@ -18,7 +18,6 @@ struct IndexResultCardItem: Identifiable {
     var copyHelp = "复制此项"
 }
 
-/// 卡片按可用宽度自然展开，结果只随页面滚动。
 final class IndexShortResultCardList: ToolSurface {
     let workspaceSemantic = IndexWorkspaceSemantic.naturalHeightShortResultPanel
     private weak var owner: ToolPageController?

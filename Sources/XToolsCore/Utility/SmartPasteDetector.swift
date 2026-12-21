@@ -1,18 +1,5 @@
 import Foundation
 
-/// Best-effort classification of clipboard text so the shell can suggest the
-/// tool that fits the copied value (DevToys-style smart detection).
-///
-/// Design rules:
-/// - **Conservative.** A wrong suggestion is worse than no suggestion, so every
-///   rule is a strict shape check rather than a keyword guess.
-/// - **Bounded.** Inputs larger than `maxInspectedLength` are ignored instead of
-///   classified; a suggestion on a huge blob is not actionable and the check
-///   must stay cheap enough to run on app activation.
-/// - **UI-free.** The detector returns a `Kind`, never a tool identity, so tool
-///   routing and copywriting stay app-layer concerns.
-/// - **Ordered.** Most specific kinds first; `base64` runs last because its
-///   alphabet is the loosest and would otherwise swallow other kinds.
 public enum SmartPasteDetector {
     public enum Kind: String, Equatable, Sendable, CaseIterable {
         case json
@@ -26,14 +13,10 @@ public enum SmartPasteDetector {
         case base64
     }
 
-    /// Maximum number of characters inspected. Longer input is ignored.
     public static let maxInspectedLength = 32 * 1024
 
-    /// Returns whether `text` contains at most `limit` extended grapheme
-    /// clusters without walking the whole value when it exceeds the bound.
     public static func isWithinCharacterLimit(_ text: String, limit: Int) -> Bool {
         guard limit >= 0 else { return false }
-        // 每个 Character 至少占 1 个 UTF-8 字节，字节数 <= limit 时必定不超限。
         if text.utf8.count <= limit { return true }
         guard let boundary = text.index(
             text.startIndex,
@@ -45,7 +28,6 @@ public enum SmartPasteDetector {
         return boundary == text.endIndex
     }
 
-    /// Classifies `raw`; returns `nil` when no rule matches confidently.
     public static func detect(_ raw: String) -> Kind? {
         let text = fastTrimWhitespaceAndNewlines(raw)
         guard !text.isEmpty, isWithinCharacterLimit(text, limit: maxInspectedLength) else { return nil }
@@ -70,18 +52,14 @@ public enum SmartPasteDetector {
         return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - Single-token kinds (no line breaks, short)
-
     private static func detectTokenLike(_ text: String) -> Kind? {
         let byteCount = text.utf8.count
-        // 三类单 token 类型最长为 JWT（8192 ASCII 字符），且首字节均不在 `{`/`[`/`<` 内。
         guard byteCount <= 8 * 1024 * 4 else { return nil }
         guard let firstByte = text.utf8.first else { return nil }
         if firstByte == UInt8(ascii: "{") || firstByte == UInt8(ascii: "[") || firstByte == UInt8(ascii: "<") {
             return nil
         }
 
-        // CSSColor: ≤ 64 字符，首字符为 `#`/`r`/`R`/`h`/`H`
         if byteCount <= 64 * 4,
            firstByte == UInt8(ascii: "#") || (firstByte | 0x20) == UInt8(ascii: "r") || (firstByte | 0x20) == UInt8(ascii: "h"),
            !containsLineBreak(text),
@@ -89,7 +67,6 @@ public enum SmartPasteDetector {
             return .cssColor
         }
 
-        // UnixTimestamp: 可选 `-` 加 9/10/12/13 位数字（含 Unicode 数字）
         if byteCount <= 64,
            firstByte == UInt8(ascii: "-") || (firstByte >= 0x30 && firstByte <= 0x39) || firstByte >= 0x80,
            !containsLineBreak(text),
@@ -97,7 +74,6 @@ public enum SmartPasteDetector {
             return .unixTimestamp
         }
 
-        // JWT: 恰好 2 个 `.`，三段非空 Base64URL（仅 ASCII 字符），长度 ≤ 8192
         if byteCount <= 8 * 1024,
            isJWT(text) {
             return .jwt
@@ -121,8 +97,6 @@ public enum SmartPasteDetector {
     private static let cssColorAllowed = CharacterSet(charactersIn: "0123456789.,% ")
     private static let hexDigitsWithUpper = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
 
-    /// `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `rgb(...)`, `rgba(...)`,
-    /// `hsl(...)`, `hsla(...)`. Deliberately excludes bare names like `red`.
     private static func isCSSColor(_ text: String) -> Bool {
         guard text.count <= 64 else { return false }
 
@@ -145,9 +119,6 @@ public enum SmartPasteDetector {
         return body.unicodeScalars.allSatisfy(cssColorAllowed.contains)
     }
 
-    /// Nine/ten digits are seconds, twelve/thirteen are milliseconds; the value
-    /// must land between 2001-01-01 and 2100-01-01. Eleven digits are rejected
-    /// because both readings land outside that window.
     private static func isUnixTimestamp(_ text: String) -> Bool {
         var digits = Substring(text)
         var isNegative = false
@@ -171,12 +142,10 @@ public enum SmartPasteDetector {
             value = -value
         }
 
-        // 2001-01-01T00:00:00Z ... 2100-01-01T00:00:00Z
         return (978_307_200...4_102_444_800).contains(value)
     }
 
     private static func isJWT(_ text: String) -> Bool {
-        // 单遍 UTF-8 预检：禁止换行、恰好 2 个 '.' 且三段均非空，零临时 String 分配。
         var dotCount = 0
         var lastDot = -1
         var i = 0
@@ -185,11 +154,10 @@ public enum SmartPasteDetector {
                 return false
             }
             if byte >= 0x80 {
-                // RFC 7515 规定 JWT 三段均为 ASCII Base64URL 字符；遇到非 ASCII 直接排除并跳过 Unicode 换行扫描。
                 return false
             }
             if byte == UInt8(ascii: ".") {
-                if i == lastDot + 1 { return false } // 空段
+                if i == lastDot + 1 { return false }
                 lastDot = i
                 dotCount += 1
                 if dotCount > 2 { return false }
@@ -199,8 +167,6 @@ public enum SmartPasteDetector {
         guard dotCount == 2, lastDot < i - 1 else { return false }
         return (try? JWTParser.parse(text)) != nil
     }
-
-    // MARK: - Structured text
 
     private static func detectStructuredText(_ text: String) -> Kind? {
         guard let first = text.utf8.first else { return nil }
@@ -212,8 +178,6 @@ public enum SmartPasteDetector {
         }
 
         if first == UInt8(ascii: "<") {
-            // HTML gets a conservative marker check; every other XML-looking
-            // value still has to be well formed before suggesting a formatter.
             guard isWellFormedXML(text) else { return nil }
             return isHTMLDocument(text) ? .html : .xml
         }
@@ -221,7 +185,6 @@ public enum SmartPasteDetector {
         return nil
     }
 
-    /// HTML needs a recognisable document/tag shape; a bare `<foo/>` stays XML.
     private static func isHTMLDocument(_ text: String) -> Bool {
         var mutable = text
         return mutable.withUTF8 { bytes in
@@ -292,8 +255,6 @@ public enum SmartPasteDetector {
         return parser.parse()
     }
 
-    /// 常见 ASCII 标签 XML 的零分配单遍良构性校验；遇到 DTD、自定义实体、
-    /// 非 ASCII 名称、命名空间或特殊声明时返回 `nil` 无缝回退 Foundation `XMLParser`。
     private static func fastCheckWellFormedXML(_ bytes: UnsafeBufferPointer<UInt8>) -> Bool? {
         let count = bytes.count
         var i = 0
@@ -310,12 +271,12 @@ public enum SmartPasteDetector {
 
         @inline(__always)
         func isASCIINameStart(_ b: UInt8) -> Bool {
-            (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x5F // A-Z a-z _
+            (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x5F
         }
 
         @inline(__always)
         func isASCIINameChar(_ b: UInt8) -> Bool {
-            isASCIINameStart(b) || (b >= 0x30 && b <= 0x39) || b == 0x2D || b == 0x2E // 0-9 - .
+            isASCIINameStart(b) || (b >= 0x30 && b <= 0x39) || b == 0x2D || b == 0x2E
         }
 
         func rangesEqual(_ a: Range<Int>, _ b: Range<Int>) -> Bool {
@@ -380,13 +341,11 @@ public enum SmartPasteDetector {
                 || (len == 4 && bytes[nameStart] == UInt8(ascii: "a") && bytes[nameStart + 1] == UInt8(ascii: "p") && bytes[nameStart + 2] == UInt8(ascii: "o") && bytes[nameStart + 3] == UInt8(ascii: "s")) {
                 return (k + 1, false)
             }
-            // 自定义实体交由 Foundation XMLParser 判定。
             return (k + 1, true)
         }
 
         @inline(__always)
         func isForbiddenUTF8NonCharacter(at index: Int) -> Bool {
-            // XML 1.0 Char 显式禁止 U+FFFE (EF BF BE) 与 U+FFFF (EF BF BF)
             bytes[index] == 0xEF
                 && index + 2 < count
                 && bytes[index + 1] == 0xBF
@@ -401,7 +360,6 @@ public enum SmartPasteDetector {
                     i += 1
                     continue
                 }
-                // 文本内容扫描
                 while i < count {
                     let c = bytes[i]
                     if c == UInt8(ascii: "<") { break }
@@ -422,11 +380,9 @@ public enum SmartPasteDetector {
                 continue
             }
 
-            // '<' 开始的标记
             guard i + 1 < count else { return false }
             let next = bytes[i + 1]
             if next == UInt8(ascii: "/") {
-                // 闭合标签 </name>
                 guard let expected = stack.popLast() else { return false }
                 var k = i + 2
                 let nameStart = k
@@ -448,7 +404,6 @@ public enum SmartPasteDetector {
 
             if next == UInt8(ascii: "!") {
                 if i + 3 < count && bytes[i + 2] == UInt8(ascii: "-") && bytes[i + 3] == UInt8(ascii: "-") {
-                    // 注释 <!-- ... -->，禁止内部出现 --
                     var k = i + 4
                     var closed = false
                     while k + 2 < count {
@@ -489,18 +444,15 @@ public enum SmartPasteDetector {
                     guard closed else { return false }
                     continue
                 }
-                // DOCTYPE / ENTITY 等交由 Foundation XMLParser 处理。
                 return nil
             }
 
             if next == UInt8(ascii: "?") {
-                // XML 声明或 PI 统一交由 Foundation XMLParser 校验版本/编码/目标名规则。
                 return nil
             }
 
-            // 起始标签 <name ...>
             if stack.isEmpty {
-                guard !sawRoot else { return false } // 禁止多个根元素
+                guard !sawRoot else { return false }
                 sawRoot = true
             }
             var k = i + 1
@@ -532,7 +484,6 @@ public enum SmartPasteDetector {
                     k += 2
                     break
                 }
-                // 属性之间必须有空白分隔
                 guard k > wsStart else { return false }
                 let attrStart = k
                 if c >= 0x80 || c == UInt8(ascii: ":") { return nil }
@@ -545,7 +496,7 @@ public enum SmartPasteDetector {
                 }
                 let attrRange = attrStart..<k
                 for existing in attrNames where rangesEqual(existing, attrRange) {
-                    return false // 重复属性
+                    return false
                 }
                 attrNames.append(attrRange)
 
@@ -579,7 +530,6 @@ public enum SmartPasteDetector {
             }
 
             if !selfClosing {
-                // Foundation XMLParser（libxml2）在深度 >= 256 附近会拒绝；超界统一回退保持严格一致。
                 guard stack.count < 256 else { return nil }
                 stack.append(tagName)
             }
@@ -588,8 +538,6 @@ public enum SmartPasteDetector {
 
         return sawRoot && stack.isEmpty
     }
-
-    // MARK: - Encoded text
 
     private static func detectEncodedText(_ text: String) -> Kind? {
         if isDataURL(text) {
@@ -618,7 +566,6 @@ public enum SmartPasteDetector {
               let b4 = it.next(), b4 == UInt8(ascii: ":") else {
             return false
         }
-        // 若冒号后紧跟非 ASCII 字节（可能为组合音标与 ':' 合并字素），用 Character 级前缀复核。
         if let b5 = it.next(), b5 >= 0x80, !text.prefix(5).lowercased().hasPrefix("data:") {
             return false
         }
@@ -695,17 +642,12 @@ public enum SmartPasteDetector {
         return table
     }()
 
-    /// Base64 with strict alphabet, length, canonical padding bits, and valid
-    /// UTF-8 payload so ordinary words such as `abcdefghijklmnop` do not qualify.
-    /// 单遍解码并同步校验 UTF-8 状态机与末位补零位，数学上与 decode → UTF-8 → re-encode
-    /// 逐字节等价，省去整串重分配与二次编码。
     private static func isBase64(_ text: String) -> Bool {
         var mutable = text
         return mutable.withUTF8 { bytes in
             let count = bytes.count
             guard count >= 16, (count & 3) == 0 else { return false }
 
-            // 检查末尾 0/1/2 个 '=' 填充，确保前面不含 '='。
             var padCount = 0
             if bytes[count - 1] == UInt8(ascii: "=") {
                 padCount = 1
@@ -715,8 +657,6 @@ public enum SmartPasteDetector {
             }
             let fullGroupsEnd = padCount == 0 ? count : count - 4
 
-            // 流式 UTF-8 验证状态机（RFC 3629）：
-            // needed == 0 期待首字节；needed > 0 期待剩余续字节并在首续字节检查范围。
             var utf8Needed = 0
             var utf8MinNext: UInt8 = 0x80
             var utf8MaxNext: UInt8 = 0xBF
@@ -775,7 +715,6 @@ public enum SmartPasteDetector {
                     let v0 = Int32(table[Int(bytes[fullGroupsEnd])])
                     let v1 = Int32(table[Int(bytes[fullGroupsEnd + 1])])
                     let v2 = Int32(table[Int(bytes[fullGroupsEnd + 2])])
-                    // 末尾单 '=' 要求 v2 低 2 位必须为 0，否则重编码不会相等。
                     guard (v0 | v1 | v2) >= 0, (v2 & 0x03) == 0 else { return false }
                     if !feedUTF8(UInt8(truncatingIfNeeded: (v0 << 2) | (v1 >> 4)))
                         || !feedUTF8(UInt8(truncatingIfNeeded: (v1 << 4) | (v2 >> 2))) {
@@ -784,7 +723,6 @@ public enum SmartPasteDetector {
                 } else if padCount == 2 {
                     let v0 = Int32(table[Int(bytes[fullGroupsEnd])])
                     let v1 = Int32(table[Int(bytes[fullGroupsEnd + 1])])
-                    // 末尾双 '==' 要求 v1 低 4 位必须为 0，否则重编码不会相等。
                     guard (v0 | v1) >= 0, (v1 & 0x0F) == 0 else { return false }
                     if !feedUTF8(UInt8(truncatingIfNeeded: (v0 << 2) | (v1 >> 4))) {
                         return false

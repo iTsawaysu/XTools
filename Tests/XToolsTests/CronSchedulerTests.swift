@@ -14,8 +14,6 @@ struct CronSchedulerTests {
         #expect(CronScheduler.nextRuns("0 0 1 JAN *", count: 1, after: after, calendar: local) == [expected])
     }
 
-    // MARK: - Keyword resolution
-
     @Test func resolvesKeywordAliases() {
         #expect(CronScheduler.resolveExpression("@yearly") == "0 0 1 1 *")
         #expect(CronScheduler.resolveExpression("@annually") == "0 0 1 1 *")
@@ -29,10 +27,8 @@ struct CronSchedulerTests {
 
     @Test func passesThroughRegularExpressions() {
         #expect(CronScheduler.resolveExpression("*/5 * * * *") == "*/5 * * * *")
-        #expect(CronScheduler.resolveExpression("  0 9 * * 1-5  ") == "0 9 * * 1-5") // trimmed
+        #expect(CronScheduler.resolveExpression("  0 9 * * 1-5  ") == "0 9 * * 1-5")
     }
-
-    // MARK: - Field parsing
 
     @Test func parsesWildcardFields() {
         let fields = CronScheduler.parseFields("* * * * *")
@@ -119,21 +115,21 @@ struct CronSchedulerTests {
     }
 
     @Test func rejectsOutOfRangeFields() {
-        #expect(CronScheduler.parseFields("60 * * * *") == nil) // minute > 59
-        #expect(CronScheduler.parseFields("* 24 * * *") == nil) // hour > 23
-        #expect(CronScheduler.parseFields("* * 32 * *") == nil) // day > 31
-        #expect(CronScheduler.parseFields("* * * 13 *") == nil) // month > 12
-        #expect(CronScheduler.parseFields("* * * * 8") == nil) // weekday > 7
+        #expect(CronScheduler.parseFields("60 * * * *") == nil)
+        #expect(CronScheduler.parseFields("* 24 * * *") == nil)
+        #expect(CronScheduler.parseFields("* * 32 * *") == nil)
+        #expect(CronScheduler.parseFields("* * * 13 *") == nil)
+        #expect(CronScheduler.parseFields("* * * * 8") == nil)
     }
 
     @Test func rejectsMalformedFields() {
-        #expect(CronScheduler.parseFields("* * * *") == nil) // 4 fields
-        #expect(CronScheduler.parseFields("* * * * * *") == nil) // 6 fields
-        #expect(CronScheduler.parseFields("a * * * *") == nil) // non-numeric
-        #expect(CronScheduler.parseFields("*/0 * * * *") == nil) // zero step
-        #expect(CronScheduler.parseFields("5-2 * * * *") == nil) // reversed range
-        #expect(CronScheduler.parseFields("0 9 ? * 1") == nil) // Quartz-only wildcard
-        #expect(CronScheduler.parseFields("*/\(Int.max)0 * * * *") == nil) // step exceeds Int
+        #expect(CronScheduler.parseFields("* * * *") == nil)
+        #expect(CronScheduler.parseFields("* * * * * *") == nil)
+        #expect(CronScheduler.parseFields("a * * * *") == nil)
+        #expect(CronScheduler.parseFields("*/0 * * * *") == nil)
+        #expect(CronScheduler.parseFields("5-2 * * * *") == nil)
+        #expect(CronScheduler.parseFields("0 9 ? * 1") == nil)
+        #expect(CronScheduler.parseFields("*/\(Int.max)0 * * * *") == nil)
     }
 
     @Test func validationMessagesNameTheInvalidField() {
@@ -165,9 +161,6 @@ struct CronSchedulerTests {
         }
     }
 
-    // MARK: - Next-run computation
-
-
     @Test func explainsUnixDayFieldsUseOrSemanticsOnlyWhenBothAreRestricted() {
         #expect(
             CronScheduler.dayMatchingExplanation("30 4 1,15 * 5")
@@ -179,7 +172,6 @@ struct CronSchedulerTests {
         #expect(CronScheduler.dayMatchingExplanation("invalid") == nil)
     }
 
-    /// A leading star selects AND instead of OR; stepping still restricts its set.
     @Test func stepFieldsUseAndSemanticsWithoutLosingTheirDayConstraint() {
         #expect(CronScheduler.dayMatchingExplanation("0 0 */2 * MON") == nil)
 
@@ -202,7 +194,6 @@ struct CronSchedulerTests {
             #expect(calendar.component(.day, from: date) % 2 == 1)
         }
 
-        // 不以 `*` 开头的步长写法仍是受限字段，维持「或」语义。
         let orSemantics = CronScheduler.nextRuns("0 0 1-31/2 * MON", count: 6, after: anchor, calendar: calendar)
         #expect(
             orSemantics.contains { calendar.component(.weekday, from: $0) != 2 },
@@ -227,7 +218,6 @@ struct CronSchedulerTests {
         let runs = CronScheduler.nextRuns("*/15 * * * *", count: 3, after: after, calendar: calendar)
 
         #expect(runs.count == 3)
-        // cursor advances to next whole minute (00:01), first matching */15 slot is 00:15
         #expect(runs[0] == date(calendar, 2026, 1, 1, 0, 15))
         #expect(runs[1] == date(calendar, 2026, 1, 1, 0, 30))
         #expect(runs[2] == date(calendar, 2026, 1, 1, 0, 45))
@@ -235,20 +225,16 @@ struct CronSchedulerTests {
 
     @Test func computesWeekdayNextRuns() {
         let calendar = gregorianUTC()
-        // 2026-01-01 is a Thursday. "0 9 * * 1-5" = weekdays 9am.
         let after = date(calendar, 2026, 1, 1, 12, 0)
         let runs = CronScheduler.nextRuns("0 9 * * 1-5", count: 2, after: after, calendar: calendar)
 
         #expect(runs.count == 2)
-        // Next weekday after Thu noon is Fri 2026-01-02 09:00
         #expect(runs[0] == date(calendar, 2026, 1, 2, 9, 0))
-        // Then skip weekend to Mon 2026-01-05 09:00
         #expect(runs[1] == date(calendar, 2026, 1, 5, 9, 0))
     }
 
     @Test func computesNextRunsForNamedMonthAndWeekday() {
         let calendar = gregorianUTC()
-        // 2026-01-01 is a Thursday. Restricting to JAN and MON-FRI should pick Friday.
         let after = date(calendar, 2026, 1, 1, 12, 0)
         let runs = CronScheduler.nextRuns("0 9 * JAN MON-FRI", count: 2, after: after, calendar: calendar)
 
@@ -273,7 +259,7 @@ struct CronSchedulerTests {
 
     @Test func fallBackSecondHourStaysAfterAbsoluteAnchor() {
         let calendar = gregorian("America/Los_Angeles")
-        let after = utc("2024-11-03T09:40:00Z") // second 01:40
+        let after = utc("2024-11-03T09:40:00Z")
         let runs = CronScheduler.nextRuns("* * * * *", count: 3, after: after, calendar: calendar)
 
         #expect(runs == [
@@ -292,10 +278,10 @@ struct CronSchedulerTests {
         )
 
         #expect(runs == [
-            utc("2024-11-03T08:30:00Z"), // first 01:30
-            utc("2024-11-03T08:45:00Z"), // first 01:45
-            utc("2024-11-03T09:30:00Z"), // second 01:30
-            utc("2024-11-03T09:45:00Z")  // second 01:45
+            utc("2024-11-03T08:30:00Z"),
+            utc("2024-11-03T08:45:00Z"),
+            utc("2024-11-03T09:30:00Z"),
+            utc("2024-11-03T09:45:00Z")
         ])
     }
 
@@ -399,14 +385,11 @@ struct CronSchedulerTests {
         #expect(CronScheduler.nextRuns("60 * * * *", count: 3, after: after, calendar: calendar).isEmpty)
     }
 
-    // MARK: - Field explanation
-
     @Test func explainsWildcardPerUnit() {
         #expect(CronScheduler.explainField("*", index: 0) == "每分钟")
         #expect(CronScheduler.explainField("*", index: 1) == "每小时")
         #expect(CronScheduler.explainField("*", index: 2) == "每日")
         #expect(CronScheduler.explainField("*", index: 3) == "每月")
-        // weekday wildcard is special-cased to 每天, not 每星期
         #expect(CronScheduler.explainField("*", index: 4) == "每天")
     }
 
@@ -418,9 +401,7 @@ struct CronSchedulerTests {
     }
 
     @Test func explainsBaseStepValues() {
-        // a/n form: from a, every n
         #expect(CronScheduler.explainField("10/15", index: 0) == "从 第 10 分钟 起，每隔 15 分钟")
-        // Month-field stepping resets every year rather than describing a continuous duration.
         #expect(CronScheduler.explainField("1/2", index: 3) == "每年从 1 月起按 2 月步长")
     }
 
@@ -442,13 +423,11 @@ struct CronSchedulerTests {
 
     @Test func describesWeekdayNamesWithSundayNormalization() {
         #expect(CronScheduler.describeFieldValue("0", index: 4) == "周日")
-        // 7 normalizes to Sunday (both 0 and 7 mean Sunday in cron)
         #expect(CronScheduler.describeFieldValue("7", index: 4) == "周日")
         #expect(CronScheduler.describeFieldValue("6", index: 4) == "周六")
     }
 
     @Test func describesNonNumericValueVerbatim() {
-        // Non-numeric input falls through to the raw string on every field.
         #expect(CronScheduler.describeFieldValue("UNKNOWN", index: 4) == "UNKNOWN")
         #expect(CronScheduler.explainField("UNKNOWN", index: 3) == "UNKNOWN")
     }
@@ -457,8 +436,6 @@ struct CronSchedulerTests {
         #expect(CronScheduler.describeFieldValue("MON", index: 4) == "周一")
         #expect(CronScheduler.explainField("JAN", index: 3) == "1 月")
     }
-
-    // MARK: - Structured explanation
 
     @Test func explainsFieldsWithWildcardFlags() {
         let rows = CronScheduler.fieldExplanations("*/5 * * * 1-5")
@@ -507,7 +484,7 @@ struct CronSchedulerTests {
         #expect(CronScheduler.expressionSummary("0 0 1,15 * *") == "每月 1、15 号 00:00 运行")
         #expect(CronScheduler.expressionSummary("0 0 1-15 * *") == "每月 1 至 15 号 00:00 运行")
         #expect(CronScheduler.expressionSummary("0 0 * * 1,3,5") == "每周一、三、五 00:00 运行")
-        #expect(CronScheduler.expressionSummary("0 9 * * 1-5 3") == nil) // 6 字段
+        #expect(CronScheduler.expressionSummary("0 9 * * 1-5 3") == nil)
         #expect(CronScheduler.expressionSummary("0 9 * * MON-FRI") == "每周一至周五 09:00 运行")
         #expect(CronScheduler.expressionSummary("0 0 1 3,6,9,12 *") == "3、6、9、12 月的 1 号 00:00 运行")
         #expect(CronScheduler.expressionSummary("0 0 1 1-7 *") == "1 至 7 月的 1 号 00:00 运行")
@@ -518,17 +495,13 @@ struct CronSchedulerTests {
         #expect(CronScheduler.expressionSummary("") == nil)
         #expect(CronScheduler.expressionSummary("@reboot") == nil)
         #expect(CronScheduler.expressionSummary("@daily") == "每天 00:00 运行")
-        // 步长月份展开为可枚举集合时如实列举；与 vixie 通配语义一致。
         #expect(CronScheduler.expressionSummary("0 0 1 */3 *") == "1、4、7、10 月的 1 号 00:00 运行")
-        // DOM_STAR selects AND; */2 still restricts days, so avoid a false daily summary.
         #expect(CronScheduler.expressionSummary("0 0 */2 * *") == nil)
-        #expect(CronScheduler.expressionSummary("0 0 1 */2 *") == nil) // 步长月份展开超枚举上限
-        #expect(CronScheduler.expressionSummary("0 0 1 1,3,5,7,9,11 *") == nil) // 超长月份列表
-        #expect(CronScheduler.expressionSummary("* 9,10,11,12,13,14 * * *") == nil) // 超长小时列表
+        #expect(CronScheduler.expressionSummary("0 0 1 */2 *") == nil)
+        #expect(CronScheduler.expressionSummary("0 0 1 1,3,5,7,9,11 *") == nil)
+        #expect(CronScheduler.expressionSummary("* 9,10,11,12,13,14 * * *") == nil)
         #expect(CronScheduler.expressionSummary("61 * * * *") == nil)
     }
-
-    // MARK: - Helpers
 
     private func gregorianUTC() -> Calendar {
         var calendar = Calendar(identifier: .gregorian)

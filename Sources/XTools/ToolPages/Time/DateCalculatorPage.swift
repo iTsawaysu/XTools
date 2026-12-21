@@ -34,7 +34,6 @@ final class DateCalcToolWorkspaceModel: ObservableObject {
         }
     }
 
-    /// 当前模式；切换即写入偏好，重启后回到上次使用的模式（全新用户默认间隔）。
     @Published var mode: Mode {
         didSet {
             guard mode != oldValue else { return }
@@ -372,7 +371,6 @@ private final class DateOffsetPanel: ToolDiagnosticPanelContent, DateCalculation
     }
 }
 
-/// 编辑中允许空串，失焦或回车再提交；超出上限时立即收敛。
 private final class DateOffsetAmount: ToolSurface, NSTextFieldDelegate {
     private let field = IndexCaretTextField(frame: .zero)
     private let workspace: DateCalcToolWorkspaceModel

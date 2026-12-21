@@ -15,7 +15,6 @@ public enum TimestampInterpreter {
     public enum ValidationIssue: LocalizedError, Equatable {
         case nonIntegerFormat
         case outOfRange
-        /// 越界且位数形态像毫秒时间戳（12–14 位纯数字）：附毫秒提示而非泛化越界文案。
         case outOfRangePossiblyMilliseconds
 
         public var errorDescription: String? {
@@ -81,8 +80,6 @@ public enum TimestampInterpreter {
         return true
     }
 
-    /// 12–14 位纯数字（允许负号）在按秒解释越界时，按毫秒时间戳形态提示。
-    /// 12 位以内且 ≤ 上限的秒时间戳照常有效，其余长度保持原越界文案。
     private static func looksLikeMillisecondTimestamp(_ value: String) -> Bool {
         let digits = value.hasPrefix("-") ? String(value.dropFirst()) : value
         return (12...14).contains(digits.count)

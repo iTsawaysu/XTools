@@ -100,8 +100,6 @@ public enum RomanNumeralConverter {
             total += current < next ? -current : current
         }
 
-        // 先报「超出范围」再校验排列：MMMM（4000）这类合法字符但越界的
-        // 输入，问题在数值本身，不该误导为排列写法错误。
         guard (1...3999).contains(total) else {
             throw ValidationIssue.romanOutOfRange
         }

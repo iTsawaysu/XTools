@@ -47,7 +47,6 @@ extension DockerRunToDockerComposeService {
         var tmpfs: [String] = []
         var mounts: [ComposeMount] = []
 
-        // Security & Capabilities
         var capAdd: [String] = []
         var capDrop: [String] = []
         var securityOpt: [String] = []
@@ -55,7 +54,6 @@ extension DockerRunToDockerComposeService {
         var userns: String?
         var groupAdd: [String] = []
 
-        // Resource limits
         var cpus: String?
         var cpuShares: String?
         var cpuPeriod: String?
@@ -70,29 +68,24 @@ extension DockerRunToDockerComposeService {
         var shmSize: String?
         var oomScoreAdj: String?
 
-        // Device I/O limits
         var deviceReadBps: [String] = []
         var deviceWriteBps: [String] = []
         var deviceReadIops: [String] = []
         var deviceWriteIops: [String] = []
 
-        // Sysctls & Ulimits
         var sysctls: [String] = []
         var ulimits: [String] = []
 
-        // Network config
         var networkMode: String?
         var macAddress: String?
         var dnsOpt: [String] = []
         var dnsSearch: [String] = []
         var links: [String] = []
 
-        // Namespace sharing
         var pid: String?
         var uts: String?
         var ipc: String?
 
-        // Healthcheck
         var healthCmd: String?
         var healthInterval: String?
         var healthTimeout: String?
@@ -101,17 +94,13 @@ extension DockerRunToDockerComposeService {
         var healthStartInterval: String?
         var healthcheckDisabled: Bool?
 
-        // Logging
         var logDriver: String?
         var logOptions: [String] = []
 
-        // Devices
         var devices: [String] = []
 
-        // GPU support
         var gpus: String?
 
-        // Misc
         var stopSignal: String?
         var stopGracePeriod: String?
         var `init`: Bool?

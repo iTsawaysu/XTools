@@ -7,10 +7,7 @@ public struct FormatDiagnostic: Equatable, Sendable, LocalizedError {
     public let column: Int?
     public let excerpt: String?
     public let suggestion: String?
-    /// Safe, bounded conversion-loss facts. Never put source values or excerpts here.
     public let details: [String]
-    /// An exact range in the parser's source, in UTF-16 units. Nil means only
-    /// the line is reliable; consumers must not infer a range from `column`.
     public let sourceUTF16Range: NSRange?
 
     public init(
@@ -37,14 +34,10 @@ public struct FormatDiagnostic: Equatable, Sendable, LocalizedError {
         displayMessage
     }
 
-    /// 面向用户的主诊断文案：只描述实际发生的错误或边界。
-    /// 位置保留在 `line`、`column` 和 `excerpt` 字段中，不与主文案混排。
     public var displayMessage: String {
         message
     }
 
-    /// 面向工作区诊断卡片的紧凑文案：只展示事实型主错误。
-    /// 位置与详细修复建议不在默认工作区诊断中拼接，避免底层信息或伪动态文案干扰主错误。
     public var workspaceMessage: String {
         displayMessage
     }

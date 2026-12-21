@@ -1,8 +1,5 @@
 import Foundation
 
-/// Sheet 面板请求的共享机制：同一会话同一时刻至多一个在途面板请求。
-///
-/// 只有当前请求可以交回结果，取消后的回调由请求 ID 拦截。
 @MainActor
 final class PanelRequestBox {
     private(set) var task: Task<Void, Never>?

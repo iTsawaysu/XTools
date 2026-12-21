@@ -58,8 +58,6 @@ public enum ControlledDatePasteResult: Equatable, Sendable {
     case rejected
 }
 
-/// 纯日期（yyyy-MM-dd）分段受控输入。游标状态机由
-/// SegmentedFieldState 承载；本类型保留段值 clamp 与显示格式化。
 public struct ControlledDateInput: Equatable, Sendable {
     public private(set) var components: DateOnlyComponents?
     var state: SegmentedFieldState<DateOnlySegment>

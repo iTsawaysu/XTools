@@ -22,8 +22,6 @@ enum TestMarkdownCaseSupport {
             .deletingLastPathComponent()
     }
 
-    /// Development-tool case inventory used by TestMarkdown*Coverage tests.
-    /// Bundled as a test-target resource (`Fixtures/test.md`).
     static func testMarkdownURL() throws -> URL {
         try #require(
             Bundle.module.url(forResource: "test", withExtension: "md"),

@@ -1,7 +1,6 @@
 import Foundation
 
 enum DockerMountFields {
-    // Docker parses the argument as a single CSV record before reading key=value.
     static func encode(_ fields: [String]) -> String {
         fields.map { field in
             guard field.unicodeScalars.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" })
@@ -50,7 +49,6 @@ enum DockerMountFields {
     }
 
     static func preservesPath(_ path: String) -> Bool {
-        // The CLI rejects edge whitespace and its CSV reader converts CRLF to LF.
         path.unicodeScalars.first?.properties.isWhitespace == false &&
             path.unicodeScalars.last?.properties.isWhitespace == false &&
             !path.contains("\r\n") && !path.utf8.contains(0)
@@ -58,8 +56,6 @@ enum DockerMountFields {
 }
 
 extension DockerRunToDockerComposeService {
-    /// 仅识别相邻、未引用的完整 docker/run 词元；不猜测普通参数中的子串。
-    /// 扫描保留 tokenizer 的引号/反斜杠规则，续行不形成词元边界。
     static func dockerRunOccurrences(in command: String) -> Int {
         let chars = Array(command.unicodeScalars)
         var count = 0
@@ -97,7 +93,6 @@ extension DockerRunToDockerComposeService {
                     index += 2
                     continue
                 }
-                // 与粘贴输入 tokenizer 相同：普通 Windows 路径保留反斜杠。
                 if next == "\"" || next == "'" || next == "\\" || next == "$" || next == "`" || Character(next).isWhitespace {
                     isPlain = false
                     index += 2
@@ -110,7 +105,6 @@ extension DockerRunToDockerComposeService {
             } else if Character(character).isWhitespace {
                 if !word.isEmpty || !isPlain { finishWord() }
             } else if character == ";" || character == "|" || character == "&" {
-                // 保留无空格 shell 连接符后的第二条命令拒绝，不把两边合成参数。
                 if !word.isEmpty || !isPlain { finishWord() }
                 previousDocker = false
             } else {
@@ -137,10 +131,6 @@ extension DockerRunToDockerComposeService {
         return value
     }
 
-    /// `docker run` 中不接收值的布尔标志。真假由 `--flag` / `--flag=false` 表达。
-    ///
-    /// 这份清单是 `flagTakesValue` 与解析分支的唯一真相源：两边分开维护就会出现
-    /// 「未知标志按有值处理、把镜像名当参数吞掉」的问题（`-P nginx` 曾经报「缺少镜像名称」）。
     static let booleanFlags: Set<String> = [
         "-d", "--detach",
         "-i", "--interactive",
@@ -157,9 +147,6 @@ extension DockerRunToDockerComposeService {
         "--help"
     ]
 
-    /// `--network` 中表示「网络模式」而非外部网络名的取值。
-    /// `none` 表示禁用网络、`container:<name>` 表示复用另一容器的网络命名空间，
-    /// 它们都不是可以预先创建的外部网络。
     static func networkModeValue(for value: String) -> String? {
         switch value {
         case "host", "none", "bridge":
@@ -169,14 +156,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// 识别 `C:\data:/data`、`c:/data:/data` 这类 Windows 盘符的宿主路径。
-    ///
-    /// 说明：本工具运行在 macOS，但输入是用户**粘贴的 docker 命令文本**，这类文本
-    /// 常常来自 Windows 上写的文档、同事的命令或 CI 配置。直接按 `:` 切分会把盘符
-    /// 当成具名卷，从而在顶层凭空生成 `volumes: C:`。
-    ///
-    /// 必须与「单字母具名卷」区分：`-v x:/data` 的 `x` 是具名卷，只有一个冒号；
-    /// 盘符形态必须还有 `source:target` 的第二个冒号。
     static func isWindowsDrivePath(_ volume: String) -> Bool {
         let characters = Array(volume)
         guard characters.count >= 3,
@@ -190,9 +169,6 @@ extension DockerRunToDockerComposeService {
         return characters.dropFirst(2).contains(":")
     }
 
-    /// docker run 的短选项别名。必须与长写保持完整对应，否则短写会被当成未知标志
-    /// 而被静默丢弃（`-m 512m`、`-c 2` 曾经完全不出现在生成的 Compose 里），
-    /// 而 Compose→Run 方向生成的正是 `-m`，造成两个方向不对称、往返丢字段。
     static let shortFlagAliases: [String: String] = [
         "-p": "--publish",
         "-v": "--volume",
@@ -259,7 +235,6 @@ extension DockerRunToDockerComposeService {
         return allowed.isEmpty ? "app" : allowed
     }
 
-    /// parseMount 第一步收集到的原始字段（尚未做必填/组合校验）。
     private struct MountOptions {
         var type: ComposeMount.Kind?
         var source: String?
@@ -281,8 +256,6 @@ extension DockerRunToDockerComposeService {
             options.unsupported.append("target")
             return (nil, options.unsupported)
         }
-        // Anonymous volumes have no source; bind mounts still require one.
-        // An explicitly empty source is not the omitted-source form.
         if (mountType == .bind && options.source?.isEmpty != false) ||
             (mountType == .volume && options.source?.isEmpty == true) {
             options.unsupported.append("source")
@@ -307,7 +280,6 @@ extension DockerRunToDockerComposeService {
         )
     }
 
-    /// 识别 `--mount` 的 CSV 字段，将未识别的键记入 unsupported。
     private static func collectMountOptions(_ mountString: String) -> MountOptions {
         var options = MountOptions()
         guard let parts = DockerMountFields.decode(mountString) else {

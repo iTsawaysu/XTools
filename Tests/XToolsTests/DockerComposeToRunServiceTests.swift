@@ -34,8 +34,6 @@ struct DockerComposeToRunServiceTests {
         return command
     }
 
-    // MARK: - Basic conversion
-
     @Test func convertsCommonServiceFieldsIntoRunFlags() throws {
         let yaml = """
         services:
@@ -445,7 +443,6 @@ struct DockerComposeToRunServiceTests {
         """
         let result = try DockerComposeToRunService.convert(yaml)
         let command = try #require(result.commands.first)
-        // 四条长路径恰好超过单条上限触发折叠；折叠文案仍完整列出全部字段。
         let warning = try #require(result.warnings.first { $0.contains("未映射字段") })
         #expect(warning.contains("volumes.tmpfs.tmpfs.size(结构无法映射)"))
         #expect(warning.contains("networks.front.ipv4_address(结构无法映射)"))
@@ -727,8 +724,6 @@ struct DockerComposeToRunServiceTests {
         #expect(warning.contains("command(结构无法映射)"))
     }
 
-    // MARK: - Error paths
-
     @Test func invalidYAMLThrows() {
         #expect(throws: DockerComposeToRunError.self) {
             _ = try DockerComposeToRunService.convert("services: [broken")
@@ -765,8 +760,6 @@ struct DockerComposeToRunServiceTests {
             _ = try DockerComposeToRunService.convert(yaml)
         }
     }
-
-    // MARK: - Round-trip against the forward converter
 
     @Test func forwardOutputRoundTripsBackToEquivalentRunCommand() throws {
         let runCommand = """
@@ -986,8 +979,6 @@ struct DockerComposeToRunServiceTests {
         #expect(!command.contains("--restart"))
     }
 
-    /// Flag order and quoting may differ; compare as a sorted multiset with
-    /// the always-present `-d` normalized away.
     private static let flagAliases: [String: String] = [
         "--memory": "-m",
         "--hostname": "-h",
@@ -1234,9 +1225,6 @@ private struct DockerInvocationSemantics: Equatable {
     }
 }
 
-
-// MARK: - Warning copy quality
-
 struct DockerComposeToRunWarningTests {
     @Test func domainnameMapsToRunFlagInsteadOfWarning() throws {
         let yaml = """
@@ -1301,7 +1289,6 @@ struct DockerComposeToRunWarningTests {
         #expect(DockerComposeToRunDiagnostics.warningMessage(for: []) == nil)
     }
 
-    /// 单个服务的未映射字段过多时折叠为前 5 个预览，保持单段可读。
     @Test func excessiveUnmappedFieldsCollapseToPreview() throws {
         let unknownFields = (1...20).map { "unmapped_compose_field_\(String(format: "%02d", $0))" }
         let yaml = "services:\n  app:\n    image: nginx\n" + unknownFields
@@ -1316,7 +1303,6 @@ struct DockerComposeToRunWarningTests {
         #expect(warning.count <= 180)
     }
 
-    /// 多服务合成超出横幅可读上限时，保留放得下的完整条目并折叠剩余计数。
     @Test func longWarningListsCollapseWithOmittedCount() throws {
         let serviceBlock: (String) -> String = { name in
             let fields = ["depends_on", "build", "profiles", "credential_spec", "cgroup_parent", "pull_policy"]
@@ -1334,14 +1320,6 @@ struct DockerComposeToRunWarningTests {
         #expect(summary.count <= 180)
     }
 
-    // MARK: - Shell quoting safety
-
-    /// 生成命令里的每个值都必须能在 shell 引号语义下原样取回。
-    /// 早先的转义用「不安全字符黑名单」，漏掉了换行，含换行的环境变量值既不加引号
-    /// 也不做处理，粘贴执行时会被换行切成两条命令（`-e K=a` 之后又执行 `whoami`）。
-    ///
-    /// 未覆盖 `\r\n` 相邻出现：YAML 依赖会把双引号标量里转义出的 CRLF 当成换行
-    /// 折成空格，属于依赖层行为，与本工具的引用逻辑无关（单独 CR / 单独 LF 均原样保留）。
     @Test func generatedCommandsTokenizeBackToTheirOriginalValues() throws {
         let values = [
             "K=plain",
@@ -1390,7 +1368,6 @@ struct DockerComposeToRunWarningTests {
         }
     }
 
-    /// 双引号 YAML 标量：把控制字符写成转义，避免测试自身构造出无效 YAML。
     static func yamlDoubleQuoted(_ value: String) -> String {
         var out = ""
         for character in value {

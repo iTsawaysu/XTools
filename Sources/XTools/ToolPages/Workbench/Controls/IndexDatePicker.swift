@@ -1,6 +1,5 @@
 import AppKit
 
-/// 固定六周高度，切月时保持弹窗和导航按钮的位置。
 final class IndexCalendarView: ToolSurface {
     private let calendar = Calendar.current
     private let selection: Date

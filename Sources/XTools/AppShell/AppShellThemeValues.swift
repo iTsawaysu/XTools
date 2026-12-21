@@ -1,7 +1,5 @@
 import AppKit
 
-/// User-selected appearance preference. `system` defers to macOS appearance
-/// (the default); `light`/`dark` are explicit overrides.
 enum AppThemePreference: String, CaseIterable {
     case system
     case light
@@ -39,14 +37,12 @@ enum AppThemePreference: String, CaseIterable {
 
     var title: String {
         switch self {
-        // 中文排版惯例：标签与值之间用全角冒号。
         case .system: return "主题：跟随系统"
         case .light: return "主题：浅色"
         case .dark: return "主题：深色"
         }
     }
 
-    /// 菜单项的裸名称，供主题选择菜单展示。
     var menuTitle: String {
         switch self {
         case .system: return "跟随系统"

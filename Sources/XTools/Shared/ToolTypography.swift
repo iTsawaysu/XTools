@@ -1,10 +1,5 @@
 import AppKit
 
-/// Single source of truth for recurring tool-page typography.
-///
-/// macOS tool pages use one stable native point-size hierarchy. Centralized
-/// semantic tokens keep page, panel, body, control, editor, and display text
-/// consistent without a second app-level scaling system.
 enum ToolTypography {
     enum AppKitMirror {
         static var bodyLarge: NSFont { bodyLarge(weight: .regular) }

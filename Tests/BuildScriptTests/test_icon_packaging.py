@@ -13,7 +13,6 @@ import subprocess
 import tempfile
 import unittest
 
-
 class IconPackagingTests(unittest.TestCase):
     def test_clean_preserves_an_app_that_appears_during_cache_archive(self):
         repository = Path(__file__).resolve().parents[2]
@@ -242,8 +241,6 @@ let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
                          '  *" --show-bin-path "*) printf "%s\\n" "$SHOW_BIN_PATH";;\n'
                          '  *) exit 0;;\nesac\n')
         swift.chmod(0o755)
-        # Model the packaging contracts without invoking signing or changing
-        # any running app. The icon assertions below exercise the real script.
         strip = binaries / "strip"
         strip.write_text('#!/bin/sh\n[ "$#" = 3 ] && [ "$1 $2" = "$EXPECTED_STRIP_FLAGS" ] || exit 1\n'
                          '[ "${FAIL_STRIP:-}" != 1 ] || exit 48\n'
@@ -493,7 +490,6 @@ let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
         subprocess.run([str(fixture / "build.sh"), "clean"], env=environment, check=True, capture_output=True)
         self.assertEqual(neighbor.read_text(), "unrelated")
         self.assertFalse(app.exists())
-
 
 if __name__ == "__main__":
     unittest.main()

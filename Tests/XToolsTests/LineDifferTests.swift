@@ -279,7 +279,6 @@ struct LineDifferTests {
         #expect(lineMessage?.contains("11 个比对单元") == true, Comment(rawValue: lineMessage ?? "nil"))
         ToolDiagnosticContract.expectFactual(lineMessage ?? "")
 
-        // 字节超限是另一条限制，必须有自己的文案而不是退回行数超限那句话。
         let byteMessage = LineDiffError.inputBytesTooLarge(
             leftByteCount: 9_000,
             rightByteCount: 3,
@@ -287,7 +286,6 @@ struct LineDifferTests {
         ).errorDescription
         #expect(byteMessage?.contains("左侧 9,000 字节、右侧 3 字节") == true, Comment(rawValue: byteMessage ?? "nil"))
         #expect(byteMessage?.contains("单侧上限 4 字节") == true, Comment(rawValue: byteMessage ?? "nil"))
-        // 上限动辄七位数，必须带千分位，否则用户无法一眼读准。
         let largeMessage = LineDiffError.inputTooLarge(
             leftLineCount: 4_000,
             rightLineCount: 4_000,
@@ -304,8 +302,6 @@ struct LineDifferTests {
         let left = "\(prefix)\nleft middle line\n\(suffix)"
         let right = "\(prefix)\nright middle line\n\(suffix)"
 
-        // Total lines are 3000x3000 = 9M cells <= 12M budget.
-        // With prefix/suffix trimming, the diff middle is 1x1 = 4 cells, running in milliseconds.
         let rows = try LineDiffer.safeAlignedDiff(
             left: left,
             right: right

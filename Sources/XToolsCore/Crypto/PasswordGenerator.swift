@@ -51,7 +51,6 @@ public enum PasswordGenerator {
         case failed(Failure)
     }
 
-    /// Verbatim page glue: empty charset → Chinese diagnostic; CSPRNG failure → Chinese diagnostic.
     public static func generate(
         _ options: Options,
         nextWord: SecureRandomString.WordSource? = nil

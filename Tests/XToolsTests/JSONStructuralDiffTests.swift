@@ -30,8 +30,6 @@ struct JSONStructuralDiffTests {
         }
     }
 
-    /// Mirrors the canonical display form the production diff pipeline renders
-    /// (sorted keys, 2-space indent), built from public formatting API.
     private func canonicalDisplayText(_ text: String, options: JSONDiffOptions = JSONDiffOptions()) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -190,7 +188,6 @@ struct JSONStructuralDiffTests {
         }
         #expect(message.contains("对比内容过大"), Comment(rawValue: message))
         #expect(message.contains("1 个比对单元"), Comment(rawValue: message))
-        // 超限提示必须带上真实规模：旧实现把关联值填成 0 行且从不渲染。
         #expect(!message.contains("左侧 0 行"), Comment(rawValue: message))
         ToolDiagnosticContract.expectFactual(message)
     }
@@ -270,7 +267,6 @@ struct JSONStructuralDiffTests {
             Issue.record("Expected tooLarge decision, got \(prepared.decision)")
             return
         }
-        // 字节超限要说出字节规模与上限，而不是复用行数超限的文案。
         #expect(message.contains("字节"), Comment(rawValue: message))
         #expect(message.contains("单侧上限 4 字节"), Comment(rawValue: message))
         ToolDiagnosticContract.expectFactual(message)
