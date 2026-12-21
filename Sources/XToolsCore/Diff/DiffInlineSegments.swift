@@ -113,7 +113,6 @@ extension DiffAlignedRow {
             return
         }
 
-        // 仅按切片构造每段一次 String，消除原实现逐标量 CoW O(L²) 拼接。
         var operations: [InlineDiffOperation] = []
         operations.reserveCapacity(myersOps.count)
         for op in myersOps {
@@ -188,7 +187,6 @@ extension DiffAlignedRow {
         try cancellation.check()
         let minimumStableIslandLength = 5
 
-        // O(K) 单遍预计算首/尾变更索引及是否同时含插入与删除，替代原 O(K²) 嵌套扫描。
         var firstChangeIndex: Int?
         var lastChangeIndex: Int?
         var anyInsertion = false
@@ -224,40 +222,6 @@ extension DiffAlignedRow {
         }
 
         return cleaned
-    }
-
-    static func surroundingChangesIncludeInsertAndDelete(_ operations: [InlineDiffOperation], around index: Int) -> Bool {
-        var hasInsertion = false
-        var hasDeletion = false
-
-        for operation in operations[..<index].reversed() {
-            if operation.isChange {
-                hasInsertion = hasInsertion || operation.isInsertion
-                hasDeletion = hasDeletion || operation.isDeletion
-            }
-        }
-
-        for operation in operations[(index + 1)...] {
-            if operation.isChange {
-                hasInsertion = hasInsertion || operation.isInsertion
-                hasDeletion = hasDeletion || operation.isDeletion
-            }
-        }
-
-        return hasInsertion && hasDeletion
-    }
-
-    static func hasChange<S: Sequence>(on operations: S) -> Bool where S.Element == InlineDiffOperation {
-        operations.contains { $0.isChange }
-    }
-
-    static func appendOperation(_ operation: InlineDiffOperation, to operations: inout [InlineDiffOperation]) {
-        guard let last = operations.last, last.kind == operation.kind else {
-            operations.append(operation)
-            return
-        }
-
-        operations[operations.count - 1] = last.merged(with: operation)
     }
 
     static func append(_ text: String, kind: DiffTextSegment.Kind, to segments: inout [DiffTextSegment]) {
@@ -317,21 +281,6 @@ extension DiffAlignedRow {
                 return true
             case .unchanged, .added:
                 return false
-            }
-        }
-
-        func merged(with other: InlineDiffOperation) -> InlineDiffOperation {
-            switch (self, other) {
-            case (.unchanged(let left), .unchanged(let right)):
-                return .unchanged(left + right)
-            case (.removed(let left), .removed(let right)):
-                return .removed(left + right)
-            case (.added(let left), .added(let right)):
-                return .added(left + right)
-            case (.changed(let left), .changed(let right)):
-                return .changed(left + right)
-            default:
-                return self
             }
         }
     }
