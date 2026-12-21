@@ -1,0 +1,40 @@
+[package]
+name = "xtools_core_rs"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "xtools_core_rs"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+base64 = "0.22"
+base64-simd = "0.8"
+dom_smoothie = "0.14"
+fast_image_resize = "5"
+hex = "0.4"
+icu_normalizer = "2"
+imara-diff = "0.1"
+md-5 = "0.10"
+memchr = "2"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["simd"] }
+quick-xml = "0.37"
+rayon = "1.10"
+regex = "1.11"
+ripemd = "0.1"
+ryu = "1"
+saphyr-parser = "0.0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = { version = "0.10", features = ["asm"] }
+sha2 = { version = "0.10", features = ["asm"] }
+sha3 = { version = "0.10", features = ["asm"] }
+unicode-segmentation = "1.12"
+url = "2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
