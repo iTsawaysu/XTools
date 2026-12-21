@@ -22,37 +22,101 @@ struct SQLPositionedToken: Equatable {
 
 struct SQLLexer {
     private let input: String
-    private let characters: [Unicode.Scalar]
-    private var index = 0
-    private var stringIndex: String.Index
+    private let bytes: [UInt8]
+    private var pos = 0
+    private var trackedIndex: String.Index
+    private var trackedOffset = 0
     private var cancellationSteps = 0
+
+    private static let cachedNonBaseCharacters = CharacterSet.nonBaseCharacters
 
     init(_ input: String) {
         self.input = input
-        self.characters = Array(input.unicodeScalars)
-        self.stringIndex = input.startIndex
+        self.bytes = Array(input.utf8)
+        self.trackedIndex = input.utf8.startIndex
+    }
+
+    @inline(__always)
+    private mutating func stringIndex(at byteOffset: Int) -> String.Index {
+        if byteOffset == trackedOffset { return trackedIndex }
+        let delta = byteOffset - trackedOffset
+        trackedIndex = input.utf8.index(trackedIndex, offsetBy: delta)
+        trackedOffset = byteOffset
+        return trackedIndex
+    }
+
+    @inline(__always)
+    private func readOnlyStringIndex(at byteOffset: Int) -> String.Index {
+        if byteOffset == trackedOffset { return trackedIndex }
+        return input.utf8.index(trackedIndex, offsetBy: byteOffset - trackedOffset)
+    }
+
+    @inline(__always)
+    private func sliceString(_ start: Int, _ end: Int) -> String {
+        String(decoding: bytes[start..<end], as: UTF8.self)
+    }
+
+    @inline(__always)
+    private func peekByte(offset: Int = 0) -> UInt8? {
+        let p = pos + offset
+        return p < bytes.count ? bytes[p] : nil
+    }
+
+    private func decodeScalar(at byteOffset: Int) -> (scalar: Unicode.Scalar, length: Int)? {
+        guard byteOffset < bytes.count else { return nil }
+        let b0 = bytes[byteOffset]
+        if b0 < 0x80 {
+            return (Unicode.Scalar(b0), 1)
+        }
+        let idx = readOnlyStringIndex(at: byteOffset)
+        let scalar = input.unicodeScalars[idx]
+        let nextIdx = input.unicodeScalars.index(after: idx)
+        let len = input.utf8.distance(from: idx, to: nextIdx)
+        return (scalar, len)
     }
 
     mutating func tokenizeWithPositions() throws -> [SQLPositionedToken] {
         var tokens: [SQLPositionedToken] = []
-        tokens.reserveCapacity(max(16, characters.count / 5))
+        tokens.reserveCapacity(max(16, bytes.count / 5))
         try StructuredTextExecution.checkCancellation()
 
-        while let character = peek() {
+        let count = bytes.count
+        while pos < count {
             try StructuredTextExecution.checkpoint(cancellationSteps)
             cancellationSteps &+= 1
-            let startIndex = stringIndex
+            let startPos = pos
+            let b = bytes[pos]
 
-            if isWhitespaceScalar(character) {
-                try advance()
-                while let ws = peek(), isWhitespaceScalar(ws) {
-                    try advance()
+            if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
+                pos += 1
+                while pos < count && (bytes[pos] == 0x20 || (bytes[pos] >= 0x09 && bytes[pos] <= 0x0D)) {
+                    pos += 1
                 }
-            } else if character == "'" || character == "\"" || character == "`" {
-                let usesBackslashEscapes = character != "'" || !followsUnicodeEscapeKeyword(tokens)
-                let literal = try readQuoted(until: character, usesBackslashEscapes: usesBackslashEscapes)
+                continue
+            }
+
+            if b >= 0x80, let (scalar, len) = decodeScalar(at: pos), Character(scalar).isWhitespace {
+                pos += len
+                while pos < count {
+                    let nb = bytes[pos]
+                    if nb == 0x20 || (nb >= 0x09 && nb <= 0x0D) {
+                        pos += 1
+                    } else if nb >= 0x80, let (ns, nl) = decodeScalar(at: pos), Character(ns).isWhitespace {
+                        pos += nl
+                    } else {
+                        break
+                    }
+                }
+                continue
+            }
+
+            let startIndex = stringIndex(at: startPos)
+
+            if b == 0x27 || b == 0x22 || b == 0x60 {
+                let usesBackslashEscapes = b != 0x27 || !followsUnicodeEscapeKeyword(tokens)
+                let literal = try readQuoted(until: b, usesBackslashEscapes: usesBackslashEscapes)
                 tokens.append(SQLPositionedToken(token: .stringLiteral(literal), sourceIndex: startIndex))
-            } else if character == "$", try startsDollarQuotedLiteral() {
+            } else if b == 0x24, try startsDollarQuotedLiteral() {
                 throw SQLFormatting.ValidationError.unsupportedDialectLiteral(
                     SQLFormatting.diagnostic(
                         input: input,
@@ -61,24 +125,29 @@ struct SQLLexer {
                         suggestion: "改用普通单引号字符串后再格式化；本工具暂不解析 $$...$$ 或 $tag$...$tag$ 形式的字符串。"
                     )
                 )
-            } else if startsPositionalParameter() {
-                tokens.append(SQLPositionedToken(token: .word(try readPositionalParameter()), sourceIndex: startIndex))
-            } else if startsNamedParameter() {
-                tokens.append(SQLPositionedToken(token: .word(try readNamedParameter()), sourceIndex: startIndex))
-            } else if character == "[" {
+            } else if b == 0x24, let next = peekByte(offset: 1), isASCIIDigit(next) {
+                pos += 2
+                while pos < count && isASCIIDigit(bytes[pos]) { pos += 1 }
+                tokens.append(SQLPositionedToken(token: .word(sliceString(startPos, pos)), sourceIndex: startIndex))
+            } else if b == 0x3A, let next = peekByte(offset: 1), isASCIIIdentStart(next) {
+                pos += 2
+                while pos < count && isASCIIIdentCont(bytes[pos]) { pos += 1 }
+                tokens.append(SQLPositionedToken(token: .word(sliceString(startPos, pos)), sourceIndex: startIndex))
+            } else if b == 0x5B {
                 tokens.append(SQLPositionedToken(token: .stringLiteral(try readBracketIdentifier()), sourceIndex: startIndex))
-            } else if character == "-", peek(offset: 1) == "-" {
+            } else if b == 0x2D, peekByte(offset: 1) == 0x2D {
                 tokens.append(SQLPositionedToken(token: .comment(try readLineComment()), sourceIndex: startIndex))
-            } else if character == "/", peek(offset: 1) == "*" {
+            } else if b == 0x2F, peekByte(offset: 1) == 0x2A {
                 tokens.append(SQLPositionedToken(token: .comment(try readBlockComment()), sourceIndex: startIndex))
-            } else if let (length, quote) = quotedLiteralPrefix() {
-                try advance(length)
-                let prefix = String(input.unicodeScalars[startIndex..<stringIndex])
-                let literal = try readQuoted(until: quote, usesBackslashEscapes: length == 1)
+            } else if let (prefixLen, quote) = quotedLiteralPrefix() {
+                pos += prefixLen
+                let prefix = sliceString(startPos, pos)
+                let literal = try readQuoted(until: quote, usesBackslashEscapes: prefixLen == 1)
                 tokens.append(SQLPositionedToken(token: .stringLiteral(prefix + literal), sourceIndex: startIndex))
-            } else if isLetterScalar(character) || character == "_" || startsAtPrefixedWord() {
+            } else if isASCIIAlpha(b) || b == 0x5F || startsAtPrefixedWord()
+                        || (b >= 0x80 && decodeScalar(at: pos).map({ Character($0.scalar).isLetter }) == true) {
                 tokens.append(SQLPositionedToken(token: .word(try readWord()), sourceIndex: startIndex))
-            } else if isASCIIDigit(character) {
+            } else if isASCIIDigit(b) {
                 tokens.append(SQLPositionedToken(token: .number(try readNumber()), sourceIndex: startIndex))
             } else {
                 tokens.append(SQLPositionedToken(token: .symbol(try readSymbol()), sourceIndex: startIndex))
@@ -90,117 +159,87 @@ struct SQLLexer {
     }
 
     @inline(__always)
-    private func isWhitespaceScalar(_ scalar: Unicode.Scalar) -> Bool {
-        let v = scalar.value
-        if v < 0x80 {
-            return v == 0x20 || (v >= 0x09 && v <= 0x0D)
-        }
-        return Character(scalar).isWhitespace
+    private func isASCIIAlpha(_ b: UInt8) -> Bool {
+        (b >= 0x61 && b <= 0x7A) || (b >= 0x41 && b <= 0x5A)
     }
 
     @inline(__always)
-    private func isNewlineScalar(_ scalar: Unicode.Scalar) -> Bool {
-        let v = scalar.value
-        if v < 0x80 {
-            return v >= 0x0A && v <= 0x0D
-        }
-        return Character(scalar).isNewline
+    private func isASCIIDigit(_ b: UInt8) -> Bool {
+        b >= 0x30 && b <= 0x39
     }
 
     @inline(__always)
-    private func isLetterScalar(_ scalar: Unicode.Scalar) -> Bool {
-        let v = scalar.value
-        if v < 0x80 {
-            return (v >= 0x61 && v <= 0x7A) || (v >= 0x41 && v <= 0x5A)
-        }
-        return Character(scalar).isLetter
+    private func isASCIIHex(_ b: UInt8) -> Bool {
+        (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x46) || (b >= 0x61 && b <= 0x66)
     }
 
     @inline(__always)
-    private func isASCIIHexScalar(_ scalar: Unicode.Scalar) -> Bool {
-        let v = scalar.value
-        return (v >= 0x30 && v <= 0x39) || (v >= 0x41 && v <= 0x46) || (v >= 0x61 && v <= 0x66)
+    private func isASCIIIdentStart(_ b: UInt8) -> Bool {
+        isASCIIAlpha(b) || b == 0x5F
+    }
+
+    @inline(__always)
+    private func isASCIIIdentCont(_ b: UInt8) -> Bool {
+        isASCIIIdentStart(b) || isASCIIDigit(b)
     }
 
     private func startsDollarQuotedLiteral() throws -> Bool {
-        guard peek() == "$" else { return false }
-
-        if peek(offset: 1) == "$" {
-            return true
-        }
-
-        guard let firstTagCharacter = peek(offset: 1),
-              isDollarQuoteTagStart(firstTagCharacter) else {
-            return false
-        }
-
-        var cursor = 2
-        while let character = peek(offset: cursor), isDollarQuoteTagContinuation(character) {
-            try StructuredTextExecution.checkpoint(cursor)
+        guard peekByte(offset: 0) == 0x24 else { return false }
+        guard let second = peekByte(offset: 1) else { return false }
+        if second == 0x24 { return true }
+        var cursor = pos + 1
+        if second < 0x80 {
+            guard isASCIIAlpha(second) || second == 0x5F else { return false }
             cursor += 1
+        } else {
+            guard let (sc, len) = decodeScalar(at: cursor), Character(sc).isLetter else { return false }
+            cursor += len
         }
-
-        return peek(offset: cursor) == "$"
-    }
-
-    private func isDollarQuoteTagStart(_ character: Unicode.Scalar) -> Bool {
-        Character(character).isLetter || character == "_"
-    }
-
-    private static let cachedNonBaseCharacters = CharacterSet.nonBaseCharacters
-
-    private func isDollarQuoteTagContinuation(_ character: Unicode.Scalar) -> Bool {
-        let v = character.value
-        if v < 0x80 {
-            return (v >= 0x61 && v <= 0x7A)
-                || (v >= 0x41 && v <= 0x5A)
-                || (v >= 0x30 && v <= 0x39)
-                || v == 0x5F
+        var steps = 0
+        while cursor < bytes.count {
+            try StructuredTextExecution.checkpoint(steps)
+            steps += 1
+            let c = bytes[cursor]
+            if c == 0x24 { return true }
+            if c < 0x80 {
+                guard isASCIIIdentCont(c) else { return false }
+                cursor += 1
+            } else if let (sc, len) = decodeScalar(at: cursor) {
+                let ch = Character(sc)
+                guard ch.isLetter || ch.isNumber || Self.cachedNonBaseCharacters.contains(sc) else { return false }
+                cursor += len
+            } else {
+                return false
+            }
         }
-        let value = Character(character)
-        return value.isLetter || value.isNumber || Self.cachedNonBaseCharacters.contains(character)
+        return false
     }
 
     private func startsAtPrefixedWord() -> Bool {
-        guard peek() == "@", let next = peek(offset: 1) else { return false }
-        return Character(next).isLetter || Character(next).isNumber || next == "_" || next == "@"
+        guard bytes[pos] == 0x40, let next = peekByte(offset: 1) else { return false }
+        if next < 0x80 {
+            return isASCIIAlpha(next) || isASCIIDigit(next) || next == 0x5F || next == 0x40
+        }
+        guard let (sc, _) = decodeScalar(at: pos + 1) else { return false }
+        let ch = Character(sc)
+        return ch.isLetter || ch.isNumber
     }
 
-    private func startsPositionalParameter() -> Bool {
-        guard peek() == "$", let next = peek(offset: 1) else { return false }
-        return isASCIIDigit(next)
-    }
-
-    private func startsNamedParameter() -> Bool {
-        guard peek() == ":", let next = peek(offset: 1) else { return false }
-        return isASCIIIdentifierStart(next)
-    }
-
-    private func quotedLiteralPrefix() -> (length: Int, quote: Unicode.Scalar)? {
-        if peek(offset: 1) == "'" {
-            switch peek() {
-            case "b", "B", "n", "N", "x", "X", "e", "E": return (1, "'")
-            default: break
+    private func quotedLiteralPrefix() -> (Int, UInt8)? {
+        let b = bytes[pos]
+        if peekByte(offset: 1) == 0x27 {
+            switch b {
+            case 0x62, 0x42, 0x6E, 0x4E, 0x78, 0x58, 0x65, 0x45:
+                return (1, 0x27)
+            default:
+                break
             }
         }
-        if (peek() == "u" || peek() == "U"), peek(offset: 1) == "&",
-           let quote = peek(offset: 2), quote == "'" || quote == "\"" {
-            return (2, quote)
+        if (b == 0x75 || b == 0x55), peekByte(offset: 1) == 0x26,
+           let q = peekByte(offset: 2), q == 0x27 || q == 0x22 {
+            return (2, q)
         }
         return nil
-    }
-
-    private func peek(offset: Int = 0) -> Unicode.Scalar? {
-        let position = index + offset
-        guard characters.indices.contains(position) else { return nil }
-        return characters[position]
-    }
-
-    private mutating func advance(_ amount: Int = 1) throws {
-        try StructuredTextExecution.checkpoint(cancellationSteps)
-        cancellationSteps &+= 1
-        index += amount
-        stringIndex = input.unicodeScalars.index(stringIndex, offsetBy: amount)
     }
 
     private func followsUnicodeEscapeKeyword(_ tokens: [SQLPositionedToken]) -> Bool {
@@ -213,126 +252,152 @@ struct SQLLexer {
         return literal.hasPrefix("U&") || literal.hasPrefix("u&")
     }
 
-    private mutating func readQuoted(until quote: Unicode.Scalar, usesBackslashEscapes: Bool) throws -> String {
-        var startIndex = stringIndex
-        let literalStart = stringIndex
-        try advance()
+    private mutating func readQuoted(until quote: UInt8, usesBackslashEscapes: Bool) throws -> String {
+        let literalStart = pos
+        var lastQuotePos = pos
+        let count = bytes.count
+        pos += 1
 
-        while let character = peek() {
-            try advance()
+        while pos < count {
+            try StructuredTextExecution.checkpoint(cancellationSteps)
+            cancellationSteps &+= 1
+            let b = bytes[pos]
+            pos += 1
 
-            if character == quote {
-                if peek() == quote {
-                    try advance()
+            if b == quote {
+                if pos < count && bytes[pos] == quote {
+                    pos += 1
                     continue
                 }
-                if quote == "'", let nextQuote = try continuedStringOffset() {
-                    var value = String(input.unicodeScalars[literalStart..<stringIndex])
-                    try advance(nextQuote + 1)
-                    startIndex = input.unicodeScalars.index(before: stringIndex)
-                    // 仅跨行单引号续接场景回退逐段拼装，常规单段字符串直接零拷贝切片。
-                    value.append("\n'")
+                if quote == 0x27, let nextQuotePos = try continuedStringQuotePos() {
+                    var assembled = sliceString(literalStart, pos)
+                    lastQuotePos = nextQuotePos
+                    pos = nextQuotePos + 1
+                    assembled.append("\n'")
                     return try finishContinuedQuoted(
-                        assembled: value,
-                        lastQuoteStart: startIndex,
+                        assembled: assembled,
+                        lastQuotePos: lastQuotePos,
                         usesBackslashEscapes: usesBackslashEscapes
                     )
                 }
-                return String(input.unicodeScalars[literalStart..<stringIndex])
+                return sliceString(literalStart, pos)
             }
 
-            if usesBackslashEscapes, character == "\\", peek() != nil {
-                try advance()
+            if usesBackslashEscapes && b == 0x5C && pos < count {
+                if bytes[pos] < 0x80 {
+                    pos += 1
+                } else if let (_, len) = decodeScalar(at: pos) {
+                    pos += len
+                }
             }
         }
 
         throw SQLFormatting.ValidationError.unterminatedString(
             SQLFormatting.diagnostic(
                 input: input,
-                sourceIndex: startIndex,
+                sourceIndex: stringIndex(at: lastQuotePos),
                 message: "字符串字面量没有闭合",
-                suggestion: "补上结尾的 \(quote)，或检查字符串内部的转义和引号。"
+                suggestion: "补上结尾的 \(Unicode.Scalar(quote))，或检查字符串内部的转义和引号。"
             )
         )
     }
 
     private mutating func finishContinuedQuoted(
         assembled initial: String,
-        lastQuoteStart: String.Index,
+        lastQuotePos initialQuotePos: Int,
         usesBackslashEscapes: Bool
     ) throws -> String {
-        var startIndex = lastQuoteStart
+        var lastQuotePos = initialQuotePos
         var value = initial
-        var segmentStart = stringIndex
+        var segStart = pos
+        let count = bytes.count
 
-        while let character = peek() {
-            try advance()
+        while pos < count {
+            try StructuredTextExecution.checkpoint(cancellationSteps)
+            cancellationSteps &+= 1
+            let b = bytes[pos]
+            pos += 1
 
-            if character == "'" {
-                if peek() == "'" {
-                    try advance()
+            if b == 0x27 {
+                if pos < count && bytes[pos] == 0x27 {
+                    pos += 1
                     continue
                 }
-                if let nextQuote = try continuedStringOffset() {
-                    value += String(input.unicodeScalars[segmentStart..<stringIndex])
-                    try advance(nextQuote + 1)
-                    startIndex = input.unicodeScalars.index(before: stringIndex)
+                if let nextQuotePos = try continuedStringQuotePos() {
+                    value += sliceString(segStart, pos)
+                    lastQuotePos = nextQuotePos
+                    pos = nextQuotePos + 1
                     value.append("\n'")
-                    segmentStart = stringIndex
+                    segStart = pos
                     continue
                 }
-                value += String(input.unicodeScalars[segmentStart..<stringIndex])
+                value += sliceString(segStart, pos)
                 return value
             }
 
-            if usesBackslashEscapes, character == "\\", peek() != nil {
-                try advance()
+            if usesBackslashEscapes && b == 0x5C && pos < count {
+                if bytes[pos] < 0x80 {
+                    pos += 1
+                } else if let (_, len) = decodeScalar(at: pos) {
+                    pos += len
+                }
             }
         }
 
         throw SQLFormatting.ValidationError.unterminatedString(
             SQLFormatting.diagnostic(
                 input: input,
-                sourceIndex: startIndex,
+                sourceIndex: stringIndex(at: lastQuotePos),
                 message: "字符串字面量没有闭合",
                 suggestion: "补上结尾的 '，或检查字符串内部的转义和引号。"
             )
         )
     }
 
-    private func continuedStringOffset() throws -> Int? {
-        var offset = 0
+    private func continuedStringQuotePos() throws -> Int? {
+        var cursor = pos
         var containsLineBreak = false
-        while let scalar = peek(offset: offset), isWhitespaceScalar(scalar) {
-            try StructuredTextExecution.checkpoint(offset)
-            containsLineBreak = containsLineBreak || scalar == "\n" || scalar == "\r"
-            offset += 1
+        var steps = 0
+        let count = bytes.count
+        while cursor < count {
+            try StructuredTextExecution.checkpoint(steps)
+            steps += 1
+            let b = bytes[cursor]
+            if b == 0x20 || b == 0x09 || b == 0x0B || b == 0x0C {
+                cursor += 1
+            } else if b == 0x0A || b == 0x0D {
+                containsLineBreak = true
+                cursor += 1
+            } else if b >= 0x80, let (sc, len) = decodeScalar(at: cursor), Character(sc).isWhitespace {
+                cursor += len
+            } else {
+                break
+            }
         }
-        // PostgreSQL and standard SQL concatenate single-quoted literals
-        // separated by whitespace containing a newline.
-        return containsLineBreak && peek(offset: offset) == "'" ? offset : nil
+        return (containsLineBreak && cursor < count && bytes[cursor] == 0x27) ? cursor : nil
     }
 
     private mutating func readBracketIdentifier() throws -> String {
-        let startIndex = stringIndex
-        try advance()
-
-        while let character = peek() {
-            try advance()
-
-            if character == "]" {
-                if peek() == "]" {
-                    try advance()
+        let startPos = pos
+        let count = bytes.count
+        pos += 1
+        while pos < count {
+            try StructuredTextExecution.checkpoint(cancellationSteps)
+            cancellationSteps &+= 1
+            let b = bytes[pos]
+            pos += 1
+            if b == 0x5D {
+                if pos < count && bytes[pos] == 0x5D {
+                    pos += 1
                     continue
                 }
-                return String(input.unicodeScalars[startIndex..<stringIndex])
+                return sliceString(startPos, pos)
             }
         }
-
         throw SQLFormatting.ValidationError.unterminatedString(
             SQLFormatting.diagnostic(
                 input: input,
-                sourceIndex: startIndex,
+                sourceIndex: stringIndex(at: startPos),
                 message: "方括号标识符没有闭合",
                 suggestion: "补上 ]，或改用普通标识符。"
             )
@@ -340,29 +405,42 @@ struct SQLLexer {
     }
 
     private mutating func readLineComment() throws -> String {
-        let startIndex = stringIndex
-        while let character = peek(), !isNewlineScalar(character) {
-            try advance()
+        let startPos = pos
+        let count = bytes.count
+        while pos < count {
+            try StructuredTextExecution.checkpoint(cancellationSteps)
+            cancellationSteps &+= 1
+            let b = bytes[pos]
+            if b >= 0x0A && b <= 0x0D { break }
+            if b < 0x80 {
+                pos += 1
+            } else if let (sc, len) = decodeScalar(at: pos) {
+                if Character(sc).isNewline { break }
+                pos += len
+            } else {
+                pos += 1
+            }
         }
-        return String(input.unicodeScalars[startIndex..<stringIndex])
+        return sliceString(startPos, pos)
     }
 
     private mutating func readBlockComment() throws -> String {
-        let startIndex = stringIndex
-        try advance(2)
-
-        while let character = peek() {
-            if character == "*", peek(offset: 1) == "/" {
-                try advance(2)
-                return String(input.unicodeScalars[startIndex..<stringIndex])
+        let startPos = pos
+        let count = bytes.count
+        pos += 2
+        while pos < count {
+            try StructuredTextExecution.checkpoint(cancellationSteps)
+            cancellationSteps &+= 1
+            if bytes[pos] == 0x2A, pos + 1 < count, bytes[pos + 1] == 0x2F {
+                pos += 2
+                return sliceString(startPos, pos)
             }
-            try advance()
+            pos += 1
         }
-
         throw SQLFormatting.ValidationError.unterminatedBlockComment(
             SQLFormatting.diagnostic(
                 input: input,
-                sourceIndex: startIndex,
+                sourceIndex: stringIndex(at: startPos),
                 message: "块注释没有闭合",
                 suggestion: "补上 */，或删除未完成的块注释。"
             )
@@ -370,156 +448,122 @@ struct SQLLexer {
     }
 
     private mutating func readWord() throws -> String {
-        let startIndex = stringIndex
-        while let character = peek(), isWordContinuation(character) {
-            try advance()
-        }
-        return String(input.unicodeScalars[startIndex..<stringIndex])
-    }
-
-    private func isWordContinuation(_ character: Unicode.Scalar) -> Bool {
-        let v = character.value
-        if v < 0x80 {
-            if (v >= 0x61 && v <= 0x7A)
-                || (v >= 0x41 && v <= 0x5A)
-                || (v >= 0x30 && v <= 0x39)
-                || v == 0x5F || v == 0x24 || v == 0x40 {
-                return true
+        let startPos = pos
+        let count = bytes.count
+        while pos < count {
+            try StructuredTextExecution.checkpoint(cancellationSteps)
+            cancellationSteps &+= 1
+            let b = bytes[pos]
+            if b < 0x80 {
+                if isASCIIAlpha(b) || isASCIIDigit(b) || b == 0x5F || b == 0x24 || b == 0x40 {
+                    pos += 1
+                    continue
+                }
+                if pos > startPos, bytes[pos - 1] >= 0x80,
+                   stringIndex(at: pos).samePosition(in: input) == nil {
+                    pos += 1
+                    continue
+                }
+                break
             }
-            return stringIndex.samePosition(in: input) == nil
+            if let (sc, len) = decodeScalar(at: pos) {
+                let ch = Character(sc)
+                if ch.isLetter || ch.isNumber || Self.cachedNonBaseCharacters.contains(sc)
+                    || stringIndex(at: pos).samePosition(in: input) == nil {
+                    pos += len
+                    continue
+                }
+            }
+            break
         }
-        let value = Character(character)
-        return value.isLetter || value.isNumber || Self.cachedNonBaseCharacters.contains(character)
-            || stringIndex.samePosition(in: input) == nil
-    }
-
-    private mutating func readPositionalParameter() throws -> String {
-        let startIndex = stringIndex
-        try advance()
-        while let character = peek(), isASCIIDigit(character) {
-            try advance()
-        }
-        return String(input.unicodeScalars[startIndex..<stringIndex])
-    }
-
-    private mutating func readNamedParameter() throws -> String {
-        let startIndex = stringIndex
-        try advance()
-        while let character = peek(), isASCIIIdentifierContinuation(character) {
-            try advance()
-        }
-        return String(input.unicodeScalars[startIndex..<stringIndex])
+        return sliceString(startPos, pos)
     }
 
     private mutating func readNumber() throws -> String {
-        let startIndex = stringIndex
-
-        if peek() == "0",
-           let marker = peek(offset: 1), marker == "x" || marker == "X",
-           let firstDigit = peek(offset: 2), isASCIIHexScalar(firstDigit) {
-            try advance(2)
-            while let character = peek(), isASCIIHexScalar(character) {
-                try advance()
+        let startPos = pos
+        let count = bytes.count
+        if bytes[pos] == 0x30,
+           let m = peekByte(offset: 1), m == 0x78 || m == 0x58,
+           let d = peekByte(offset: 2), isASCIIHex(d) {
+            pos += 2
+            while pos < count && isASCIIHex(bytes[pos]) {
+                try StructuredTextExecution.checkpoint(cancellationSteps)
+                cancellationSteps &+= 1
+                pos += 1
             }
-            return String(input.unicodeScalars[startIndex..<stringIndex])
+            return sliceString(startPos, pos)
         }
 
-        while let character = peek(), isASCIIDigit(character) || character == "." {
-            try advance()
+        while pos < count && (isASCIIDigit(bytes[pos]) || bytes[pos] == 0x2E) {
+            try StructuredTextExecution.checkpoint(cancellationSteps)
+            cancellationSteps &+= 1
+            pos += 1
         }
 
-        if let exponent = peek(), exponent == "e" || exponent == "E",
-           hasValidExponent(at: index) {
-            try advance()
-            if let sign = peek(), sign == "+" || sign == "-" {
-                try advance()
+        if pos < count && (bytes[pos] == 0x65 || bytes[pos] == 0x45) {
+            var expCursor = pos + 1
+            if expCursor < count && (bytes[expCursor] == 0x2B || bytes[expCursor] == 0x2D) {
+                expCursor += 1
             }
-            while let character = peek(), isASCIIDigit(character) {
-                try advance()
+            if expCursor < count && isASCIIDigit(bytes[expCursor]) {
+                pos = expCursor + 1
+                while pos < count && isASCIIDigit(bytes[pos]) {
+                    try StructuredTextExecution.checkpoint(cancellationSteps)
+                    cancellationSteps &+= 1
+                    pos += 1
+                }
             }
         }
-
-        return String(input.unicodeScalars[startIndex..<stringIndex])
-    }
-
-    private func hasValidExponent(at exponentIndex: Int) -> Bool {
-        var cursor = exponentIndex + 1
-        if let sign = character(at: cursor), sign == "+" || sign == "-" {
-            cursor += 1
-        }
-        guard let digit = character(at: cursor) else { return false }
-        return isASCIIDigit(digit)
-    }
-
-    private func character(at position: Int) -> Unicode.Scalar? {
-        guard characters.indices.contains(position) else { return nil }
-        return characters[position]
-    }
-
-    private func isASCIIDigit(_ character: Unicode.Scalar) -> Bool {
-        ("0"..."9").contains(character)
-    }
-
-    private func isASCIIIdentifierStart(_ character: Unicode.Scalar) -> Bool {
-        ("a"..."z").contains(character)
-            || ("A"..."Z").contains(character)
-            || character == "_"
-    }
-
-    private func isASCIIIdentifierContinuation(_ character: Unicode.Scalar) -> Bool {
-        isASCIIIdentifierStart(character) || isASCIIDigit(character)
+        return sliceString(startPos, pos)
     }
 
     private mutating func readSymbol() throws -> String {
-        if let first = peek() {
-            let f = first.value
-            if let second = peek(offset: 1) {
-                let s = second.value
-                if let third = peek(offset: 2) {
-                    let t = third.value
-                    if f == 0x2D && s == 0x3E && t == 0x3E { // ->>
-                        try advance(3)
-                        return "->>"
-                    }
-                    if f == 0x23 && s == 0x3E && t == 0x3E { // #>>
-                        try advance(3)
-                        return "#>>"
-                    }
+        let f = bytes[pos]
+        if let s = peekByte(offset: 1) {
+            if let t = peekByte(offset: 2) {
+                if f == 0x2D && s == 0x3E && t == 0x3E {
+                    pos += 3
+                    return "->>"
                 }
-                let twoChar: String? = switch (f, s) {
-                case (0x3C, 0x3D): "<="
-                case (0x3E, 0x3D): ">="
-                case (0x3C, 0x3E): "<>"
-                case (0x21, 0x3D): "!="
-                case (0x7C, 0x7C): "||"
-                case (0x3A, 0x3A): "::"
-                case (0x2D, 0x3E): "->"
-                case (0x3D, 0x3E): "=>"
-                case (0x40, 0x3E): "@>"
-                case (0x3C, 0x40): "<@"
-                case (0x23, 0x3E): "#>"
-                case (0x3F, 0x26): "?&"
-                case (0x3F, 0x7C): "?|"
-                case (0x26, 0x26): "&&"
-                case (0x3C, 0x3C): "<<"
-                case (0x3E, 0x3E): ">>"
-                default: nil
-                }
-                if let twoChar {
-                    try advance(2)
-                    return twoChar
+                if f == 0x23 && s == 0x3E && t == 0x3E {
+                    pos += 3
+                    return "#>>"
                 }
             }
-            // 仅当后续标量不存在或同为 ASCII（不可能形成组合标记或 Keycap Emoji 扩展字素簇）
-            // 时走单标量快路径，避免劈裂 "=\u{0338}" 或 "#️⃣"。
-            if f < 0x80, (peek(offset: 1).map { $0.value < 0x80 } ?? true) {
-                try advance(1)
-                return String(first)
+            let twoChar: String? = switch (f, s) {
+            case (0x3C, 0x3D): "<="
+            case (0x3E, 0x3D): ">="
+            case (0x3C, 0x3E): "<>"
+            case (0x21, 0x3D): "!="
+            case (0x7C, 0x7C): "||"
+            case (0x3A, 0x3A): "::"
+            case (0x2D, 0x3E): "->"
+            case (0x3D, 0x3E): "=>"
+            case (0x40, 0x3E): "@>"
+            case (0x3C, 0x40): "<@"
+            case (0x23, 0x3E): "#>"
+            case (0x3F, 0x26): "?&"
+            case (0x3F, 0x7C): "?|"
+            case (0x26, 0x26): "&&"
+            case (0x3C, 0x3C): "<<"
+            case (0x3E, 0x3E): ">>"
+            default: nil
+            }
+            if let twoChar {
+                pos += 2
+                return twoChar
             }
         }
+        if f < 0x80, (peekByte(offset: 1).map { $0 < 0x80 } ?? true) {
+            pos += 1
+            return String(Unicode.Scalar(f))
+        }
 
-        let value = String(input[stringIndex...].first ?? " ")
-        try advance(value.unicodeScalars.count)
-        return value
+        let idx = stringIndex(at: pos)
+        let ch = input[idx]
+        let nextIdx = input.index(after: idx)
+        let byteLen = input.utf8.distance(from: idx, to: nextIdx)
+        pos += byteLen
+        return String(ch)
     }
 }

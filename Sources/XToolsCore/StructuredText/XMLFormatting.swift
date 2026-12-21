@@ -1,12 +1,6 @@
 import Foundation
 
 public enum XMLFormatting {
-    /// 允许的最大元素嵌套深度。
-    ///
-    /// 缩进渲染递归实现，每层都会对整棵子树调用一次 `xmlString`；而深层 `XMLNode`
-    /// 树连释放都是递归的。实测约 160 层渲染即栈溢出，2000 层即使不渲染也会在
-    /// 释放时崩溃。这里取与 JSON 侧同一量级的保守上限（JSON 为 32），
-    /// 足以覆盖真实文档。
     public static let maximumNestingDepth = 64
 
     public enum FormattingError: Error, LocalizedError, Equatable {
@@ -39,16 +33,7 @@ public enum XMLFormatting {
         let originalStart = input.firstIndex(where: { !$0.isWhitespace }) ?? input.endIndex
         let leadingLines = input[..<originalStart].reduce(0) { $0 + ($1.isNewline ? 1 : 0) }
         do {
-            if let syntaxDiagnostic = try syntaxDiagnostic(
-                for: normalizedInput, originalInput: input, leadingLines: leadingLines
-            ) {
-                throw FormattingError.invalidXML(syntaxDiagnostic)
-            }
-
             try StructuredTextExecution.checkCancellation()
-            // 在 XMLParser 已完成严格合法性与深度守卫的基础上，常规文档（不含内部 DTD
-            // 实体子集与 xml:space 规则）走单遍 UTF-8 扁平流式格式化器，跳过 Foundation
-            // XMLDocument 的整树 ObjC 对象构建与序列化。
             if let fastFormatted = try FastXMLFormatter.formatIfEligible(
                 normalizedInput,
                 indentWidth: minify ? 0 : max(0, indentWidth),
@@ -56,6 +41,14 @@ public enum XMLFormatting {
             ) {
                 return fastFormatted
             }
+
+            if let syntaxDiagnostic = try syntaxDiagnostic(
+                for: normalizedInput, originalInput: input, leadingLines: leadingLines
+            ) {
+                throw FormattingError.invalidXML(syntaxDiagnostic)
+            }
+
+            try StructuredTextExecution.checkCancellation()
 
             let document = try XMLDocument(
                 xmlString: normalizedInput,
@@ -74,7 +67,6 @@ public enum XMLFormatting {
                 )
             }
 
-            // 缩进渲染直写单一共享 StructuredTextOutput，避免每层 boundedJoin 触发 O(n×depth) 复制。
             var output = StructuredTextOutput(format: "XML")
             for part in topLevelPreamble(in: normalizedInput) {
                 if !output.text.isEmpty { try output.append("\n") }
@@ -134,9 +126,6 @@ public enum XMLFormatting {
         try format(input, indentWidth: 0, minify: true)
     }
 
-    /// Foundation emits decoded attribute TAB/LF/CR literally, which XML parsers
-    /// normalize to spaces. Escape those values once after rendering the root;
-    /// text, CDATA, comments, processing instructions and the preamble stay intact.
     private static func escapeSerializedAttributeWhitespace(_ xml: String) throws -> String {
         let bytes = xml.utf8
         var index = bytes.startIndex
@@ -204,7 +193,6 @@ public enum XMLFormatting {
         try StructuredTextExecution.checkCancellation()
         guard !parsed else { return nil }
 
-        // 深度超限时解析是被主动 abort 的，随后的解析错误只是副产品，必须先报深度。
         if delegate.exceededDepthLimit {
             return FormatDiagnostic(
                 formatName: "XML",
@@ -213,10 +201,6 @@ public enum XMLFormatting {
             )
         }
 
-        // 未闭合的 CDATA 只能让 libxml 报出笼统的「文档没有正确闭合」(code 5)。
-        // 解析失败后检查最后一个 CDATA 是否有配对的 ]]>：把这类输入归因到
-        // CDATA 起始处。合法文档中每个 CDATA 都必有闭合标记，该检查只在
-        // 失败路径执行，不影响成功解析的成本。
         if let lastCDATAStart = originalInput.range(of: "<![CDATA[", options: .backwards),
            originalInput.range(of: "]]>", range: lastCDATAStart.upperBound..<originalInput.endIndex) == nil {
             return FormatDiagnostic(
@@ -236,21 +220,11 @@ public enum XMLFormatting {
             formatName: "XML",
             message: message,
             line: line,
-            // Foundation's column unit and the rewritten encoding declaration
-            // do not provide a reliable original character range. Mark the line.
             excerpt: FormatDiagnostic.lineExcerpt(in: originalInput, line: line, column: 1),
             suggestion: xmlSuggestion(from: sourceError)
         )
     }
 
-    /// 把 libxml 的解析错误码翻译成用户能据以定位的文案。
-    /// 码值取自 `XMLParserDelegate` 上报的 NSError（`parser.parserError` 只给出
-    /// 笼统的 5/111，必须优先取 delegate 的细粒度错误）。下表经语料实测确认：
-    /// 4=文档为空、5=文档结束异常、26=未定义实体、38=属性值未闭合、
-    /// 39=属性值缺引号、42=属性名重复、45=注释未闭合、47=处理指令未闭合、
-    /// 68=名称非法（该码同时覆盖未转义的 & 与非法标签名，故文案必须同时说明两者）、
-    /// 76=标签不匹配。码 1 实测出现于未闭合的 `<!` 声明，但它同时是
-    /// NSXMLParser 的通用内部错误码，映射会过拟合，保持兜底。
     private static func xmlMessage(from error: Error?) -> String {
         guard let error else { return "XML 语法错误" }
 
@@ -285,8 +259,6 @@ public enum XMLFormatting {
         }
     }
 
-    /// 与 `xmlMessage` 同源的修复建议：按错误码给出针对性引导，而不是
-    /// 让所有错误共享一条「检查一切」的万金油。码值语义见 `xmlMessage` 注释。
     private static func xmlSuggestion(from error: Error?) -> String {
         guard let error else {
             return "检查标签是否成对闭合、属性值是否使用引号。"
@@ -323,9 +295,6 @@ public enum XMLFormatting {
         }
     }
 
-    /// The public API receives an already-decoded Swift `String`. A legacy
-    /// byte-encoding declaration must therefore not ask Foundation to decode
-    /// the String's UTF-8 representation a second time.
     private static func normalizeStringEncodingDeclaration(in input: String) -> String {
         guard input.hasPrefix("<?xml"),
               let declarationEnd = input.range(of: "?>")?.upperBound else {
@@ -512,8 +481,6 @@ public enum XMLFormatting {
         return parts
     }
 
-
-
     private enum XMLSpaceMode {
         case `default`
         case preserve
@@ -544,8 +511,6 @@ public enum XMLFormatting {
         try StructuredTextExecution.checkCancellation()
         let fallbackLayoutPrefix = layoutPrefixOverride ?? .spaces(level * indentWidth)
         let preserveLeadingWhitespace = inheritedSpace == .preserve && !includeLeadingIndent
-        // preserve 子树的首个子节点：Foundation 对这类节点的 xmlString 会带上
-        // 前导空白；一次序列化同时供行前缀与开标签前缀使用。
         let preservedLeadingRaw = preserveLeadingWhitespace
             ? rawLeadingTextBeforeFirstTag(of: node)
             : ""
@@ -613,8 +578,6 @@ public enum XMLFormatting {
         let hasStructuredChild = significantChildren.contains { isStructuredContent($0.kind) }
         let hasSignificantText = significantChildren.contains { isTextContent($0.kind) }
 
-        // Pretty-printing mixed content inserts new text-node whitespace. Keep
-        // that subtree compact so visible text remains byte-for-byte meaningful.
         if hasStructuredChild && hasSignificantText {
             if !indent.isEmpty { try output.append(indent) }
             try output.append(elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace))
@@ -697,8 +660,6 @@ public enum XMLFormatting {
         }
     }
 
-    /// 直接由节点名、namespace 声明表与属性表拼开标签，消除每层整棵子树 `xmlString`
-    /// 序列化导致的 O(n×depth) 退化；顺序对齐 Foundation（namespaces 在 attributes 之前）。
     private static func openingTag(of node: XMLNode, leadingText: String) -> String? {
         guard let element = node as? XMLElement,
               let name = node.name else {
@@ -766,11 +727,6 @@ public enum XMLFormatting {
     }
 }
 
-/// 解析期同时统计元素嵌套深度：超过上限就主动 abort。
-///
-/// 守卫之所以放在解析阶段而不是渲染前，是因为深层文档一旦被构造成 `XMLNode` 树，
-/// 连释放都是递归的——实测 2000 层文档即使不渲染，`dealloc` 也会栈溢出崩溃。
-/// 用 SAX 回调计数（由 C 层解析器驱动，本身不递归）可以从根上避免构造深树。
 private final class XMLSyntaxErrorDelegate: NSObject, XMLParserDelegate {
     var error: Error?
     private(set) var interruption: Error?

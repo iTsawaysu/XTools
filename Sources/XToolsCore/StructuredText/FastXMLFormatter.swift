@@ -1,11 +1,5 @@
 import Foundation
 
-/// 轻量级 UTF-8 字节流式 XML 格式化器：
-/// - 仅在 `XMLParser` 已完成严格语法、实体安全与嵌套深度校验后调用；
-/// - 跳过 Foundation `XMLDocument` 的整树 ObjC 对象构建与逐节点 `xmlString` 序列化，
-///   使用紧凑值类型节点池 + 单链表孩子索引 + 字节输出缓冲单遍直出；
-/// - 对含 `xml:space`、内部 DTD 子集（`<!DOCTYPE ... [`）或裸 CR 的罕见文档返回 `nil`，
-///   无缝回退至流式化的 `XMLDocument` 路径以保持 100% 边界兼容。
 enum FastXMLFormatter {
     private struct Span {
         let start: Int
@@ -25,7 +19,6 @@ enum FastXMLFormatter {
         case cdata(span: Span, isWhitespaceOnly: Bool)
         case comment(span: Span)
         case pi(span: Span)
-        case doctype(span: Span)
     }
 
     private struct Node {
@@ -94,8 +87,6 @@ enum FastXMLFormatter {
         let bytes = Array(input.utf8)
         guard !bytes.isEmpty else { return "" }
 
-        // 含裸 CR 或 xml:space 或内部 DTD 实体声明的文档交由流式化的 XMLDocument 路径处理，
-        // 保证 xml:space="preserve" 细微缩进及内部实体展开 100% 与 Foundation 对齐。
         if needsFoundationFallback(bytes) {
             return nil
         }
@@ -105,10 +96,9 @@ enum FastXMLFormatter {
         var attrs: [RawAttribute] = []
         attrs.reserveCapacity(max(8, bytes.count / 32))
 
-        // 虚拟根节点 0 承载顶层 preamble（PI/注释/DOCTYPE）、文档根元素及尾部注释/PI。
         nodes.append(Node(payload: .element(name: Span(start: 0, end: 0), attrStart: 0, attrCount: 0, isSelfClosing: false)))
 
-        guard try parse(bytes: bytes, nodes: &nodes, attrs: &attrs) else {
+        guard try parseAndValidate(bytes: bytes, nodes: &nodes, attrs: &attrs) else {
             return nil
         }
 
@@ -121,7 +111,6 @@ enum FastXMLFormatter {
             let node = nodes[childIndex]
             switch node.payload {
             case .text:
-                // 顶层空白忽略
                 break
             case .element:
                 if wroteAnyTopLevel { try out.appendByte(0x0A) }
@@ -137,7 +126,7 @@ enum FastXMLFormatter {
                     out: &out
                 )
                 wroteAnyTopLevel = true
-            case .comment(let span), .pi(let span), .doctype(let span), .cdata(let span, _):
+            case .comment(let span), .pi(let span), .cdata(let span, _):
                 if wroteAnyTopLevel { try out.appendByte(0x0A) }
                 try out.appendSlice(bytes, span)
                 wroteAnyTopLevel = true
@@ -154,53 +143,139 @@ enum FastXMLFormatter {
         var i = 0
         while i < count {
             let b = bytes[i]
-            if b == 0x0D { // \r（XML 1.0 行尾 CR/CRLF 规范化交给 Foundation）
-                return true
-            }
-            // 快速匹配 "xml:space"
-            if b == 0x78, i + 9 <= count,
-               bytes[i + 1] == 0x6D, bytes[i + 2] == 0x6C, bytes[i + 3] == 0x3A,
-               bytes[i + 4] == 0x73, bytes[i + 5] == 0x70, bytes[i + 6] == 0x61,
-               bytes[i + 7] == 0x63, bytes[i + 8] == 0x65 {
-                return true
-            }
-            // 快速匹配 "<!ENTITY" 或 "<!DOCTYPE ... [" 内部子集
-            if b == 0x3C, i + 2 < count, bytes[i + 1] == 0x21 {
-                if bytes[i + 2] == 0x45 || bytes[i + 2] == 0x65 { // <!E...
+            if b < 0x20 {
+                if b != 0x09 && b != 0x0A {
                     return true
                 }
-                if i + 9 <= count,
-                   (bytes[i + 2] == 0x44 || bytes[i + 2] == 0x64),
-                   (bytes[i + 3] == 0x4F || bytes[i + 3] == 0x6F),
-                   (bytes[i + 4] == 0x43 || bytes[i + 4] == 0x63),
-                   (bytes[i + 5] == 0x54 || bytes[i + 5] == 0x74),
-                   (bytes[i + 6] == 0x59 || bytes[i + 6] == 0x79),
-                   (bytes[i + 7] == 0x50 || bytes[i + 7] == 0x70),
-                   (bytes[i + 8] == 0x45 || bytes[i + 8] == 0x65) {
-                    // 扫到该 DOCTYPE 结束，查看是否含内部子集 '['
-                    var j = i + 9
-                    var q: UInt8 = 0
-                    while j < count {
-                        let c = bytes[j]
-                        if q != 0 {
-                            if c == q { q = 0 }
-                        } else if c == 0x22 || c == 0x27 {
-                            q = c
-                        } else if c == 0x5B { // [
-                            return true
-                        } else if c == 0x3E { // >
-                            break
-                        }
-                        j += 1
-                    }
-                }
+            } else if b == 0xEF, i + 2 < count, bytes[i + 1] == 0xBF,
+                      (bytes[i + 2] == 0xBE || bytes[i + 2] == 0xBF) {
+                return true
+            } else if b == 0x78, i + 9 <= count,
+                      bytes[i + 1] == 0x6D, bytes[i + 2] == 0x6C, bytes[i + 3] == 0x3A,
+                      bytes[i + 4] == 0x73, bytes[i + 5] == 0x70, bytes[i + 6] == 0x61,
+                      bytes[i + 7] == 0x63, bytes[i + 8] == 0x65 {
+                return true
+            } else if b == 0x3C, i + 2 < count, bytes[i + 1] == 0x21,
+                      bytes[i + 2] != 0x2D, bytes[i + 2] != 0x5B {
+                return true
             }
             i += 1
         }
         return false
     }
 
-    private static func parse(
+    @inline(__always)
+    private static func isXMLNameStart(_ b: UInt8) -> Bool {
+        (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x5F || b == 0x3A
+    }
+
+    @inline(__always)
+    private static func isXMLNameChar(_ b: UInt8) -> Bool {
+        isXMLNameStart(b) || (b >= 0x30 && b <= 0x39) || b == 0x2D || b == 0x2E
+    }
+
+    private static func spansEqual(_ bytes: [UInt8], _ a: Span, _ b: Span) -> Bool {
+        let len = a.end - a.start
+        guard len == b.end - b.start else { return false }
+        for k in 0..<len where bytes[a.start + k] != bytes[b.start + k] {
+            return false
+        }
+        return true
+    }
+
+    private static func isValidEntityRef(_ bytes: [UInt8], ampPos: Int, limit: Int) -> Int? {
+        var j = ampPos + 1
+        guard j < limit else { return nil }
+        if bytes[j] == 0x23 {
+            return nil
+        }
+
+        let nameStart = j
+        while j < limit && bytes[j] != 0x3B { j += 1 }
+        guard j < limit else { return nil }
+        let len = j - nameStart
+        switch len {
+        case 2:
+            if bytes[nameStart] == 0x6C && bytes[nameStart + 1] == 0x74 { return j + 1 }
+            if bytes[nameStart] == 0x67 && bytes[nameStart + 1] == 0x74 { return j + 1 }
+        case 3:
+            if bytes[nameStart] == 0x61 && bytes[nameStart + 1] == 0x6D && bytes[nameStart + 2] == 0x70 { return j + 1 }
+        case 4:
+            if bytes[nameStart] == 0x71 && bytes[nameStart + 1] == 0x75 && bytes[nameStart + 2] == 0x6F && bytes[nameStart + 3] == 0x74 { return j + 1 }
+            if bytes[nameStart] == 0x61 && bytes[nameStart + 1] == 0x70 && bytes[nameStart + 2] == 0x6F && bytes[nameStart + 3] == 0x73 { return j + 1 }
+        default:
+            break
+        }
+        return nil
+    }
+
+    private static func isValidXMLDecl(_ bytes: [UInt8], start: Int, end: Int) -> Bool {
+        var i = start + 5
+        guard i < end, bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A else { return false }
+        while i < end && (bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A) { i += 1 }
+        guard i + 7 <= end,
+              bytes[i] == 0x76, bytes[i + 1] == 0x65, bytes[i + 2] == 0x72, bytes[i + 3] == 0x73,
+              bytes[i + 4] == 0x69, bytes[i + 5] == 0x6F, bytes[i + 6] == 0x6E else { return false }
+        i += 7
+        while i < end && (bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A) { i += 1 }
+        guard i < end, bytes[i] == 0x3D else { return false }
+        i += 1
+        while i < end && (bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A) { i += 1 }
+        guard i < end, bytes[i] == 0x22 || bytes[i] == 0x27 else { return false }
+        let q = bytes[i]
+        i += 1
+        guard i + 3 < end, bytes[i] == 0x31, bytes[i + 1] == 0x2E, bytes[i + 2] == 0x30, bytes[i + 3] == q else {
+            return false
+        }
+        i += 4
+        var sawEncoding = false
+        var sawStandalone = false
+        while i < end {
+            let wsStart = i
+            while i < end && (bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A) { i += 1 }
+            if i == end { return true }
+            guard i > wsStart else { return false }
+            let kStart = i
+            while i < end && isXMLNameChar(bytes[i]) { i += 1 }
+            let kLen = i - kStart
+            let isEncoding = kLen == 8 && bytes[kStart] == 0x65 && bytes[kStart + 1] == 0x6E
+                && bytes[kStart + 2] == 0x63 && bytes[kStart + 3] == 0x6F && bytes[kStart + 4] == 0x64
+                && bytes[kStart + 5] == 0x69 && bytes[kStart + 6] == 0x6E && bytes[kStart + 7] == 0x67
+            let isStandalone = kLen == 10 && bytes[kStart] == 0x73 && bytes[kStart + 1] == 0x74
+                && bytes[kStart + 2] == 0x61 && bytes[kStart + 3] == 0x6E && bytes[kStart + 4] == 0x64
+                && bytes[kStart + 5] == 0x61 && bytes[kStart + 6] == 0x6C && bytes[kStart + 7] == 0x6F
+                && bytes[kStart + 8] == 0x6E && bytes[kStart + 9] == 0x65
+            if isEncoding {
+                guard !sawEncoding && !sawStandalone else { return false }
+                sawEncoding = true
+            } else if isStandalone {
+                guard !sawStandalone else { return false }
+                sawStandalone = true
+            } else {
+                return false
+            }
+            while i < end && (bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A) { i += 1 }
+            guard i < end, bytes[i] == 0x3D else { return false }
+            i += 1
+            while i < end && (bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A) { i += 1 }
+            guard i < end, bytes[i] == 0x22 || bytes[i] == 0x27 else { return false }
+            let aq = bytes[i]
+            i += 1
+            let vStart = i
+            while i < end && bytes[i] != aq { i += 1 }
+            guard i < end, i > vStart else { return false }
+            if isStandalone {
+                let vLen = i - vStart
+                let isYes = vLen == 3 && bytes[vStart] == 0x79 && bytes[vStart + 1] == 0x65 && bytes[vStart + 2] == 0x73
+                let isNo = vLen == 2 && bytes[vStart] == 0x6E && bytes[vStart + 1] == 0x6F
+                guard isYes || isNo else { return false }
+            }
+            i += 1
+        }
+        return true
+    }
+
+    private static func parseAndValidate(
         bytes: [UInt8],
         nodes: inout [Node],
         attrs: inout [RawAttribute]
@@ -210,6 +285,42 @@ enum FastXMLFormatter {
         var step = 0
         var stack: [Int] = [0]
         stack.reserveCapacity(68)
+        var rootElementCount = 0
+        var declaredPrefixes: [[(prefix: Span, uri: Span)]] = []
+        declaredPrefixes.reserveCapacity(16)
+
+        func resolvedNamespaceURI(for prefix: Span) -> Span? {
+            let len = prefix.end - prefix.start
+            if len == 3 && bytes[prefix.start] == 0x78 && bytes[prefix.start + 1] == 0x6D && bytes[prefix.start + 2] == 0x6C {
+                return Span(start: -1, end: -1)
+            }
+            for scope in declaredPrefixes.reversed() {
+                for binding in scope where spansEqual(bytes, binding.prefix, prefix) {
+                    return binding.uri
+                }
+            }
+            return nil
+        }
+
+        func validateNamespacePrefix(of name: Span, isAttribute: Bool) -> (valid: Bool, uri: Span?, local: Span) {
+            var colonPos = -1
+            var k = name.start
+            while k < name.end {
+                if bytes[k] == 0x3A {
+                    if colonPos >= 0 { return (false, nil, name) }
+                    colonPos = k
+                }
+                k += 1
+            }
+            if colonPos < 0 { return (true, nil, name) }
+            if colonPos == name.start || colonPos == name.end - 1 { return (false, nil, name) }
+            let prefix = Span(start: name.start, end: colonPos)
+            let local = Span(start: colonPos + 1, end: name.end)
+            guard let uri = resolvedNamespaceURI(for: prefix) else {
+                return (false, nil, local)
+            }
+            return (true, uri, local)
+        }
 
         func appendChild(_ childIdx: Int, to parentIdx: Int, isStructured: Bool, isSignificantText: Bool) {
             if nodes[parentIdx].firstChild < 0 {
@@ -223,56 +334,101 @@ enum FastXMLFormatter {
         }
 
         while index < count {
-            // 使用单调 +1 迭代计数器而非跳步字节偏移，确保无论标签长度奇偶均可靠命中取消探测。
             try StructuredTextExecution.checkpoint(step)
             step &+= 1
             guard let parentIdx = stack.last else { return false }
             let b = bytes[index]
 
-            if b != 0x3C { // 文本节点
+            if b != 0x3C {
                 let start = index
                 var isWhitespaceOnly = true
                 var sawNonEntityChar = false
                 var sawAmpersand = false
                 while index < count, bytes[index] != 0x3C {
                     let c = bytes[index]
-                    if c != 0x20 && c != 0x09 && c != 0x0A && c != 0x0D {
+                    if c == 0x5D && index + 2 < count && bytes[index + 1] == 0x5D && bytes[index + 2] == 0x3E {
+                        return false
+                    }
+                    if c == 0x26 {
                         isWhitespaceOnly = false
-                        if c == 0x26 { // &
-                            sawAmpersand = true
-                        } else if !sawAmpersand {
-                            sawNonEntityChar = true
+                        sawAmpersand = true
+                        guard let afterEntity = isValidEntityRef(bytes, ampPos: index, limit: count) else {
+                            return false
                         }
+                        index = afterEntity
+                        continue
+                    }
+                    if c != 0x20 && c != 0x09 && c != 0x0A {
+                        isWhitespaceOnly = false
+                        sawNonEntityChar = true
                     }
                     index += 1
                 }
-                // 文本含字符引用（如 &#10; / &#32;）且可能解码为纯空白时，回退至 Foundation 精准判定。
+                if parentIdx == 0 {
+                    guard isWhitespaceOnly else { return false }
+                    continue
+                }
                 if sawAmpersand && !sawNonEntityChar && mayContainOnlyWhitespaceAndCharRefs(bytes, start: start, end: index) {
                     return false
                 }
-                if parentIdx != 0 {
-                    let nodeIdx = nodes.count
-                    nodes.append(Node(payload: .text(span: Span(start: start, end: index), isWhitespaceOnly: isWhitespaceOnly)))
-                    appendChild(nodeIdx, to: parentIdx, isStructured: false, isSignificantText: !isWhitespaceOnly)
-                }
+                let nodeIdx = nodes.count
+                nodes.append(Node(payload: .text(span: Span(start: start, end: index), isWhitespaceOnly: isWhitespaceOnly)))
+                appendChild(nodeIdx, to: parentIdx, isStructured: false, isSignificantText: !isWhitespaceOnly)
                 continue
             }
 
-            // 以 '<' 开头
             guard index + 1 < count else { return false }
             let next = bytes[index + 1]
 
-            if next == 0x2F { // 结束标签 </name>
+            if next == 0x2F {
                 guard stack.count > 1 else { return false }
-                guard let closePos = findByte(0x3E, in: bytes, from: index + 2) else { return false }
-                stack.removeLast()
-                index = closePos + 1
+                let closeNameStart = index + 2
+                var cursor = closeNameStart
+                while cursor < count && isXMLNameChar(bytes[cursor]) { cursor += 1 }
+                guard cursor > closeNameStart else { return false }
+                let closeSpan = Span(start: closeNameStart, end: cursor)
+                while cursor < count && (bytes[cursor] == 0x20 || bytes[cursor] == 0x09 || bytes[cursor] == 0x0A) {
+                    cursor += 1
+                }
+                guard cursor < count, bytes[cursor] == 0x3E else { return false }
+                let openIdx = stack.removeLast()
+                declaredPrefixes.removeLast()
+                guard case let .element(openName, _, _, _) = nodes[openIdx].payload,
+                      spansEqual(bytes, openName, closeSpan) else {
+                    return false
+                }
+                index = cursor + 1
                 continue
             }
 
-            if next == 0x3F { // 处理指令 <?...?>
+            if next == 0x3F {
                 let start = index
                 guard let endPos = findTwoBytes(0x3F, 0x3E, in: bytes, from: index + 2) else { return false }
+                let targetStart = start + 2
+                guard targetStart < endPos, isXMLNameStart(bytes[targetStart]) else { return false }
+                var tEnd = targetStart + 1
+                while tEnd < endPos && isXMLNameChar(bytes[tEnd]) {
+                    if bytes[tEnd] == 0x3A { return false }
+                    tEnd += 1
+                }
+                if bytes[targetStart] == 0x3A { return false }
+                let tLen = tEnd - targetStart
+                let isXMLTarget = tLen == 3
+                    && (bytes[targetStart] | 0x20) == 0x78
+                    && (bytes[targetStart + 1] | 0x20) == 0x6D
+                    && (bytes[targetStart + 2] | 0x20) == 0x6C
+                if isXMLTarget {
+                    guard start == 0,
+                          bytes[targetStart] == 0x78 && bytes[targetStart + 1] == 0x6D && bytes[targetStart + 2] == 0x6C,
+                          isValidXMLDecl(bytes, start: start, end: endPos) else {
+                        return false
+                    }
+                } else {
+                    if tEnd < endPos {
+                        let sep = bytes[tEnd]
+                        guard sep == 0x20 || sep == 0x09 || sep == 0x0A else { return false }
+                    }
+                }
                 index = endPos + 2
                 let nodeIdx = nodes.count
                 nodes.append(Node(payload: .pi(span: Span(start: start, end: index))))
@@ -280,10 +436,17 @@ enum FastXMLFormatter {
                 continue
             }
 
-            if next == 0x21 { // 注释 / CDATA / DOCTYPE
+            if next == 0x21 {
                 let start = index
-                if index + 3 < count, bytes[index + 2] == 0x2D, bytes[index + 3] == 0x2D { // <!--
-                    guard let endPos = findThreeBytes(0x2D, 0x2D, 0x3E, in: bytes, from: index + 4) else { return false }
+                if index + 3 < count, bytes[index + 2] == 0x2D, bytes[index + 3] == 0x2D {
+                    let bodyStart = index + 4
+                    guard let endPos = findThreeBytes(0x2D, 0x2D, 0x3E, in: bytes, from: bodyStart) else { return false }
+                    if endPos > bodyStart && bytes[endPos - 1] == 0x2D { return false }
+                    var c = bodyStart
+                    while c + 1 < endPos {
+                        if bytes[c] == 0x2D && bytes[c + 1] == 0x2D { return false }
+                        c += 1
+                    }
                     index = endPos + 3
                     let nodeIdx = nodes.count
                     nodes.append(Node(payload: .comment(span: Span(start: start, end: index))))
@@ -293,14 +456,15 @@ enum FastXMLFormatter {
                 if index + 8 < count,
                    bytes[index + 2] == 0x5B, bytes[index + 3] == 0x43, bytes[index + 4] == 0x44,
                    bytes[index + 5] == 0x41, bytes[index + 6] == 0x54, bytes[index + 7] == 0x41,
-                   bytes[index + 8] == 0x5B { // <![CDATA[
+                   bytes[index + 8] == 0x5B {
+                    guard parentIdx != 0 else { return false }
                     let contentStart = index + 9
                     guard let endPos = findThreeBytes(0x5D, 0x5D, 0x3E, in: bytes, from: contentStart) else { return false }
                     var cdataWhitespaceOnly = true
                     var p = contentStart
                     while p < endPos {
                         let c = bytes[p]
-                        if c != 0x20 && c != 0x09 && c != 0x0A && c != 0x0D {
+                        if c != 0x20 && c != 0x09 && c != 0x0A {
                             cdataWhitespaceOnly = false
                             break
                         }
@@ -309,89 +473,69 @@ enum FastXMLFormatter {
                     index = endPos + 3
                     let nodeIdx = nodes.count
                     nodes.append(Node(payload: .cdata(span: Span(start: start, end: index), isWhitespaceOnly: cdataWhitespaceOnly)))
-                    // 与 Foundation XMLDocument（.nodePreserveCDATA 中 CDATA.kind == .text）完全对齐：
-                    // 非空白 CDATA 视为显著文本（构成混合内容需紧凑保留），纯空白 CDATA 在多行容器中剔除。
                     appendChild(nodeIdx, to: parentIdx, isStructured: false, isSignificantText: !cdataWhitespaceOnly)
                     continue
                 }
-                // DOCTYPE（已排除内部子集 '['）
-                var j = index + 2
-                var q: UInt8 = 0
-                var closed = false
-                while j < count {
-                    let c = bytes[j]
-                    if q != 0 {
-                        if c == q { q = 0 }
-                    } else if c == 0x22 || c == 0x27 {
-                        q = c
-                    } else if c == 0x3E {
-                        j += 1
-                        closed = true
-                        break
-                    }
-                    j += 1
-                }
-                guard closed else { return false }
-                let nodeIdx = nodes.count
-                nodes.append(Node(payload: .doctype(span: Span(start: start, end: j))))
-                appendChild(nodeIdx, to: parentIdx, isStructured: false, isSignificantText: false)
-                index = j
-                continue
+                return false
             }
 
-            // 开始标签或自闭合标签
             let nameStart = index + 1
-            var cursor = nameStart
-            while cursor < count {
-                let c = bytes[cursor]
-                if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x3E || c == 0x2F {
-                    break
-                }
+            guard nameStart < count, isXMLNameStart(bytes[nameStart]) else { return false }
+            var cursor = nameStart + 1
+            while cursor < count && isXMLNameChar(bytes[cursor]) {
                 cursor += 1
             }
-            guard cursor > nameStart else { return false }
             let nameSpan = Span(start: nameStart, end: cursor)
+            if parentIdx == 0 {
+                rootElementCount += 1
+                guard rootElementCount == 1 else { return false }
+            }
+            let newDepth = stack.count
+            guard newDepth <= XMLFormatting.maximumNestingDepth else { return false }
+
             let attrStart = attrs.count
             var isSelfClosing = false
+            var elementPrefixes: [(prefix: Span, uri: Span)] = []
 
             while cursor < count {
-                while cursor < count {
-                    let c = bytes[cursor]
-                    if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D {
-                        cursor += 1
-                    } else {
-                        break
-                    }
+                let wsStart = cursor
+                while cursor < count && (bytes[cursor] == 0x20 || bytes[cursor] == 0x09 || bytes[cursor] == 0x0A) {
+                    cursor += 1
                 }
                 guard cursor < count else { return false }
-                if bytes[cursor] == 0x3E { // >
+                if bytes[cursor] == 0x3E {
                     cursor += 1
                     break
                 }
-                if bytes[cursor] == 0x2F { // />
+                if bytes[cursor] == 0x2F {
                     guard cursor + 1 < count, bytes[cursor + 1] == 0x3E else { return false }
                     isSelfClosing = true
                     cursor += 2
                     break
                 }
+                guard cursor > wsStart else { return false }
 
-                // 解析属性名
                 let aNameStart = cursor
-                while cursor < count {
-                    let c = bytes[cursor]
-                    if c == 0x3D || c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D {
-                        break
-                    }
+                guard isXMLNameStart(bytes[aNameStart]) else { return false }
+                cursor += 1
+                while cursor < count && isXMLNameChar(bytes[cursor]) {
                     cursor += 1
                 }
                 let aNameEnd = cursor
-                guard aNameEnd > aNameStart else { return false }
-                while cursor < count, bytes[cursor] == 0x20 || bytes[cursor] == 0x09 || bytes[cursor] == 0x0A || bytes[cursor] == 0x0D {
+                let aNameSpan = Span(start: aNameStart, end: aNameEnd)
+
+                var dupIdx = attrStart
+                while dupIdx < attrs.count {
+                    if spansEqual(bytes, attrs[dupIdx].name, aNameSpan) { return false }
+                    dupIdx += 1
+                }
+
+                while cursor < count && (bytes[cursor] == 0x20 || bytes[cursor] == 0x09 || bytes[cursor] == 0x0A) {
                     cursor += 1
                 }
                 guard cursor < count, bytes[cursor] == 0x3D else { return false }
                 cursor += 1
-                while cursor < count, bytes[cursor] == 0x20 || bytes[cursor] == 0x09 || bytes[cursor] == 0x0A || bytes[cursor] == 0x0D {
+                while cursor < count && (bytes[cursor] == 0x20 || bytes[cursor] == 0x09 || bytes[cursor] == 0x0A) {
                     cursor += 1
                 }
                 guard cursor < count else { return false }
@@ -399,7 +543,27 @@ enum FastXMLFormatter {
                 guard quote == 0x22 || quote == 0x27 else { return false }
                 cursor += 1
                 let valStart = cursor
-                guard let valEnd = findByte(quote, in: bytes, from: cursor) else { return false }
+                var valScan = cursor
+                while valScan < count && bytes[valScan] != quote {
+                    let vc = bytes[valScan]
+                    if vc == 0x3C { return false }
+                    if vc == 0x26 {
+                        if quote == 0x27, valScan + 5 < count,
+                           bytes[valScan + 1] == 0x61, bytes[valScan + 2] == 0x70,
+                           bytes[valScan + 3] == 0x6F, bytes[valScan + 4] == 0x73,
+                           bytes[valScan + 5] == 0x3B {
+                            return false
+                        }
+                        guard let afterRef = isValidEntityRef(bytes, ampPos: valScan, limit: count) else {
+                            return false
+                        }
+                        valScan = afterRef
+                        continue
+                    }
+                    valScan += 1
+                }
+                guard valScan < count else { return false }
+                let valEnd = valScan
                 cursor = valEnd + 1
 
                 let aNameLen = aNameEnd - aNameStart
@@ -409,17 +573,58 @@ enum FastXMLFormatter {
                     && bytes[aNameStart + 2] == 0x6C
                     && bytes[aNameStart + 3] == 0x6E
                     && bytes[aNameStart + 4] == 0x73
-                // 单引号 xmlns 声明在 Foundation XMLDocument 下统一序列化为双引号，回退以保持逐字节自洽。
-                if isXMLNS && quote == 0x27 {
-                    return false
+                if isXMLNS {
+                    if quote == 0x27 { return false }
+                    if aNameLen > 5 {
+                        guard aNameLen > 6 else { return false }
+                        let pStart = aNameStart + 6
+                        let pSpan = Span(start: pStart, end: aNameEnd)
+                        guard valEnd > valStart else { return false }
+                        var pScan = pStart
+                        while pScan < aNameEnd {
+                            if bytes[pScan] == 0x3A { return false }
+                            pScan += 1
+                        }
+                        let pLen = aNameEnd - pStart
+                        if pLen == 5 && bytes[pStart] == 0x78 && bytes[pStart + 1] == 0x6D
+                            && bytes[pStart + 2] == 0x6C && bytes[pStart + 3] == 0x6E && bytes[pStart + 4] == 0x73 {
+                            return false
+                        }
+                        if pLen == 3 && bytes[pStart] == 0x78 && bytes[pStart + 1] == 0x6D && bytes[pStart + 2] == 0x6C {
+                            return false
+                        }
+                        elementPrefixes.append((prefix: pSpan, uri: Span(start: valStart, end: valEnd)))
+                    }
                 }
 
                 attrs.append(RawAttribute(
-                    name: Span(start: aNameStart, end: aNameEnd),
+                    name: aNameSpan,
                     quote: quote,
                     value: Span(start: valStart, end: valEnd),
                     isXMLNS: isXMLNS
                 ))
+            }
+
+            declaredPrefixes.append(elementPrefixes)
+            guard validateNamespacePrefix(of: nameSpan, isAttribute: false).valid else { return false }
+            var expandedAttrs: [(uri: Span, local: Span)] = []
+            var checkAttr = attrStart
+            while checkAttr < attrs.count {
+                if !attrs[checkAttr].isXMLNS {
+                    let check = validateNamespacePrefix(of: attrs[checkAttr].name, isAttribute: true)
+                    guard check.valid else { return false }
+                    if let uri = check.uri {
+                        for prev in expandedAttrs {
+                            let sameURI = (prev.uri.start == -1 && uri.start == -1)
+                                || (prev.uri.start >= 0 && uri.start >= 0 && spansEqual(bytes, prev.uri, uri))
+                            if sameURI && spansEqual(bytes, prev.local, check.local) {
+                                return false
+                            }
+                        }
+                        expandedAttrs.append((uri: uri, local: check.local))
+                    }
+                }
+                checkAttr += 1
             }
 
             let attrCount = attrs.count - attrStart
@@ -431,13 +636,15 @@ enum FastXMLFormatter {
                 isSelfClosing: isSelfClosing
             )))
             appendChild(nodeIdx, to: parentIdx, isStructured: true, isSignificantText: false)
-            if !isSelfClosing {
+            if isSelfClosing {
+                declaredPrefixes.removeLast()
+            } else {
                 stack.append(nodeIdx)
             }
             index = cursor
         }
 
-        return stack.count == 1
+        return stack.count == 1 && rootElementCount == 1
     }
 
     private static func renderElement(
@@ -477,7 +684,6 @@ enum FastXMLFormatter {
             return
         }
 
-        // 混合内容或无结构化子节点：原样紧凑输出全部子节点（保留内部文本空格），不插入缩进换行。
         let keepCompact = compactSubtree || !node.hasStructuredChild || (node.hasStructuredChild && node.hasSignificantText)
         if keepCompact {
             var childIdx = node.firstChild
@@ -498,7 +704,7 @@ enum FastXMLFormatter {
                     )
                 case .text(let span, _):
                     try writeTextSlice(bytes, span, out: &out)
-                case .cdata(let span, _), .comment(let span), .pi(let span), .doctype(let span):
+                case .cdata(let span, _), .comment(let span), .pi(let span):
                     try out.appendSlice(bytes, span)
                 }
                 childIdx = child.nextSibling
@@ -539,7 +745,7 @@ enum FastXMLFormatter {
                 if !minify && childIndent > 0 { try out.appendSpaces(childIndent) }
                 try writeTextSlice(bytes, span, out: &out)
                 wroteChild = true
-            case .cdata(let span, _), .comment(let span), .pi(let span), .doctype(let span):
+            case .cdata(let span, _), .comment(let span), .pi(let span):
                 if !minify && wroteChild { try out.appendByte(0x0A) }
                 if !minify && childIndent > 0 { try out.appendSpaces(childIndent) }
                 try out.appendSlice(bytes, span)
@@ -566,7 +772,7 @@ enum FastXMLFormatter {
         attrs: [RawAttribute],
         out: inout ByteOutput
     ) throws {
-        try out.appendByte(0x3C) // <
+        try out.appendByte(0x3C)
         try out.appendSlice(bytes, name)
 
         if attrCount > 0 {
@@ -582,7 +788,6 @@ enum FastXMLFormatter {
             }
 
             if hasXMLNS {
-                // 对齐 Foundation XMLDocument 序列化契约：xmlns 声明排在普通属性之前。
                 i = attrStart
                 while i < attrEnd {
                     if attrs[i].isXMLNS { try writeAttribute(attrs[i], bytes: bytes, out: &out) }
@@ -605,7 +810,7 @@ enum FastXMLFormatter {
         if selfClosing {
             try out.appendASCII("/>")
         } else {
-            try out.appendByte(0x3E) // >
+            try out.appendByte(0x3E)
         }
     }
 
@@ -616,7 +821,7 @@ enum FastXMLFormatter {
     ) throws {
         try out.appendByte(0x20)
         try out.appendSlice(bytes, attr.name)
-        try out.appendByte(0x3D) // =
+        try out.appendByte(0x3D)
         try out.appendByte(attr.quote)
 
         let start = attr.value.start
@@ -625,11 +830,11 @@ enum FastXMLFormatter {
         var i = start
         while i < end {
             let b = bytes[i]
-            if b == 0x3E { // > -> &gt;
+            if b == 0x3E {
                 if i > segStart { try out.appendSlice(bytes, Span(start: segStart, end: i)) }
                 try out.appendASCII("&gt;")
                 segStart = i + 1
-            } else if b == 0x09 || b == 0x0A { // XML 1.0 §3.3.3 字面量空白属性规范化为空格
+            } else if b == 0x09 || b == 0x0A {
                 if i > segStart { try out.appendSlice(bytes, Span(start: segStart, end: i)) }
                 try out.appendByte(0x20)
                 segStart = i + 1
@@ -642,7 +847,6 @@ enum FastXMLFormatter {
         try out.appendByte(attr.quote)
     }
 
-    /// 文本节点中的裸 `>` 统一转义为 `&gt;`，保持快路径与 Foundation fallback 逐字节一致。
     private static func writeTextSlice(
         _ bytes: [UInt8],
         _ span: Span,
@@ -652,7 +856,7 @@ enum FastXMLFormatter {
         var i = span.start
         let end = span.end
         while i < end {
-            if bytes[i] == 0x3E { // >
+            if bytes[i] == 0x3E {
                 if i > segStart { try out.appendSlice(bytes, Span(start: segStart, end: i)) }
                 try out.appendASCII("&gt;")
                 segStart = i + 1
@@ -664,8 +868,6 @@ enum FastXMLFormatter {
         }
     }
 
-    /// 文本节点是否完全由空白与 `&...;` 字符/实体引用构成（例如 `&#10;` / `&#32;`），
-    /// 此类文本解码后可能成为纯空白，交回 Foundation 精准处理。
     private static func mayContainOnlyWhitespaceAndCharRefs(_ bytes: [UInt8], start: Int, end: Int) -> Bool {
         var i = start
         while i < end {
@@ -674,7 +876,7 @@ enum FastXMLFormatter {
                 i += 1
                 continue
             }
-            if b == 0x26 { // &...;
+            if b == 0x26 {
                 var j = i + 1
                 while j < end && bytes[j] != 0x3B { j += 1 }
                 guard j < end else { return false }
@@ -684,17 +886,6 @@ enum FastXMLFormatter {
             return false
         }
         return true
-    }
-
-    @inline(__always)
-    private static func findByte(_ target: UInt8, in bytes: [UInt8], from start: Int) -> Int? {
-        var i = start
-        let count = bytes.count
-        while i < count {
-            if bytes[i] == target { return i }
-            i += 1
-        }
-        return nil
     }
 
     @inline(__always)
