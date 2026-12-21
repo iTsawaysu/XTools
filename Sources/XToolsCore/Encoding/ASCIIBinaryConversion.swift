@@ -35,44 +35,173 @@ public enum ASCIIBinaryConversion {
     }
 
     public static func validatedTextToASCII(_ input: String) throws -> String {
-        var values: [String] = []
-        values.reserveCapacity(input.unicodeScalars.count)
-
-        for scalar in input.unicodeScalars {
-            guard scalar.value <= 0x7F else {
-                throw ConversionError.nonASCIIText
+        guard !input.isEmpty else { return "" }
+        var mutable = input
+        return try mutable.withUTF8 { bytes in
+            let count = bytes.count
+            var totalLen = count - 1
+            for i in 0..<count {
+                let b = bytes[i]
+                guard b <= 0x7F else { throw ConversionError.nonASCIIText }
+                if b >= 100 {
+                    totalLen += 3
+                } else if b >= 10 {
+                    totalLen += 2
+                } else {
+                    totalLen += 1
+                }
             }
-            values.append(String(scalar.value))
+            return String(unsafeUninitializedCapacity: totalLen) { out in
+                var pos = 0
+                for i in 0..<count {
+                    if i > 0 {
+                        out[pos] = 0x20
+                        pos += 1
+                    }
+                    let b = bytes[i]
+                    if b >= 100 {
+                        out[pos] = 0x31
+                        let rem = b - 100
+                        out[pos + 1] = 0x30 &+ (rem / 10)
+                        out[pos + 2] = 0x30 &+ (rem % 10)
+                        pos += 3
+                    } else if b >= 10 {
+                        out[pos] = 0x30 &+ (b / 10)
+                        out[pos + 1] = 0x30 &+ (b % 10)
+                        pos += 2
+                    } else {
+                        out[pos] = 0x30 &+ b
+                        pos += 1
+                    }
+                }
+                return pos
+            }
         }
-        return values.joined(separator: " ")
     }
 
     public static func validatedASCIIToText(_ input: String) throws -> String {
+        var mutable = input
+        let asciiResult: String? = try mutable.withUTF8 { bytes -> String? in
+            let count = bytes.count
+            var out: [UInt8] = []
+            out.reserveCapacity(count / 3 + 1)
+            var i = 0
+            while i < count {
+                let b = bytes[i]
+                if b == 0x20 || b == 0x2C || (b >= 0x09 && b <= 0x0D) {
+                    i += 1
+                    continue
+                }
+                if b >= 0x80 {
+                    return nil
+                }
+                var value = 0
+                var overflow = false
+                var sawDigit = false
+                while i < count {
+                    let c = bytes[i]
+                    if c == 0x20 || c == 0x2C || (c >= 0x09 && c <= 0x0D) {
+                        break
+                    }
+                    if c >= 0x80 {
+                        return nil
+                    }
+                    guard c >= 0x30 && c <= 0x39 else {
+                        throw ConversionError.invalidASCIIToken
+                    }
+                    sawDigit = true
+                    if !overflow {
+                        value = value * 10 + Int(c - 0x30)
+                        if value > 0x7F {
+                            overflow = true
+                        }
+                    }
+                    i += 1
+                }
+                if sawDigit {
+                    guard !overflow, value <= 0x7F else {
+                        throw ConversionError.asciiOutOfRange
+                    }
+                    out.append(UInt8(value))
+                }
+            }
+            guard !out.isEmpty else {
+                throw ConversionError.emptyASCIIInput
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
+        if let asciiResult { return asciiResult }
+        return try validatedASCIIToTextUnicode(input)
+    }
+
+    private static func validatedASCIIToTextUnicode(_ input: String) throws -> String {
         let tokens = input.split { character in
             character.isWhitespace || character == ","
         }
         guard !tokens.isEmpty else {
             throw ConversionError.emptyASCIIInput
         }
-
-        var output = ""
-        output.reserveCapacity(tokens.count)
-
+        var out: [UInt8] = []
+        out.reserveCapacity(tokens.count)
         for token in tokens {
-            guard token.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else {
-                throw ConversionError.invalidASCIIToken
+            var value = 0
+            var overflow = false
+            for b in token.utf8 {
+                guard b >= 0x30 && b <= 0x39 else {
+                    throw ConversionError.invalidASCIIToken
+                }
+                if !overflow {
+                    value = value * 10 + Int(b - 0x30)
+                    if value > 0x7F { overflow = true }
+                }
             }
-            guard let value = UInt32(String(token)), value <= 0x7F,
-                  let scalar = UnicodeScalar(value) else {
+            guard !overflow, value <= 0x7F else {
                 throw ConversionError.asciiOutOfRange
             }
-            output.unicodeScalars.append(scalar)
+            out.append(UInt8(value))
         }
-
-        return output
+        return String(decoding: out, as: UTF8.self)
     }
 
     public static func validatedBinaryToText(_ input: String) throws -> String {
+        var mutable = input
+        let fastResult: String? = try mutable.withUTF8 { bytes -> String? in
+            let count = bytes.count
+            var out: [UInt8] = []
+            out.reserveCapacity(count / 8)
+            var currentByte: UInt8 = 0
+            var bitCount = 0
+            var i = 0
+            while i < count {
+                let b = bytes[i]
+                if b == 0x30 || b == 0x31 {
+                    currentByte = (currentByte << 1) | (b & 1)
+                    bitCount += 1
+                    if bitCount == 8 {
+                        out.append(currentByte)
+                        currentByte = 0
+                        bitCount = 0
+                    }
+                    i += 1
+                } else if b == 0x20 || b == 0x2C || (b >= 0x09 && b <= 0x0D) {
+                    i += 1
+                } else if b >= 0x80 {
+                    return nil
+                } else {
+                    throw ConversionError.invalidBinaryCharacter
+                }
+            }
+            guard bitCount == 0 else { throw ConversionError.incompleteBinaryByte }
+            guard let text = String(bytes: out, encoding: .utf8) else {
+                throw ConversionError.invalidUTF8
+            }
+            return text
+        }
+        if let fastResult { return fastResult }
+        return try validatedBinaryToTextUnicode(input)
+    }
+
+    private static func validatedBinaryToTextUnicode(_ input: String) throws -> String {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(input.utf8.count / 8)
         var byte: UInt8 = 0
@@ -90,7 +219,7 @@ public enum ASCIIBinaryConversion {
             }
         }
         guard bitCount == 0 else { throw ConversionError.incompleteBinaryByte }
-        guard let text = String(data: Data(bytes), encoding: .utf8) else {
+        guard let text = String(bytes: bytes, encoding: .utf8) else {
             throw ConversionError.invalidUTF8
         }
         return text
