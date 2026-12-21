@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import Yams
 @testable import XToolsCore
 
 struct DockerConversionReliabilityTests {
@@ -248,7 +247,7 @@ struct DockerConversionReliabilityTests {
     }
 
     private static func service(in yaml: String) throws -> [String: Any] {
-        let root = try #require(Yams.load(yaml: yaml) as? [String: Any])
+        let root = try #require(TestYAMLHelper.load(yaml: yaml) as? [String: Any])
         let services = try #require(root["services"] as? [String: Any])
         return try #require(services.values.first as? [String: Any])
     }

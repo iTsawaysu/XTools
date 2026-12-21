@@ -52,10 +52,69 @@ public enum JSONFormatting {
         guard text.utf8.count <= StructuredTextExecution.maximumInputBytes else {
             return false
         }
-        var mutable = text
-        return mutable.withUTF8 { bytes in
-            var validator = FastJSONValidator(bytes: bytes, maximumDepth: maximumDepth)
-            return validator.validate()
+        return RustCoreBridge.jsonValidate(text, maxDepth: maximumDepth)
+    }
+
+    private static func rustFormatResult(
+        _ text: String,
+        sortKeys: Bool,
+        sortArrays: Bool,
+        indentWidth: Int,
+        compact: Bool
+    ) throws -> FormattingResult? {
+        let res = RustCoreBridge.jsonFormat(
+            text,
+            indent: indentWidth,
+            sortKeys: sortKeys,
+            sortArrays: sortArrays,
+            compact: compact
+        )
+        if res.code == -1 {
+            throw CancellationError()
+        }
+        guard res.code == 0 else {
+            return nil
+        }
+        let data = res.payload
+        guard data.count >= 8 else { return nil }
+        return try data.withUnsafeBytes { raw -> FormattingResult? in
+            var off = 0
+            guard off + 4 <= raw.count else { return nil }
+            let dupCount = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+            off += 4
+            var dups: [String] = []
+            dups.reserveCapacity(dupCount)
+            for _ in 0..<dupCount {
+                guard off + 4 <= raw.count else { return nil }
+                let dLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+                off += 4
+                guard off + dLen <= raw.count else { return nil }
+                let bytes = UnsafeBufferPointer(
+                    start: raw.baseAddress!.advanced(by: off).assumingMemoryBound(to: UInt8.self),
+                    count: dLen
+                )
+                dups.append(String(decoding: bytes, as: UTF8.self))
+                off += dLen
+            }
+            guard off + 4 <= raw.count else { return nil }
+            let outLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+            off += 4
+            guard off + outLen <= raw.count else { return nil }
+            guard outLen <= StructuredTextExecution.outputByteLimit else {
+                throw StructuredTextResourceError(format: "JSON", reason: "格式化结果超过处理容量上限")
+            }
+            let outBytes = UnsafeBufferPointer(
+                start: raw.baseAddress!.advanced(by: off).assumingMemoryBound(to: UInt8.self),
+                count: outLen
+            )
+            let rendered = String(decoding: outBytes, as: UTF8.self)
+            let uniqueDups = uniqueDuplicateKeys(dups)
+            return FormattingResult(
+                text: rendered,
+                warning: duplicateKeyWarning(from: uniqueDups),
+                duplicateKeys: uniqueDups,
+                exactTextIdentity: ExactUTF8Identity(rendered)
+            )
         }
     }
 
@@ -79,34 +138,21 @@ public enum JSONFormatting {
         try StructuredTextExecution.validateInput(text, format: "JSON")
         let normalizedIndent = max(0, indentWidth)
         try StructuredTextExecution.validateIndent(normalizedIndent, format: "JSON")
-        if !sortKeys && !sortArrays {
-            parserDidStart?()
+        parserDidStart?()
+        try StructuredTextExecution.checkCancellation()
+        if let rustResult = try rustFormatResult(
+            text,
+            sortKeys: sortKeys,
+            sortArrays: sortArrays,
+            indentWidth: normalizedIndent,
+            compact: false
+        ) {
             try StructuredTextExecution.checkCancellation()
-            if let fast = try FastJSONStreamingFormatter.format(
-                text,
-                indentWidth: normalizedIndent,
-                compact: false
-            ) {
-                return fast
-            }
-            var parser = OrderedJSONParser(text)
-            let document = try parser.parse()
-            let duplicateKeys = uniqueDuplicateKeys(document.duplicateKeys)
-            let rendered = try render(
-                document.value,
-                sortKeys: false,
-                sortArrays: false,
-                indentWidth: normalizedIndent,
-                level: 0
-            )
-            return FormattingResult(
-                text: rendered,
-                warning: duplicateKeyWarning(from: duplicateKeys),
-                duplicateKeys: duplicateKeys,
-                exactTextIdentity: ExactUTF8Identity(rendered)
-            )
+            return rustResult
         }
-        let document = try parseOrderedJSON(text, parserDidStart: parserDidStart)
+        // Fallback to OrderedJSONParser on syntax error for rich Chinese diagnostic reporting
+        var parser = OrderedJSONParser(text)
+        let document = try parser.parse()
         let duplicateKeys = uniqueDuplicateKeys(document.duplicateKeys)
         let rendered = try render(
             document.value,
@@ -125,15 +171,20 @@ public enum JSONFormatting {
 
     public static func minifyResult(_ text: String, sortKeys: Bool = false, sortArrays: Bool = false) throws -> FormattingResult {
         try StructuredTextExecution.validateInput(text, format: "JSON")
-        if !sortKeys && !sortArrays {
+        try StructuredTextExecution.checkCancellation()
+        if !sortKeys && !sortArrays,
+           let fast = try FastJSONStreamingFormatter.format(text, indentWidth: 0, compact: true) {
+            return fast
+        }
+        if let rustResult = try rustFormatResult(
+            text,
+            sortKeys: sortKeys,
+            sortArrays: sortArrays,
+            indentWidth: 0,
+            compact: true
+        ) {
             try StructuredTextExecution.checkCancellation()
-            if let fast = try FastJSONStreamingFormatter.format(
-                text,
-                indentWidth: 0,
-                compact: true
-            ) {
-                return fast
-            }
+            return rustResult
         }
         let document = try parseOrderedJSON(text, parserDidStart: nil)
         let duplicateKeys = uniqueDuplicateKeys(document.duplicateKeys)

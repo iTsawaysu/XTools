@@ -10,22 +10,26 @@ let package = Package(
         .executable(name: "XTools", targets: ["XTools"])
     ],
     dependencies: [
-        .package(url: "https://github.com/jpsim/Yams.git", from: "5.1.3"),
         .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0")
     ],
     targets: [
+        .target(
+            name: "CXToolsCore",
+            path: "Sources/CXToolsCore"
+        ),
         .target(name: "EmojiModel"),
         .target(
             name: "XToolsCore",
             dependencies: [
                 "EmojiModel",
-                .product(name: "Yams", package: "Yams")
+                "CXToolsCore"
             ],
             resources: [
                 .process("Resources")
             ],
             linkerSettings: [
-                .linkedLibrary("icucore")
+                .linkedLibrary("icucore"),
+                .unsafeFlags(["-LCoreRust/lib", "-lxtools_core_rs"])
             ],
             plugins: ["CompileEmoji"]
         ),
@@ -38,6 +42,9 @@ let package = Package(
             ],
             resources: [
                 .process("Resources")
+            ],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-dead_strip"])
             ]
         ),
         .executableTarget(

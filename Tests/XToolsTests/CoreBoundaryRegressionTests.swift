@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import Testing
-import Yams
 @testable import XToolsCore
 
 struct CoreBoundaryRegressionTests {
@@ -121,7 +120,7 @@ struct CoreBoundaryRegressionTests {
         let input = "value: \"line \\\n  &literal *literal\"\n"
         for sort in [false, true] {
             let output = try YAMLPrettifier.formatValidated(input, options: .init(indent: 4, sortKeys: sort))
-            let value = try #require(Yams.load(yaml: output) as? [String: String])
+            let value = try #require(TestYAMLHelper.load(yaml: output) as? [String: String])
             #expect(value["value"] == "line &literal *literal")
         }
         let unusedAnchor = "value: &anchor \"text\"\n"
@@ -133,10 +132,10 @@ struct CoreBoundaryRegressionTests {
     @Test func yamlCommentIndentationPreservesBlockScalarValuesAndSiblings() throws {
         for indicator in ["|", "|-", "|+", ">-", "|2-"] {
             let input = "# retain\nroot:\n  text: \(indicator)\n    hello\n      indented\n\n  sibling: value\n"
-            let before = try #require(Yams.load(yaml: input) as? NSDictionary)
+            let before = try #require(TestYAMLHelper.load(yaml: input) as? NSDictionary)
             for indent in [1, 4] {
                 let output = try YAMLPrettifier.formatValidated(input, options: .init(indent: indent))
-                let after = try #require(Yams.load(yaml: output) as? NSDictionary)
+                let after = try #require(TestYAMLHelper.load(yaml: output) as? NSDictionary)
                 #expect(before == after)
                 #expect(output.contains("# retain"))
                 #expect(output.contains(String(repeating: " ", count: indent) + "sibling: value"))
@@ -149,11 +148,11 @@ struct CoreBoundaryRegressionTests {
             "# comment\n- text: |\n    hello\n  sibling: value\n",
             "# comment\nroot:\n  - text: |2-\n      hello\n    sibling: value\n"
         ] {
-            let parsedBefore = try Yams.load(yaml: input)
+            let parsedBefore = try TestYAMLHelper.load(yaml: input)
             let before = try #require(parsedBefore)
             for indent in [1, 4] {
                 let output = try YAMLPrettifier.formatValidated(input, options: .init(indent: indent))
-                let parsedAfter = try Yams.load(yaml: output)
+                let parsedAfter = try TestYAMLHelper.load(yaml: output)
                 let after = try #require(parsedAfter)
                 #expect(NSDictionary(dictionary: ["value": before]) == NSDictionary(dictionary: ["value": after]))
                 #expect(output.contains("sibling: value"))

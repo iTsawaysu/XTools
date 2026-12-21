@@ -1,5 +1,4 @@
 import Testing
-import Yams
 @testable import XToolsCore
 
 struct DockerRunToDockerComposeServiceTests {
@@ -757,7 +756,7 @@ struct DockerRunToDockerComposeServiceTests {
         let result = try DockerRunToDockerComposeService.convert(
             "docker run --ulimit nofile=\(value) alpine"
         )
-        let document = try Yams.load(yaml: result.yaml)
+        let document = try TestYAMLHelper.load(yaml: result.yaml)
         let root = try #require(document as? [String: Any])
         let services = try #require(root["services"] as? [String: Any])
         let service = try #require(services["alpine"] as? [String: Any])
