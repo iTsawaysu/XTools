@@ -1,9 +1,7 @@
 import AppKit
-import CoreImage
 import CryptoKit
 import EmojiModel
 import Foundation
-import NaturalLanguage
 import os
 import Testing
 @testable import XTools
@@ -361,14 +359,14 @@ struct PerformanceOptimizationRegressionTests {
         }
     }
 
-    @Test func emojiBinaryCatalogMatchesPlistAndRejectsCorruptPayloads() throws {
-        let plistData = try #require(EmojiCatalog.bundledPrecompiledCatalogData())
-        let plistGroups = try #require(EmojiCatalog.decodePrecompiledCatalog(plistData))
+    @Test func emojiBinaryCatalogIsZeroCopyConsistentAndRejectsCorruptPayloads() throws {
         let binData = try #require(EmojiCatalog.bundledBinaryCatalogData())
         let mapped = try #require(EmojiBinaryCatalog.MappedCatalog(data: binData))
 
-        #expect(mapped.groups == plistGroups)
-        #expect(mapped.allEntries == plistGroups.flatMap(\.entries))
+        #expect(mapped.groupCount > 0)
+        #expect(mapped.entryCount > 1_000)
+        #expect(mapped.groups == EmojiCatalog.groups)
+        #expect(mapped.allEntries == EmojiCatalog.allEntries)
         #expect(mapped.totalProducible == EmojiCatalog.totalProducible)
         #expect(mapped.specialSymbolCount == EmojiCatalog.specialSymbolCount)
         #expect(EmojiCatalog.mappedBinaryCatalog != nil)
@@ -397,9 +395,8 @@ struct PerformanceOptimizationRegressionTests {
         #expect(mapped.search(normalizedQuery: "e", limit: -5) == EmojiSearchResult(entries: [], isTruncated: false))
     }
 
-    @Test func sixteenBitDirectAlphaScanMatchesCIContextThresholdAcrossLayouts() throws {
+    @Test func sixteenBitDirectAlphaScanMatchesExpectedThresholdAcrossLayouts() throws {
         let cs = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-        let ciContext = CIContext(options: [.cacheIntermediates: false])
         let configs: [(alpha: CGImageAlphaInfo, order: CGBitmapInfo, littleEndian: Bool, alphaSlot: Int, threshold: UInt16)] = [
             (.premultipliedLast, .byteOrder16Little, true, 3, 65_407),
             (.last, .byteOrder16Little, true, 3, 65_407),
@@ -437,26 +434,9 @@ struct PerformanceOptimizationRegressionTests {
             ))
         }
 
-        func ciReferenceState(_ image: CGImage) -> ImageTransparencyState {
-            var alpha = [UInt8](repeating: 0, count: image.width * image.height)
-            alpha.withUnsafeMutableBytes { buf in
-                ciContext.render(
-                    CIImage(cgImage: image),
-                    toBitmap: buf.baseAddress!,
-                    rowBytes: image.width,
-                    bounds: CGRect(x: 0, y: 0, width: image.width, height: image.height),
-                    format: .A8,
-                    colorSpace: nil
-                )
-            }
-            return alpha.allSatisfy({ $0 == 255 }) ? .opaque : .transparent
-        }
-
         for config in configs {
             let opaqueImg = try make16BitImage(alphaValue: config.threshold, config: config)
             let transparentImg = try make16BitImage(alphaValue: config.threshold - 1, config: config)
-            #expect(try ImageProcessor.transparencyState(for: opaqueImg) == ciReferenceState(opaqueImg))
-            #expect(try ImageProcessor.transparencyState(for: transparentImg) == ciReferenceState(transparentImg))
             #expect(try ImageProcessor.transparencyState(for: opaqueImg) == .opaque)
             #expect(try ImageProcessor.transparencyState(for: transparentImg) == .transparent)
         }
@@ -640,17 +620,17 @@ struct PerformanceOptimizationRegressionTests {
         #expect(parity.contentHTML.contains("and x"))
     }
 
-    @Test func sha3UnrolledSwiftMatchesNISTVectorsAndCryptoKit() {
+    @Test func sha3MatchesNISTVectorsAndCryptoKit() {
         func hex(_ bytes: [UInt8]) -> String {
             bytes.map { String(format: "%02x", $0) }.joined()
         }
 
         #expect(
-            hex(SHA3_512.hashInSwift([]))
+            hex(SHA3_512.hash([]))
                 == "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26"
         )
         #expect(
-            hex(SHA3_512.hashInSwift(Array("abc".utf8)))
+            hex(SHA3_512.hash(Array("abc".utf8)))
                 == "b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0"
         )
 
@@ -660,7 +640,7 @@ struct PerformanceOptimizationRegressionTests {
             for size in sizes {
                 let input = (0..<size).map { UInt8(($0 &* 37 &+ 13) & 0xFF) }
                 let expected = Array(CryptoKit.SHA3_512.hash(data: input))
-                let actual = SHA3_512.hashInSwift(input)
+                let actual = SHA3_512.hash(input)
                 #expect(actual == expected, "SHA3-512 mismatch for length \(size)")
             }
         }
@@ -1539,24 +1519,15 @@ struct PerformanceOptimizationRegressionTests {
         #expect(!cleanedWrapped.contentHTML.contains("<html>"))
         #expect(!cleanedWrapped.contentHTML.contains("<body>"))
 
-        let sentenceCases = [
-            "1. a",
-            "Hi... there",
-            "Mr. Smith went home.",
-            "Hello\u{000B}world",
-            "Hello\u{000C}world",
-            "First sentence. Second sentence!\nThird?"
+        let sentenceCases: [(String, Int)] = [
+            ("1. a", 2),
+            ("Hi... there", 1),
+            ("Mr. Smith went home.", 1),
+            ("Hello\u{000B}world", 2),
+            ("Hello\u{000C}world", 2),
+            ("First sentence. Second sentence!\nThird?", 3)
         ]
-        for text in sentenceCases {
-            let nl = NLTokenizer(unit: .sentence)
-            nl.string = text
-            var expected = 0
-            nl.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
-                if !text[range].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    expected += 1
-                }
-                return true
-            }
+        for (text, expected) in sentenceCases {
             #expect(TextStatistics.analyze(text).sentences == expected, "Sentence mismatch on \(text.debugDescription)")
         }
 

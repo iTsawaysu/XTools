@@ -1,13 +1,15 @@
 import CryptoKit
+import EmojiModel
 import Foundation
 import XToolsCore
 import EmojiCatalogCompiler
 import Testing
 
 struct EmojiCategorizationTests {
-    @Test func bundledPrecompiledCatalogMatchesSourceOfTruth() throws {
-        let data = try #require(EmojiCatalog.bundledPrecompiledCatalogData())
-        let decoded = try #require(EmojiCatalog.decodePrecompiledCatalog(data))
+    @Test func bundledBinaryCatalogMatchesSourceOfTruth() throws {
+        let data = try #require(EmojiCatalog.bundledBinaryCatalogData())
+        let mapped = try #require(EmojiBinaryCatalog.MappedCatalog(data: data))
+        let decoded = mapped.groups
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -48,19 +50,12 @@ struct EmojiCategorizationTests {
 
     @Test func invalidPrecompiledCatalogsAreRejectedForSourceFallback() throws {
         #expect(EmojiCatalog.decodePrecompiledCatalog(Data("not a plist".utf8)) == nil)
+        #expect(EmojiBinaryCatalog.MappedCatalog(data: Data("not a bin".utf8)) == nil)
 
-        let data = try #require(EmojiCatalog.bundledPrecompiledCatalogData())
-        var propertyList = try #require(
-            PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        )
-        propertyList["schemaVersion"] = -1
-        let mismatched = try PropertyListSerialization.data(
-            fromPropertyList: propertyList,
-            format: .binary,
-            options: 0
-        )
-
-        #expect(EmojiCatalog.decodePrecompiledCatalog(mismatched) == nil)
+        let original = try #require(EmojiCatalog.bundledBinaryCatalogData())
+        var badBytes = Array(original)
+        badBytes[4] = 99
+        #expect(EmojiBinaryCatalog.MappedCatalog(data: Data(badBytes)) == nil)
     }
 
     @Test func groupedCatalogReadsLegacyEntriesAndEncodesSectionEntriesOnce() throws {
