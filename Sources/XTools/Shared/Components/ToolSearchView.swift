@@ -131,7 +131,7 @@ final class ToolSearchView: ToolInputView {
         }
         super.init(placeholder, field: field, maxWidth: maxWidth, onChange: onChange)
         field.contentInsets = .init(leading: 32, trailing: 40)
-        glass.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        glass.image = LucideIconRenderer.templateImage(symbol: "magnifyingglass", pointSize: ToolMetrics.IconSize.small)
         glass.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.small, weight: .medium)
         glass.contentTintColor = ToolPalette.textSecondary
         glass.setAccessibilityElement(false)

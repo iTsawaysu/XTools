@@ -29,19 +29,43 @@ extension NSTextField {
 
 class ToolSurface: NSView {
     override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
     var fill: NSColor = .clear { didSet { needsDisplay = true } }
     var stroke: NSColor = .clear { didSet { needsDisplay = true } }
+    var restingHairline: NSColor? = nil { didSet { needsDisplay = true } }
     var strokeWidth: CGFloat = 0.5 { didSet { needsDisplay = true } }
     var radius: CGFloat = 0 { didSet { needsDisplay = true } }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let inset = strokeWidth / 2
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: radius, yRadius: radius)
-        fill.setFill()
-        path.fill()
-        stroke.setStroke()
-        path.lineWidth = strokeWidth
-        path.stroke()
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        var bg: CGColor?
+        var border: CGColor?
+        var width: CGFloat = 0
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            bg = fill == .clear ? nil : fill.cgColor
+            if stroke != .clear && strokeWidth > 0 {
+                border = stroke.cgColor
+                width = strokeWidth
+            } else if let hairline = restingHairline {
+                border = hairline.cgColor
+                width = ToolMetrics.BorderWidth.hairline
+            }
+        }
+        layer.backgroundColor = bg
+        layer.borderColor = border
+        layer.borderWidth = width
+        layer.cornerRadius = radius
+        layer.cornerCurve = .continuous
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -84,6 +108,7 @@ final class ToolPageView: ToolSurface {
     private let header = ToolSurface()
     private let titleLabel: NSTextField
     private let subtitleLabel: NSTextField
+    private var headerAccessory: NSView?
     private let chrome: IndexPageChrome
     private(set) var scrollView: NSScrollView?
     private var scrollerArrival: Task<Void, Never>?
@@ -157,6 +182,15 @@ final class ToolPageView: ToolSurface {
         needsLayout = true
     }
 
+    func setHeaderAccessory(_ accessory: NSView?) {
+        headerAccessory?.removeFromSuperview()
+        headerAccessory = accessory
+        if let accessory {
+            header.addSubview(accessory)
+        }
+        needsLayout = true
+    }
+
     func setSectionHeight(_ section: NSView, height: CGFloat) {
         guard let index = sections.firstIndex(where: { $0.view === section }),
               sections[index].height != height else { return }
@@ -179,14 +213,40 @@ final class ToolPageView: ToolSurface {
         let width = max(0, viewportWidth - 2 * x)
         let leading = chrome.headerLeadingPadding
         let titleHeight = titleLabel.toolFittingSize.height
-        let subtitleWidth = min(720, max(0, width - leading))
+        let accessorySize = headerAccessory?.intrinsicContentSize ?? .zero
+        let accessoryReservedWidth = (headerAccessory != nil && accessorySize.width > 0 && width > accessorySize.width + 240)
+            ? accessorySize.width + 16 : 0
+        let textColumnWidth = max(0, width - leading - accessoryReservedWidth)
+        let subtitleWidth = min(720, textColumnWidth)
         subtitleLabel.preferredMaxLayoutWidth = subtitleWidth
         let subtitleHeight = subtitleLabel.cell?.cellSize(
             forBounds: NSRect(x: 0, y: 0, width: subtitleWidth, height: .greatestFiniteMagnitude)
         ).height ?? subtitleLabel.toolFittingSize.height
-        let headerHeight = titleHeight + 4 + subtitleHeight
+        let textBlockHeight = titleHeight + 4 + subtitleHeight
+        let headerHeight: CGFloat
+        if let headerAccessory, accessorySize.width > 0 {
+            if accessoryReservedWidth > 0 {
+                headerHeight = max(textBlockHeight, accessorySize.height)
+                headerAccessory.frame = CGRect(
+                    x: width - accessorySize.width,
+                    y: (headerHeight - accessorySize.height) / 2,
+                    width: accessorySize.width,
+                    height: accessorySize.height
+                )
+            } else {
+                headerHeight = textBlockHeight + 10 + accessorySize.height
+                headerAccessory.frame = CGRect(
+                    x: leading,
+                    y: textBlockHeight + 10,
+                    width: min(width - leading, accessorySize.width),
+                    height: accessorySize.height
+                )
+            }
+        } else {
+            headerHeight = textBlockHeight
+        }
         header.frame = CGRect(x: x, y: chrome.topPadding, width: width, height: headerHeight)
-        titleLabel.frame = CGRect(x: leading, y: 0, width: max(0, width - leading), height: titleHeight)
+        titleLabel.frame = CGRect(x: leading, y: 0, width: textColumnWidth, height: titleHeight)
         subtitleLabel.frame = CGRect(x: leading, y: titleHeight + 4, width: subtitleWidth, height: subtitleHeight)
         var y = header.frame.maxY + chrome.headerBottomPadding
         let sizes = sections.map { section in
@@ -222,6 +282,7 @@ final class ToolPanelView: ToolSurface {
         fill = ToolPalette.panelBackground
         stroke = .clear
         strokeWidth = 0
+        restingHairline = ToolPalette.border
         radius = IndexPanelMetrics.cornerRadius
         addSubview(titleLabel)
         addSubview(content)
@@ -275,8 +336,20 @@ final class ToolButtonStrip: ToolSurface {
     }
 }
 
+private final class LayerOnlyButtonCell: NSButtonCell {
+    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {}
+}
+
 final class ToolActionButton: NSButton {
     enum Style { case primary, secondary, quiet, icon, badge, segment, snippet }
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override class var cellClass: AnyClass? {
+        get { LayerOnlyButtonCell.self }
+        set {}
+    }
+
     private let style: Style
     private let performAction: () -> Void
     private var hover: NSTrackingArea?
@@ -296,6 +369,22 @@ final class ToolActionButton: NSButton {
             needsDisplay = true
         }
     }
+    override var isEnabled: Bool {
+        didSet { needsDisplay = true }
+    }
+    override var state: NSControl.StateValue {
+        didSet { needsDisplay = true }
+    }
+    override var title: String {
+        didSet {
+            titleField.stringValue = title
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+    override var contentTintColor: NSColor? {
+        didSet { needsDisplay = true }
+    }
     private weak var page: ToolPageView?
     var isLive: Bool { window != nil && (page?.isLive ?? true) }
     var onPark: (() -> Void)?
@@ -304,16 +393,33 @@ final class ToolActionButton: NSButton {
     private var originalHelp: String?
     private var progress: NSProgressIndicator?
 
+    private var symbolName: String? {
+        didSet {
+            if let symbolName {
+                iconView.symbolName = symbolName
+                iconView.isHidden = progress != nil
+            } else {
+                iconView.symbolName = ""
+                iconView.isHidden = true
+            }
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+    private let iconView = LucideIconView(size: 13)
+    private let titleField = NSTextField.toolLabel("", font: ToolFonts.buttonSmall, color: ToolPalette.textPrimary)
+    private let keycapView: AppKitKeycapView?
+
     private let keycap: String?
     private var keycapWidth: CGFloat {
-        guard let keycap else { return 0 }
-        let label = AppKitKeycap.spacedLabel(keycap) as NSString
-        return ceil(label.size(withAttributes: [.font: ToolFonts.keycap]).width) + 14
+        guard let keycapView else { return 0 }
+        return keycapView.intrinsicContentSize.width
     }
 
     init(_ title: String, symbol: String? = nil, style: Style, keycap: String? = nil, action: @escaping () -> Void) {
         self.keycap = keycap
         self.style = style
+        self.keycapView = keycap.map { AppKitKeycapView($0, onAccent: style == .primary) }
         performAction = action
         super.init(frame: .zero)
         self.title = title
@@ -331,11 +437,29 @@ final class ToolActionButton: NSButton {
         case .primary: font = ToolFonts.bodyMedium()
         case .icon, .secondary, .quiet: font = ToolFonts.buttonSmall
         }
+        titleField.font = font
+        titleField.stringValue = title
+        titleField.setAccessibilityElement(false)
+        iconView.setAccessibilityElement(false)
+        iconView.pointSize = style == .icon ? 14 : 12.5
+        addSubview(iconView)
+        if style != .icon {
+            addSubview(titleField)
+        }
+        if let keycapView {
+            keycapView.setAccessibilityElement(false)
+            addSubview(keycapView)
+        }
         if let symbol {
-            image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            symbolName = symbol
+            iconView.symbolName = symbol
+            iconView.isHidden = false
             imagePosition = style == .icon ? .imageOnly : .imageLeading
+        } else {
+            iconView.isHidden = true
         }
         setActionLabel(title)
+        needsDisplay = true
     }
 
     @available(*, unavailable)
@@ -375,12 +499,15 @@ final class ToolActionButton: NSButton {
             spinner.setAccessibilityElement(false)
             addSubview(spinner)
             progress = spinner
+            iconView.isHidden = true
             needsLayout = true
             needsDisplay = true
         } else if !busy, let progress {
             progress.stopAnimation(nil)
             progress.removeFromSuperview()
             self.progress = nil
+            iconView.isHidden = symbolName == nil
+            needsLayout = true
             needsDisplay = true
         }
         if originalLabel != nil {
@@ -393,10 +520,31 @@ final class ToolActionButton: NSButton {
 
     override func layout() {
         super.layout()
-        guard let progress else { return }
-        let width = (title as NSString).size(withAttributes: [.font: font ?? ToolFonts.buttonSmall]).width
-        let x = style == .icon ? bounds.midX - 7 : (bounds.width - width - 18) / 2
-        progress.frame = NSRect(x: x, y: bounds.midY - 7, width: 14, height: 14)
+        let hasIcon = symbolName != nil && progress == nil
+        if style == .icon {
+            let side = iconView.pointSize
+            iconView.frame = NSRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+            progress?.frame = NSRect(x: bounds.midX - 7, y: bounds.midY - 7, width: 14, height: 14)
+            return
+        }
+        let textSize = titleField.toolFittingSize
+        let iconSpace: CGFloat = (symbolName != nil || progress != nil) ? 18 : 0
+        let trailing: CGFloat = keycapView == nil ? 0 : keycapWidth + 8
+        let totalWidth = iconSpace + textSize.width + trailing
+        var x = max(6, (bounds.width - totalWidth) / 2)
+        if let progress {
+            progress.frame = NSRect(x: x, y: bounds.midY - 7, width: 14, height: 14)
+            x += 18
+        } else if hasIcon {
+            let side = iconView.pointSize
+            iconView.frame = NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side)
+            x += 18
+        }
+        let titleW = min(textSize.width, max(0, bounds.width - x - trailing - 4))
+        titleField.frame = NSRect(x: x, y: (bounds.height - textSize.height) / 2, width: titleW, height: textSize.height)
+        if let keycapView {
+            keycapView.frame = NSRect(x: titleField.frame.maxX + 8, y: bounds.midY - 9, width: keycapWidth, height: 18)
+        }
     }
 
     fileprivate func updateInteraction() {
@@ -453,8 +601,9 @@ final class ToolActionButton: NSButton {
                 layer?.removeAnimation(forKey: "confirmation")
             }
         }
-        if image != nil {
-            image = NSImage(systemSymbolName: copied ? "checkmark" : IndexActionSymbol.copy, accessibilityDescription: nil)
+        if symbolName != nil {
+            let nextSymbol = copied ? "checkmark" : IndexActionSymbol.copy
+            symbolName = nextSymbol
         }
         contentTintColor = copied ? ToolPalette.success : ToolPalette.textSecondary
         setAccessibilityLabel(label)
@@ -470,18 +619,22 @@ final class ToolActionButton: NSButton {
     }
 
     override var intrinsicContentSize: NSSize {
+        let fontUsed = font ?? ToolFonts.buttonSmall
+        let text = (title as NSString).size(withAttributes: [.font: fontUsed])
+        let iconExtra: CGFloat = symbolName == nil ? 0 : 18
         switch style {
         case .primary, .segment:
-            let text = (title as NSString).size(withAttributes: [.font: font ?? ToolFonts.label])
-            return NSSize(width: ceil(text.width) + (style == .primary ? 24 : 26) + (image == nil ? 0 : 18)
-                          + (keycap == nil ? 0 : keycapWidth + 8),
+            return NSSize(width: ceil(text.width) + (style == .primary ? 24 : 24) + iconExtra
+                          + (keycapView == nil ? 0 : keycapWidth + 8),
                           height: style == .primary ? ToolMetrics.ControlHeight.cta32 : ToolMetrics.ControlHeight.compact28)
         case .snippet:
-            return NSSize(width: ceil((title as NSString).size(withAttributes: [.font: ToolFonts.monoCaption]).width) + 14,
-                          height: ToolMetrics.ControlHeight.icon24)
-        case .badge: return NSSize(width: ceil((title as NSString).size(withAttributes: [.font: ToolFonts.monoValueSmall]).width) + 16, height: 24)
-        case .secondary, .quiet: return NSSize(width: max(60, super.intrinsicContentSize.width + 14), height: 28)
-        case .icon: return NSSize(width: 24, height: 24)
+            return NSSize(width: ceil(text.width) + 14 + iconExtra, height: ToolMetrics.ControlHeight.icon24)
+        case .badge:
+            return NSSize(width: ceil(text.width) + 16 + iconExtra, height: 24)
+        case .secondary, .quiet:
+            return NSSize(width: max(style == .quiet ? 44 : 60, ceil(text.width) + 18 + iconExtra + (keycapView == nil ? 0 : keycapWidth + 8)), height: 28)
+        case .icon:
+            return NSSize(width: 24, height: 24)
         }
     }
 
@@ -497,84 +650,78 @@ final class ToolActionButton: NSButton {
     override func mouseEntered(with event: NSEvent) { hovered = isLive }
     override func mouseExited(with event: NSEvent) { hovered = false }
 
-    override func draw(_ dirtyRect: NSRect) {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func updateLayer() {
+        guard let layer else { return }
         let selected = state == .on
         let pressed = isHighlighted && isEnabled
         let highlighted = (hovered || pressed) && isEnabled
-        if style == .primary || style == .segment {
-            let primary = style == .primary
-            let radius = primary ? ToolMetrics.CornerRadius.field : ToolMetrics.CornerRadius.nestedControl
-            if primary || (highlighted && !selected) {
-                let fill: NSColor
-                if primary {
-                    fill = !isEnabled ? ToolPalette.accent.withAlphaComponent(0.45)
-                        : pressed ? ToolPalette.accentPressed
-                        : hovered ? ToolPalette.accentHover : ToolPalette.accent
-                } else {
-                    fill = pressed ? ToolPalette.activeFill : ToolPalette.hoverFill
-                }
-                fill.setFill()
-                NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-            }
-            let color = primary ? ToolPalette.onAccent : (selected ? ToolPalette.textPrimary : ToolPalette.textSecondary)
-            drawTitle(with: color)
-            return
-        }
-        let resting: NSColor
-        switch style {
-        case .icon, .quiet: resting = .clear
-        case .secondary, .snippet, .badge: resting = ToolPalette.utilityBackground
-        default: resting = .clear
-        }
-        let color: NSColor
-        if selected {
-            color = ToolPalette.selectionFill
-        } else if pressed {
-            color = ToolPalette.activeFill
-        } else if hovered && isEnabled {
-            color = resting == .clear ? ToolPalette.hoverFill : ToolPalette.activeFill
-        } else {
-            color = resting
-        }
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: style == .badge ? 1.5 : 0),
-                                 xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control)
-        let confirmed = originalLabel != nil && style == .secondary
-        (confirmed ? ToolPalette.successSoft : color).setFill()
-        shape.fill()
-        if style == .icon {
-            if progress == nil { super.draw(dirtyRect) }
-            return
-        }
-        let ink: NSColor
-        if originalLabel != nil { ink = ToolPalette.success }
-        else if selected { ink = ToolPalette.accent }
-        else if !isEnabled { ink = ToolPalette.textTertiary }
-        else if style == .snippet || style == .badge || style == .quiet { ink = ToolPalette.textSecondary }
-        else { ink = ToolPalette.textPrimary }
-        drawTitle(with: ink)
-    }
 
-    private func drawTitle(with ink: NSColor) {
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font ?? ToolFonts.buttonSmall, .foregroundColor: ink
-        ]
-        let textSize = (title as NSString).size(withAttributes: attributes)
-        let trailing = keycap == nil ? 0 : keycapWidth + 8
-        var x = (bounds.width - textSize.width - trailing - (image == nil ? 0 : 18)) / 2
-        if let keycap {
-            let frame = NSRect(x: bounds.width - x - keycapWidth, y: bounds.midY - 9, width: keycapWidth, height: 18)
-            AppKitKeycap.draw(keycap, in: frame, onAccent: style == .primary)
+        let bgColor: NSColor
+        let borderColor: NSColor
+        let ink: NSColor
+        let cornerRadius: CGFloat
+
+        switch style {
+        case .primary:
+            cornerRadius = ToolMetrics.CornerRadius.field
+            if !isEnabled {
+                bgColor = ToolPalette.disabledPrimaryFill
+                borderColor = ToolPalette.border
+                ink = ToolPalette.disabledPrimaryInk
+            } else {
+                bgColor = pressed ? ToolPalette.accentPressed : (hovered ? ToolPalette.accentHover : ToolPalette.accent)
+                borderColor = .clear
+                ink = ToolPalette.onAccent
+            }
+            keycapView?.onAccent = isEnabled
+        case .segment:
+            cornerRadius = ToolMetrics.CornerRadius.nestedControl
+            bgColor = (highlighted && !selected) ? (pressed ? ToolPalette.activeFill : ToolPalette.hoverFill) : .clear
+            borderColor = .clear
+            ink = selected ? ToolPalette.textPrimary : ToolPalette.textSecondary
+        default:
+            cornerRadius = ToolMetrics.CornerRadius.control
+            let resting: NSColor = (style == .icon || style == .quiet) ? .clear : ToolPalette.utilityBackground
+            let confirmed = originalLabel != nil && style == .secondary
+            if confirmed {
+                bgColor = ToolPalette.successSoft
+            } else if selected {
+                bgColor = ToolPalette.selectionFill
+            } else if pressed {
+                bgColor = ToolPalette.activeFill
+            } else if hovered && isEnabled {
+                bgColor = resting == .clear ? ToolPalette.hoverFill : ToolPalette.activeFill
+            } else {
+                bgColor = resting
+            }
+            borderColor = (style == .secondary || style == .badge) && !confirmed ? ToolPalette.border : .clear
+            if originalLabel != nil { ink = ToolPalette.success }
+            else if selected { ink = ToolPalette.accent }
+            else if !isEnabled { ink = ToolPalette.textTertiary }
+            else if style == .icon { ink = (hovered || pressed) ? ToolPalette.textPrimary : (contentTintColor ?? ToolPalette.textSecondary) }
+            else if style == .snippet || style == .badge || style == .quiet { ink = (hovered || pressed) ? ToolPalette.textPrimary : ToolPalette.textSecondary }
+            else { ink = ToolPalette.textPrimary }
         }
-        if let image, progress == nil {
-            let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
-                .applying(.init(paletteColors: [ink]))
-            image.withSymbolConfiguration(config)?.draw(
-                in: CGRect(x: x, y: bounds.midY - 6.5, width: 13, height: 13),
-                from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
-            )
+
+        var cgBg: CGColor?
+        var cgBorder: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            cgBg = bgColor == .clear ? nil : bgColor.cgColor
+            cgBorder = borderColor == .clear ? nil : borderColor.cgColor
         }
-        if image != nil { x += 18 }
-        (title as NSString).draw(at: CGPoint(x: x, y: (bounds.height - textSize.height) / 2), withAttributes: attributes)
+        layer.backgroundColor = cgBg
+        layer.borderColor = cgBorder
+        layer.borderWidth = cgBorder == nil ? 0 : ToolMetrics.BorderWidth.hairline
+        layer.cornerRadius = cornerRadius
+        layer.cornerCurve = .continuous
+
+        titleField.textColor = ink
+        iconView.tintColor = ink
     }
 }
 
@@ -605,7 +752,7 @@ final class ToolResultStatus: ToolSurface {
     func display(_ text: String, title heading: String? = nil, icon: String? = nil, busy: Bool = false) {
         title.stringValue = heading ?? ""
         title.isHidden = heading == nil
-        symbol.image = icon.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        symbol.image = icon.map { LucideIconRenderer.templateImage(symbol: $0, pointSize: 22) }
         symbol.isHidden = icon == nil
         message.stringValue = text
         message.textColor = heading == nil && !busy ? ToolPalette.textTertiary : ToolPalette.textSecondary
