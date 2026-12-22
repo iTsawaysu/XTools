@@ -287,10 +287,7 @@ private final class DateEndCheckbox: NSButton {
         fill.setFill()
         shape.fill()
         if checked {
-            let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.micro, weight: .bold)
-                .applying(.init(paletteColors: [ToolPalette.onAccent]))
-            NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
-                .withSymbolConfiguration(config)?.draw(in: box.insetBy(dx: 2, dy: 2))
+            LucideIconRenderer.draw(symbol: "checkmark", in: box.insetBy(dx: 2, dy: 2), color: ToolPalette.onAccent, strokeWidth: 2.2)
         }
         let attributes: [NSAttributedString.Key: Any] = [.font: ToolFonts.bodyPlain, .foregroundColor: ToolPalette.textSecondary]
         let height = (title as NSString).size(withAttributes: attributes).height

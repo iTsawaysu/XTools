@@ -428,7 +428,7 @@ private final class Base64FilePicker: IndexDropZone {
         toolTip = active ? help : nil
         setAccessibilityLabel(help)
         setAccessibilityEnabled(active && !session.isReadingFile)
-        icon.image = NSImage(systemSymbolName: file == nil ? "doc.badge.plus" : "doc.fill", accessibilityDescription: nil)
+        icon.image = LucideIconRenderer.templateImage(symbol: file == nil ? "doc.badge.plus" : "doc.fill", pointSize: 22)
         titleLabel.stringValue = file?.fileName ?? "选择或拖入文件"
         detail.stringValue = file.map { "\(ByteSizeFormatter.format(bytes: $0.byteCount)) · \($0.mimeType)" } ?? ""
         hint.stringValue = file == nil ? "普通文件 · 50 MB 以内" : "点击更换，或拖入另一个 50 MB 以内的文件"
@@ -461,16 +461,31 @@ private final class Base64FilePicker: IndexDropZone {
         return true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
-        path.setLineDash([4, 4], count: 2, phase: 0)
-        ToolPalette.strongBorder.setStroke()
-        path.stroke()
+    private lazy var dashedBorderLayer: CAShapeLayer = {
+        let shape = CAShapeLayer()
+        shape.fillColor = nil
+        shape.lineDashPattern = [4, 4]
+        shape.lineWidth = 1
+        layer?.addSublayer(shape)
+        return shape
+    }()
+
+    override func updateLayer() {
+        super.updateLayer()
+        var strokeCG: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            strokeCG = ToolPalette.strongBorder.cgColor
+        }
+        dashedBorderLayer.strokeColor = strokeCG
     }
 
     override func layout() {
         super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dashedBorderLayer.frame = bounds
+        dashedBorderLayer.path = CGPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), cornerWidth: radius, cornerHeight: radius, transform: nil)
+        CATransaction.commit()
         let w = max(1, bounds.width - 24)
         titleLabel.preferredMaxLayoutWidth = w
         let nameHeight = min(max(18, titleLabel.intrinsicContentSize.height), max(18, bounds.height - 88))

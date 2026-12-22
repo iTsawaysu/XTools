@@ -134,7 +134,7 @@ private final class JWTDetailRow: ToolSurface {
         primary = kind == nil ? NSTextField(wrappingLabelWithString: title ?? message) : ToolResultLabel(wrappingLabelWithString: title ?? "")
         secondary = title == nil ? nil : NSTextField(wrappingLabelWithString: message)
         super.init(frame: .zero)
-        icon.image = NSImage(systemSymbolName: chrome.symbol, accessibilityDescription: nil)
+        icon.image = LucideIconRenderer.templateImage(symbol: chrome.symbol, pointSize: ToolMetrics.IconSize.medium)
         icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.medium, weight: kind == nil ? .regular : .semibold)
         icon.contentTintColor = chrome.color
         icon.setAccessibilityElement(false)

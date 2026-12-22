@@ -409,7 +409,7 @@ private final class BasicAuthResultRow: ToolSurface {
         copy.isEnabled = !hidden && text?.isEmpty == false
         if hidden { copy.resetCopyFeedback() }
         if secret != nil {
-            eye.image = NSImage(systemSymbolName: revealed ? "eye.slash" : "eye", accessibilityDescription: nil)
+            eye.image = LucideIconRenderer.templateImage(symbol: revealed ? "eye.slash" : "eye", pointSize: ToolMetrics.IconSize.medium)
             eye.setActionLabel(revealed ? "隐藏密码" : "显示密码")
             eye.isEnabled = text != nil
         }

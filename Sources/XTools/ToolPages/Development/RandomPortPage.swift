@@ -82,7 +82,7 @@ private final class RandomPortResult: ToolSurface {
     init(copyButton: ToolActionButton) {
         self.copyButton = copyButton
         super.init(frame: .zero)
-        icon.image = NSImage(systemSymbolName: "number", accessibilityDescription: nil)
+        icon.image = LucideIconRenderer.templateImage(symbol: "number", pointSize: ToolMetrics.IconSize.medium)
         icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.large, weight: .regular)
         icon.contentTintColor = ToolPalette.textTertiary
         icon.setAccessibilityElement(false)

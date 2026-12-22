@@ -121,7 +121,7 @@ private final class HTTPResultsView: ToolSurface {
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
-        icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        icon.image = LucideIconRenderer.templateImage(symbol: "magnifyingglass", pointSize: ToolMetrics.IconSize.small)
         icon.symbolConfiguration = .init(pointSize: 24, weight: .regular)
         icon.contentTintColor = ToolPalette.textTertiary
         addSubview(scrollView)

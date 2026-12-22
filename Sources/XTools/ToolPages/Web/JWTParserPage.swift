@@ -321,7 +321,7 @@ private final class JWTForm: ToolSurface {
         result.setLive(live && !showClaims)
         claims?.isHidden = !showClaims
         claims?.displayClaims(showClaims ? session.registeredClaimInsights : [], waiting: session.parsedPayload.isEmpty)
-        disclosure?.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        disclosure?.image = LucideIconRenderer.templateImage(symbol: expanded ? "chevron.down" : "chevron.right", pointSize: 11)
         disclosure?.setAccessibilityExpanded(expanded)
         summary?.stringValue = hint
         summary?.isHidden = expanded
