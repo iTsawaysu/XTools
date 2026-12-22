@@ -111,7 +111,7 @@ final class ToolSecureInput: ToolSurface, NSTextFieldDelegate {
         field.delegate = self
         field.frame = bounds
         addSubview(field, positioned: .below, relativeTo: eye)
-        eye.image = NSImage(systemSymbolName: showsSecret ? "eye.slash" : "eye", accessibilityDescription: nil)
+        eye.image = LucideIconRenderer.templateImage(symbol: showsSecret ? "eye.slash" : "eye", pointSize: ToolMetrics.IconSize.medium)
         eye.state = showsSecret ? .on : .off
         eye.contentTintColor = showsSecret ? ToolPalette.accent : ToolPalette.textSecondary
         eye.setActionLabel(showsSecret ? "隐藏\(secretNoun)" : "显示\(secretNoun)")

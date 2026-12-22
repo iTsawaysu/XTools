@@ -22,7 +22,7 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
     private let status = NSTextField.toolLabel("", font: ToolFonts.caption())
     private let counterText = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
     private var options: [ToolActionButton] = []
-    private lazy var fold = ToolActionButton("", symbol: "chevron.up.chevron.down", style: .quiet) { [weak self] in
+    private lazy var fold = ToolActionButton("", symbol: "chevron.up.chevron.down", style: .secondary) { [weak self] in
         self?.workspace.foldUnchanged.toggle()
     }
     private lazy var previous = navigationButton(forward: false)
@@ -72,14 +72,14 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
         banner = IndexDiagnosticBanner(owner: owner)
         super.init(frame: .zero)
         fill = ToolPalette.panelBackground
-        stroke = .clear
-        strokeWidth = 0
+        stroke = ToolPalette.border
+        strokeWidth = ToolMetrics.BorderWidth.hairline
         radius = ToolMetrics.CornerRadius.panel
         counterText.isHidden = true
         options = json
-            ? [ToolActionButton("忽略数组顺序", style: .quiet) { workspace.ignoreArrayOrder.toggle() }]
-            : [ToolActionButton("忽略空白", style: .quiet) { workspace.ignoreWhitespace.toggle() },
-               ToolActionButton("忽略大小写", style: .quiet) { workspace.ignoreCase.toggle() }]
+            ? [ToolActionButton("忽略数组顺序", style: .secondary) { workspace.ignoreArrayOrder.toggle() }]
+            : [ToolActionButton("忽略空白", style: .secondary) { workspace.ignoreWhitespace.toggle() },
+               ToolActionButton("忽略大小写", style: .secondary) { workspace.ignoreCase.toggle() }]
         fold.setActionLabel("折叠未变更行")
         for control in options + [fold, previous, next, clear] { addSubview(control) }
         for item in [inputTitle, outputTitle, status, counterText, banner, editor] as [NSView] {

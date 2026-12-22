@@ -42,7 +42,7 @@ final class IndexMarkdownPreviewSurface: ToolSurface {
         banner.stroke = .clear
         banner.strokeWidth = 0
         banner.radius = ToolMetrics.CornerRadius.control
-        icon.image = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+        icon.image = LucideIconRenderer.templateImage(symbol: "photo", pointSize: ToolMetrics.IconSize.medium)
         icon.contentTintColor = ToolPalette.textSecondary
         icon.setAccessibilityElement(false)
         authorize.setActionLabel("加载当前 Markdown 结果中的远程图片")
@@ -406,10 +406,8 @@ struct MarkdownPreviewInlineImageProvider {
     }
 
     private func blockedImage(accessibilityDescription: String) -> NSImage {
-        let image = NSImage(
-            systemSymbolName: "nosign",
-            accessibilityDescription: accessibilityDescription
-        ) ?? NSImage()
+        let image = LucideIconRenderer.templateImage(symbol: "nosign", pointSize: 16)
+        image.accessibilityDescription = accessibilityDescription
         return image
     }
 }

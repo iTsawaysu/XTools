@@ -74,7 +74,7 @@ final class ToolKeyValueResults: ToolSurface {
             rows[index].display(pair.label, value: pair.value)
         }
         icon.isHidden = !values.isEmpty || symbol == nil
-        icon.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        icon.image = symbol.map { LucideIconRenderer.templateImage(symbol: $0, pointSize: ToolMetrics.IconSize.medium) }
         title.isHidden = !values.isEmpty
         title.stringValue = empty
         message.isHidden = !values.isEmpty || explanation == nil
