@@ -3198,6 +3198,27 @@
     },
     "输出，结果已过期": {
       "extractionState": "manual"
+    },
+    "命名捕获组": {
+      "extractionState": "manual"
+    },
+    "实时测试正则表达式并高亮匹配与捕获组。": {
+      "extractionState": "manual"
+    },
+    "常用模板与语法速查": {
+      "extractionState": "manual"
+    },
+    "数字 / 单词字符 / 空白": {
+      "extractionState": "manual"
+    },
+    "正/负向前瞻（自动切换 ICU）": {
+      "extractionState": "manual"
+    },
+    "行首 / 行尾 / 词边界": {
+      "extractionState": "manual"
+    },
+    "非贪婪量词": {
+      "extractionState": "manual"
     }
   },
   "version": "1.0"
