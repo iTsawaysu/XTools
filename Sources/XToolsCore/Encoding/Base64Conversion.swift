@@ -90,7 +90,7 @@ public enum Base64Conversion {
     public static let defaultFileOutputFragmentCharacterLimit = 1_400
 
     public static func encode(_ value: String) -> String {
-        Data(value.utf8).base64EncodedString()
+        RustCoreBridge.base64Encode(Data(value.utf8), urlSafe: false)
     }
 
     public static func decode(_ value: String) throws -> String {
@@ -102,7 +102,7 @@ public enum Base64Conversion {
     }
 
     public static func encode(_ data: Data) -> String {
-        data.base64EncodedString()
+        RustCoreBridge.base64Encode(data, urlSafe: false)
     }
 
     public static func dataURL(for data: Data, mimeType: String = "application/octet-stream") -> String {
@@ -352,58 +352,17 @@ public enum Base64Conversion {
     }
 
     public static func decodeData(_ value: String) throws -> Data {
+        if let decoded = RustCoreBridge.base64Decode(value, urlSafe: false) {
+            return decoded
+        }
         var mutable = value
         return try mutable.withUTF8 { bytes in
             try decodeUTF8Range(bytes, range: 0..<bytes.count, maxDecodedBytes: nil)
         }
     }
 
-    private static let base64URLEncodeTable: [UInt8] = Array(
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".utf8
-    )
-
     public static func encodeBase64URL(_ data: Data) -> String {
-        let count = data.count
-        guard count > 0 else { return "" }
-        let fullTriples = count / 3
-        let rem = count - fullTriples * 3
-        let outputLength = fullTriples * 4 + (rem == 0 ? 0 : rem + 1)
-
-        return String(unsafeUninitializedCapacity: outputLength) { dst in
-            data.withUnsafeBytes { rawSrc in
-                let src = rawSrc.bindMemory(to: UInt8.self)
-                base64URLEncodeTable.withUnsafeBufferPointer { table in
-                    var inIdx = 0
-                    var outIdx = 0
-                    let tripleEnd = fullTriples * 3
-                    while inIdx < tripleEnd {
-                        let b0 = Int(src[inIdx])
-                        let b1 = Int(src[inIdx + 1])
-                        let b2 = Int(src[inIdx + 2])
-                        let word = (b0 << 16) | (b1 << 8) | b2
-                        dst[outIdx] = table[(word >> 18) & 0x3F]
-                        dst[outIdx + 1] = table[(word >> 12) & 0x3F]
-                        dst[outIdx + 2] = table[(word >> 6) & 0x3F]
-                        dst[outIdx + 3] = table[word & 0x3F]
-                        inIdx += 3
-                        outIdx += 4
-                    }
-                    if rem == 1 {
-                        let b0 = Int(src[inIdx])
-                        dst[outIdx] = table[b0 >> 2]
-                        dst[outIdx + 1] = table[(b0 & 0x03) << 4]
-                    } else if rem == 2 {
-                        let b0 = Int(src[inIdx])
-                        let b1 = Int(src[inIdx + 1])
-                        let word = (b0 << 8) | b1
-                        dst[outIdx] = table[(word >> 10) & 0x3F]
-                        dst[outIdx + 1] = table[(word >> 4) & 0x3F]
-                        dst[outIdx + 2] = table[(word & 0x0F) << 2]
-                    }
-                }
-            }
-            return outputLength
-        }
+        RustCoreBridge.base64Encode(data, urlSafe: true)
     }
 
     public static func decodeBase64URLData(_ value: String) throws -> Data {

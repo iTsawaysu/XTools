@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -137,25 +136,90 @@ public enum ImageProcessor {
         let decoded = try makeImage(from: source, maxPixelLength: decodeLimit)
 
         let uniqueDescending = Array(Set(sizes)).sorted(by: >)
-        var renderedBySize: [Int: GeneratedIcon] = [:]
-        renderedBySize.reserveCapacity(uniqueDescending.count)
-        var baseForNext = decoded.image
         let baseIsSquare = decoded.image.width == decoded.image.height
 
-        for size in uniqueDescending {
-            try checkCancellation()
-            let scaleSource = (baseIsSquare && baseForNext.width >= size * 2) ? baseForNext : decoded.image
-            let icon = try renderIcon(sourceImage: scaleSource, size: size)
-            if baseIsSquare { baseForNext = icon }
-            let encoded = try encode(image: icon, format: .png, quality: nil)
-            try checkCancellation()
-            renderedBySize[size] = GeneratedIcon(
-                size: size,
-                data: encoded,
-                pixelWidth: icon.width,
-                pixelHeight: icon.height,
-                format: .png
-            )
+        // Fast parallel NEON Lanczos3 pipeline for square images (avoids sequential CGContext scaling & PNG encoding!)
+        if baseIsSquare,
+           let srcRGBA = extractRGBA8Premultiplied(from: decoded.image) {
+            final class Slot: @unchecked Sendable {
+                var icon: GeneratedIcon?
+                var error: Error?
+            }
+            let slots = uniqueDescending.map { _ in Slot() }
+            let srcW = decoded.image.width
+            let srcH = decoded.image.height
+            DispatchQueue.concurrentPerform(iterations: uniqueDescending.count) { idx in
+                let size = uniqueDescending[idx]
+                do {
+                    try checkCancellation()
+                    let cgImg: CGImage
+                    if size == srcW {
+                        cgImg = decoded.image
+                    } else {
+                        var dst = [UInt8](repeating: 0, count: size * size * 4)
+                        let ok: Bool = srcRGBA.withUnsafeBufferPointer { sBuf in
+                            dst.withUnsafeMutableBufferPointer { dBuf in
+                                RustCoreBridge.imageResizeRGBA8(
+                                    src: sBuf.baseAddress!, srcW: srcW, srcH: srcH,
+                                    dst: dBuf.baseAddress!, dstW: size, dstH: size
+                                )
+                            }
+                        }
+                        if ok, let made = makeCGImageRGBA8Premultiplied(bytes: dst, width: size, height: size) {
+                            cgImg = made
+                        } else {
+                            cgImg = try renderIcon(sourceImage: decoded.image, size: size)
+                        }
+                    }
+                    let encoded = try encode(image: cgImg, format: .png, quality: nil, fastPNG: true)
+                    slots[idx].icon = GeneratedIcon(
+                        size: size,
+                        data: encoded,
+                        pixelWidth: cgImg.width,
+                        pixelHeight: cgImg.height,
+                        format: .png
+                    )
+                } catch {
+                    slots[idx].error = error
+                }
+            }
+            var renderedBySize: [Int: GeneratedIcon] = [:]
+            renderedBySize.reserveCapacity(uniqueDescending.count)
+            for (idx, size) in uniqueDescending.enumerated() {
+                if let err = slots[idx].error { throw err }
+                if let icon = slots[idx].icon { renderedBySize[size] = icon }
+            }
+            return sizes.compactMap { renderedBySize[$0] }
+        }
+
+        // Parallel non-square letterboxed fallback
+        final class Slot: @unchecked Sendable {
+            var icon: GeneratedIcon?
+            var error: Error?
+        }
+        let slots = uniqueDescending.map { _ in Slot() }
+        DispatchQueue.concurrentPerform(iterations: uniqueDescending.count) { idx in
+            let size = uniqueDescending[idx]
+            do {
+                try checkCancellation()
+                let icon = try renderIcon(sourceImage: decoded.image, size: size)
+                let encoded = try encode(image: icon, format: .png, quality: nil, fastPNG: true)
+                slots[idx].icon = GeneratedIcon(
+                    size: size,
+                    data: encoded,
+                    pixelWidth: icon.width,
+                    pixelHeight: icon.height,
+                    format: .png
+                )
+            } catch {
+                slots[idx].error = error
+            }
+        }
+        var renderedBySize: [Int: GeneratedIcon] = [:]
+        renderedBySize.reserveCapacity(uniqueDescending.count)
+        for (idx, size) in uniqueDescending.enumerated() {
+            if let err = slots[idx].error { throw err }
+            if let icon = slots[idx].icon { renderedBySize[size] = icon }
         }
 
         return sizes.compactMap { renderedBySize[$0] }

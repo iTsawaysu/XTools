@@ -46,7 +46,6 @@ struct HashDigestPipelineTests {
 
         for (input, expected) in vectors {
             #expect(DigestEncoding.format(SHA3_512.hash(input), mode: "hex") == expected)
-            #expect(DigestEncoding.format(SHA3_512.hashInSwift(input), mode: "hex") == expected)
         }
     }
 

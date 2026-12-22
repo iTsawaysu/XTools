@@ -1,5 +1,3 @@
-import CommonCrypto
-import CryptoKit
 import Foundation
 
 public enum HashDigestAlgorithm: String, CaseIterable, Identifiable, Sendable {
@@ -16,31 +14,21 @@ public enum HashDigestAlgorithm: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .sha256:
-            return "SHA-256"
-        case .sha512:
-            return "SHA-512"
-        case .sha384:
-            return "SHA-384"
-        case .sha224:
-            return "SHA-224"
-        case .sha3_512:
-            return "SHA3-512"
-        case .ripemd160:
-            return "RIPEMD-160"
-        case .sha1:
-            return "SHA-1"
-        case .md5:
-            return "MD5"
+        case .sha256: return "SHA-256"
+        case .sha512: return "SHA-512"
+        case .sha384: return "SHA-384"
+        case .sha224: return "SHA-224"
+        case .sha3_512: return "SHA3-512"
+        case .ripemd160: return "RIPEMD-160"
+        case .sha1: return "SHA-1"
+        case .md5: return "MD5"
         }
     }
 
     public var isCompatibilityOnly: Bool {
         switch self {
-        case .sha1, .md5:
-            return true
-        case .sha256, .sha512, .sha384, .sha224, .sha3_512, .ripemd160:
-            return false
+        case .sha1, .md5: return true
+        case .sha256, .sha512, .sha384, .sha224, .sha3_512, .ripemd160: return false
         }
     }
 }
@@ -59,20 +47,32 @@ public enum HashDigestPipeline {
         public var isCompatibilityOnly: Bool { algorithm.isCompatibilityOnly }
     }
 
+    private static let slices: [(HashDigestAlgorithm, Range<Int>)] = [
+        (.sha256, 0..<32),
+        (.sha512, 32..<96),
+        (.sha384, 96..<144),
+        (.sha224, 144..<172),
+        (.sha3_512, 172..<236),
+        (.ripemd160, 236..<256),
+        (.sha1, 256..<276),
+        (.md5, 276..<292)
+    ]
+
     public static func compute(
         _ bytes: [UInt8],
         shouldCancel: () -> Bool = { Task.isCancelled }
     ) throws -> [DigestItem] {
-        var items: [DigestItem] = []
-        items.reserveCapacity(HashDigestAlgorithm.allCases.count)
-
-        for algorithm in HashDigestAlgorithm.allCases {
-            try checkCancellation(using: shouldCancel)
-            let digest = algorithm.digest(bytes: bytes)
-            try checkCancellation(using: shouldCancel)
-            items.append(DigestItem(algorithm: algorithm, bytes: digest))
+        if shouldCancel() { throw CancellationError() }
+        guard let raw = RustCoreBridge.hashAllParallel(bytes, cancel: nil) else {
+            throw CancellationError()
         }
-
+        var items: [DigestItem] = []
+        items.reserveCapacity(slices.count)
+        for (index, (algo, range)) in slices.enumerated() {
+            if index > 0 && shouldCancel() { throw CancellationError() }
+            items.append(DigestItem(algorithm: algo, bytes: Array(raw[range])))
+        }
+        if shouldCancel() { throw CancellationError() }
         return items
     }
 
@@ -80,53 +80,7 @@ public enum HashDigestPipeline {
         _ bytes: [UInt8],
         shouldCancel: @escaping @Sendable () -> Bool = { Task.isCancelled }
     ) throws -> [DigestItem] {
-        guard bytes.count >= 65_536 else {
-            return try compute(bytes, shouldCancel: shouldCancel)
-        }
-        let algorithms = HashDigestAlgorithm.allCases
-        try checkCancellation(using: shouldCancel)
-
-        final class ResultBuffer: @unchecked Sendable {
-            private let lock = NSLock()
-            private var slots: [DigestItem?]
-            private var cancelled = false
-            init(count: Int) { slots = [DigestItem?](repeating: nil, count: count) }
-            func markCancelled() {
-                lock.lock(); cancelled = true; lock.unlock()
-            }
-            var isCancelled: Bool {
-                lock.lock(); defer { lock.unlock() }; return cancelled
-            }
-            func set(_ item: DigestItem, at index: Int) {
-                lock.lock(); slots[index] = item; lock.unlock()
-            }
-            func compactItems() -> [DigestItem]? {
-                lock.lock(); defer { lock.unlock() }
-                guard !cancelled else { return nil }
-                return slots.compactMap { $0 }
-            }
-        }
-
-        let buffer = ResultBuffer(count: algorithms.count)
-        DispatchQueue.concurrentPerform(iterations: algorithms.count) { index in
-            if buffer.isCancelled || shouldCancel() {
-                buffer.markCancelled()
-                return
-            }
-            let algorithm = algorithms[index]
-            let digest = algorithm.digest(bytes: bytes)
-            if shouldCancel() {
-                buffer.markCancelled()
-                return
-            }
-            buffer.set(DigestItem(algorithm: algorithm, bytes: digest), at: index)
-        }
-
-        try checkCancellation(using: shouldCancel)
-        guard let items = buffer.compactItems(), items.count == algorithms.count else {
-            throw CancellationError()
-        }
-        return items
+        try compute(bytes, shouldCancel: shouldCancel)
     }
 
     public static func compute(
@@ -134,38 +88,5 @@ public enum HashDigestPipeline {
         shouldCancel: () -> Bool = { Task.isCancelled }
     ) throws -> [DigestItem] {
         try compute(Array(text.utf8), shouldCancel: shouldCancel)
-    }
-
-    private static func checkCancellation(using shouldCancel: () -> Bool) throws {
-        if shouldCancel() {
-            throw CancellationError()
-        }
-    }
-}
-
-private extension HashDigestAlgorithm {
-    func digest(bytes: [UInt8]) -> [UInt8] {
-        switch self {
-        case .sha256:
-            return Array(SHA256.hash(data: bytes))
-        case .sha512:
-            return Array(SHA512.hash(data: bytes))
-        case .sha384:
-            return Array(SHA384.hash(data: bytes))
-        case .sha224:
-            var digest = [UInt8](repeating: 0, count: Int(CC_SHA224_DIGEST_LENGTH))
-            bytes.withUnsafeBytes { buffer in
-                _ = CC_SHA224(buffer.baseAddress, CC_LONG(buffer.count), &digest)
-            }
-            return digest
-        case .sha3_512:
-            return SHA3_512.hash(bytes)
-        case .ripemd160:
-            return RIPEMD160.hash(bytes)
-        case .sha1:
-            return Array(Insecure.SHA1.hash(data: bytes))
-        case .md5:
-            return Array(Insecure.MD5.hash(data: bytes))
-        }
     }
 }
