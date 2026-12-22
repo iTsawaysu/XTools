@@ -9,9 +9,7 @@ let package = Package(
     products: [
         .executable(name: "XTools", targets: ["XTools"])
     ],
-    dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0")
-    ],
+    dependencies: [],
     targets: [
         .target(
             name: "CXToolsCore",
@@ -24,9 +22,6 @@ let package = Package(
                 "EmojiModel",
                 "CXToolsCore"
             ],
-            resources: [
-                .process("Resources")
-            ],
             linkerSettings: [
                 .linkedLibrary("icucore"),
                 .unsafeFlags(["-LCoreRust/lib", "-lxtools_core_rs"])
@@ -36,9 +31,7 @@ let package = Package(
         .executableTarget(
             name: "XTools",
             dependencies: [
-                "XToolsCore",
-                .product(name: "cmark-gfm", package: "swift-cmark"),
-                .product(name: "cmark-gfm-extensions", package: "swift-cmark")
+                "XToolsCore"
             ],
             resources: [
                 .process("Resources")
@@ -64,9 +57,7 @@ let package = Package(
         .testTarget(
             name: "XToolsTests",
             dependencies: [
-                "XToolsCore", "XTools", "EmojiCatalogCompiler",
-                .product(name: "cmark-gfm", package: "swift-cmark"),
-                .product(name: "cmark-gfm-extensions", package: "swift-cmark")
+                "XToolsCore", "XTools", "EmojiCatalogCompiler"
             ],
             path: "Tests/XToolsTests",
             resources: [

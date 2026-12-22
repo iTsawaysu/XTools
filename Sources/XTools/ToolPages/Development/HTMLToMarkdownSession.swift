@@ -53,7 +53,7 @@ final class HTMLToMarkdownSession: ObservableObject {
     private let workGate = AsyncWorkGate()
 
     init(
-        extractor: any HTMLReadableArticleExtracting = WebKitHTMLReadableArticleExtractor(),
+        extractor: any HTMLReadableArticleExtracting = RustHTMLReadableArticleExtractor(),
         urlOperation: HTMLToMarkdownURLOperation? = nil,
         manualOperation: @escaping HTMLToMarkdownManualOperation = HTMLToMarkdownSession.defaultManualOperation,
         manualDebounce: Duration? = nil

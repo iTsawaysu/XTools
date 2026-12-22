@@ -823,6 +823,9 @@ final class HTMLToMarkdownDOMRenderer {
     }
 
     private func collapseInlineWhitespacePreservingFences(_ markdown: String) -> String {
+        guard markdown.utf8.contains(UInt8(ascii: "`")) else {
+            return collapseInlineWhitespace(markdown)
+        }
         let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .components(separatedBy: "\n")
@@ -978,131 +981,145 @@ final class HTMLToMarkdownDOMRenderer {
     }
 
     private func escapeTableCell(_ text: String) -> String {
-        text
-            .replacingOccurrences(of: "\n", with: "<br>")
-            .replacingOccurrences(of: "|", with: "\\|")
+        guard text.utf8.contains(where: { $0 == 0x0A || $0 == UInt8(ascii: "|") }) else { return text }
+        var mutable = text
+        return mutable.withUTF8 { bytes in
+            var out: [UInt8] = []
+            out.reserveCapacity(bytes.count + 8)
+            for b in bytes {
+                if b == 0x0A {
+                    out.append(contentsOf: "<br>".utf8)
+                } else if b == UInt8(ascii: "|") {
+                    out.append(UInt8(ascii: "\\"))
+                    out.append(UInt8(ascii: "|"))
+                } else {
+                    out.append(b)
+                }
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
     }
 
-    private static let orderedListMarkerRegex = try! NSRegularExpression(pattern: #"^( {0,3})\d{1,9}[.)](?=\s)"#)
-    private static let lineStartMarkerRegexes = [
-        try! NSRegularExpression(pattern: #"^( {0,3})#{1,6}(?=\s|$)"#),
-        try! NSRegularExpression(pattern: #"^( {0,3})>"#),
-        try! NSRegularExpression(pattern: #"^( {0,3})[-+*](?=\s)"#),
-        try! NSRegularExpression(pattern: #"^( {0,3})([-*_])(?:\2\2)+\s*$"#),
-    ]
-
+    /// Pure UTF-8 byte matcher replacing 5 NSRegularExpression calls (zero ObjC/ICU regex overhead).
     func escapeLineStartMarkers(in text: String) -> String {
         var mutable = text
-        let scan: (mayMatch: Bool, firstBreakUTF8: Int?, hasTrailingNonWhitespace: Bool) = mutable.withUTF8 { bytes in
+        let escapeByteOffset: Int? = mutable.withUTF8 { bytes -> Int? in
             let count = bytes.count
             var i = 0
-            while i < count && i < 3 && bytes[i] == 0x20 {
-                i += 1
+            while i < count && i < 3 && bytes[i] == 0x20 { i += 1 }
+            guard i < count else { return nil }
+
+            @inline(__always)
+            func isWhitespaceAt(_ idx: Int) -> Bool {
+                guard idx < count else { return false }
+                let b = bytes[idx]
+                if b == 0x20 || (b >= 0x09 && b <= 0x0D) { return true }
+                if b < 0x80 { return false }
+                let si = text.utf8.index(text.startIndex, offsetBy: idx)
+                return Self.cachedWhitespaceCharacterSet.contains(text.unicodeScalars[si])
             }
-            guard i < count else { return (false, nil, false) }
+
             let first = bytes[i]
-            let mayMatch: Bool
+            // 1. Ordered list marker: ^( {0,3})\d{1,9}[.)](?=\s) (including Unicode decimal digits e.g. fullwidth １)
+            if first >= 0x30 && first <= 0x39 {
+                var j = i
+                var digits = 0
+                while j < count && digits < 9 && bytes[j] >= 0x30 && bytes[j] <= 0x39 {
+                    j += 1
+                    digits += 1
+                }
+                if j < count && (bytes[j] == UInt8(ascii: ".") || bytes[j] == UInt8(ascii: ")")) && isWhitespaceAt(j + 1) {
+                    return j
+                }
+                return nil
+            }
             if first >= 0x80 {
-                mayMatch = true
-            } else {
-                switch first {
-                case UInt8(ascii: "#"), UInt8(ascii: ">"), UInt8(ascii: "-"),
-                     UInt8(ascii: "+"), UInt8(ascii: "*"), UInt8(ascii: "_"),
-                     UInt8(ascii: "0")...UInt8(ascii: "9"):
-                    mayMatch = true
-                default:
-                    mayMatch = false
+                var si = text.utf8.index(text.startIndex, offsetBy: i)
+                var digits = 0
+                while si < text.endIndex && digits < 9 {
+                    let sc = text.unicodeScalars[si]
+                    guard sc.properties.numericType == .decimal else { break }
+                    si = text.unicodeScalars.index(after: si)
+                    digits += 1
                 }
-            }
-            guard mayMatch else { return (false, nil, false) }
-
-            var lineBreakIndex: Int?
-            var j = i
-            while j < count {
-                let b = bytes[j]
-                if b == 0x0A || b == 0x0D {
-                    lineBreakIndex = j
-                    break
-                }
-                j += 1
-            }
-            guard let br = lineBreakIndex else {
-                return (true, nil, false)
-            }
-            var k = br + 1
-            var hasNonWS = false
-            while k < count {
-                let b = bytes[k]
-                if b >= 0x80 {
-                    let startIdx = text.utf8.index(text.startIndex, offsetBy: k)
-                    hasNonWS = text[startIdx...].unicodeScalars.contains {
-                        !Self.cachedWhitespaceCharacterSet.contains($0)
+                if digits > 0 {
+                    let j = text.utf8.distance(from: text.startIndex, to: si)
+                    if j < count && (bytes[j] == UInt8(ascii: ".") || bytes[j] == UInt8(ascii: ")")) && isWhitespaceAt(j + 1) {
+                        return j
                     }
-                    break
                 }
-                if b != 0x20 && (b < 0x09 || b > 0x0D) {
-                    hasNonWS = true
-                    break
+                return nil
+            }
+            // 2. ATX heading: ^( {0,3})#{1,6}(?=\s|$)
+            if first == UInt8(ascii: "#") {
+                var j = i
+                var hashes = 0
+                while j < count && hashes < 6 && bytes[j] == UInt8(ascii: "#") {
+                    j += 1
+                    hashes += 1
                 }
-                k += 1
+                if j == count || isWhitespaceAt(j) {
+                    return i
+                }
+                return nil
             }
-            return (true, br, hasNonWS)
-        }
-
-        guard scan.mayMatch else { return text }
-
-        let prefixEndIndex: String.Index
-        if let br = scan.firstBreakUTF8 {
-            prefixEndIndex = text.utf8.index(text.startIndex, offsetBy: br + 1)
-        } else {
-            prefixEndIndex = text.endIndex
-        }
-        let isTruncatedToFirstLine = prefixEndIndex != text.endIndex
-        let prefix = isTruncatedToFirstLine ? String(text[..<prefixEndIndex]) : text
-        let fullRange = NSRange(prefix.startIndex..., in: prefix)
-
-        if let match = Self.orderedListMarkerRegex.firstMatch(in: prefix, range: fullRange),
-           let range = Range(match.range, in: prefix),
-           let marker = prefix[range].last,
-           let markerRange = prefix.range(of: String(marker), options: .backwards, range: range) {
-            let escapedPrefix = String(prefix[..<markerRange.lowerBound]) + "\\\(marker)" + prefix[markerRange.upperBound...]
-            return isTruncatedToFirstLine ? escapedPrefix + text[prefixEndIndex...] : escapedPrefix
-        }
-
-        let regexLimit = (isTruncatedToFirstLine && scan.hasTrailingNonWhitespace)
-            ? (Self.lineStartMarkerRegexes.count - 1)
-            : Self.lineStartMarkerRegexes.count
-
-        for regexIndex in 0..<regexLimit {
-            let regex = Self.lineStartMarkerRegexes[regexIndex]
-            let usesFullText = regexIndex == Self.lineStartMarkerRegexes.count - 1 && isTruncatedToFirstLine
-            let target = usesFullText ? text : prefix
-            let targetRange = usesFullText
-                ? NSRange(text.startIndex..., in: text)
-                : fullRange
-            guard let match = regex.firstMatch(in: target, range: targetRange),
-                  let range = Range(match.range, in: target) else { continue }
-            let marker = String(target[range])
-            guard let character = marker.first(where: { !$0.isWhitespace }) else { continue }
-            guard let characterRange = marker.range(of: String(character)) else { continue }
-            let escapedMarker = marker.replacingCharacters(
-                in: characterRange,
-                with: "\\\(character)"
-            )
-            let escapedTarget = String(target[..<range.lowerBound]) + escapedMarker + target[range.upperBound...]
-            if !usesFullText && isTruncatedToFirstLine {
-                return escapedTarget + text[prefixEndIndex...]
+            // 3. Blockquote: ^( {0,3})>
+            if first == UInt8(ascii: ">") {
+                return i
             }
-            return escapedTarget
+            // 4. Unordered list or thematic break: -, +, *, _
+            if first == UInt8(ascii: "-") || first == UInt8(ascii: "+") || first == UInt8(ascii: "*") || first == UInt8(ascii: "_") {
+                if first != UInt8(ascii: "_") && isWhitespaceAt(i + 1) {
+                    return i
+                }
+                if first != UInt8(ascii: "+") {
+                    // Thematic break: ^( {0,3})([-*_])(?:\2\2)+\s*$
+                    var j = i
+                    while j < count && bytes[j] == first { j += 1 }
+                    let runLen = j - i
+                    if runLen >= 3 && (runLen % 2 == 1) {
+                        var k = j
+                        var onlyWS = true
+                        while k < count {
+                            let b = bytes[k]
+                            if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
+                                k += 1
+                            } else if b >= 0x80 {
+                                let si = text.utf8.index(text.startIndex, offsetBy: k)
+                                onlyWS = text[si...].unicodeScalars.allSatisfy { Self.cachedWhitespaceCharacterSet.contains($0) }
+                                break
+                            } else {
+                                onlyWS = false
+                                break
+                            }
+                        }
+                        if onlyWS { return i }
+                    }
+                }
+                return nil
+            }
+            return nil
         }
 
-        return text
+        guard let offset = escapeByteOffset else { return text }
+        let idx = text.utf8.index(text.startIndex, offsetBy: offset)
+        return String(text[..<idx]) + "\\" + String(text[idx...])
     }
 
     private func escapeMarkdownDestination(_ text: String) -> String {
-        text
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: ")", with: "\\)")
+        guard text.utf8.contains(where: { $0 == UInt8(ascii: "\\") || $0 == UInt8(ascii: ")") }) else { return text }
+        var mutable = text
+        return mutable.withUTF8 { bytes in
+            var out: [UInt8] = []
+            out.reserveCapacity(bytes.count + 4)
+            for b in bytes {
+                if b == UInt8(ascii: "\\") || b == UInt8(ascii: ")") {
+                    out.append(UInt8(ascii: "\\"))
+                }
+                out.append(b)
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
     }
 
     private func markdownTitle(_ title: String) -> String {
