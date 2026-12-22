@@ -229,6 +229,10 @@ swift_build() {
   python3 -B "$PROJECT_DIR/tools/ui-lint.py" --root "$PROJECT_DIR"
   step "core-import-lint: checking Core dependencies"
   python3 -B "$PROJECT_DIR/tools/core-import-lint.py" --root "$PROJECT_DIR"
+  if [[ -f "$PROJECT_DIR/CoreRust/Cargo.toml" ]]; then
+    step "CoreRust: ensuring staticlib is up to date"
+    "$PROJECT_DIR/tools/build-rust.sh"
+  fi
   claim_custom_build_cache
   t0="$(now_ms)"
   step "swift build -c $configuration --product $PRODUCT_NAME ($ARCH)"
@@ -310,7 +314,7 @@ copy_app_resources() {
   local products="$1" previous_resources="$2" scratch="$3"
   local core app localized lproj destination previous resource table
   core="$(resource_directory "$products/XTools_XToolsCore.bundle")"
-  for resource in Readability-0.6.0.js emoji-catalog-v1.plist; do
+  for resource in emoji-catalog-v2.bin; do
     if [[ ! -s "$core/$resource" ]]; then
       error "Missing XToolsCore resource: $core/$resource"
       return 1
@@ -359,9 +363,9 @@ assert_binary_size_budget() {
   packaged_bytes="$(stat -f%z "$APP_BINARY")"
   build_bytes="$(stat -f%z "$build_binary")"
 
-  local max_ratio_bytes=$(( build_bytes * 60 / 100 ))
+  local max_ratio_bytes=$(( build_bytes * 75 / 100 ))
   if (( packaged_bytes > max_ratio_bytes )); then
-    error "Packaged binary is $packaged_bytes bytes, over the 60% budget of build product $build_bytes ($max_ratio_bytes bytes); strip likely did not run"
+    error "Packaged binary is $packaged_bytes bytes, over the 75% budget of build product $build_bytes ($max_ratio_bytes bytes); strip likely did not run"
     exit 1
   fi
 

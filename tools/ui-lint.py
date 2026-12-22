@@ -70,9 +70,9 @@ def scan(root: Path) -> list[Violation]:
     facts = []
     for fact in scan_syntax(files + tests):
         path = Path(fact.path)
-        if fact.kind == "import" and fact.name in {"SwiftUI", "SwiftUICore"}:
+        if fact.kind == "import" and fact.name in {"SwiftUI", "SwiftUICore", "WebKit", "NaturalLanguage", "CoreImage", "Yams", "cmark_gfm", "cmark_gfm_extensions"}:
             add(violations, "ui-forbidden-import", path, root, fact.line,
-                f"use native AppKit views instead of importing {fact.name}")
+                f"use native AppKit + CoreRust instead of importing {fact.name}")
         if fact.kind == "ui-bridge":
             add(violations, "ui-bridge", path, root, fact.line,
                 f"replace {fact.name} with a native view or controller")

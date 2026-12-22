@@ -229,6 +229,9 @@ function run(argv) {
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(repository / relative, target)
         (fixture / "Sources/XToolsCore").mkdir(parents=True)
+        build_rust = fixture / "tools/build-rust.sh"
+        build_rust.write_text("#!/bin/sh\nexit 0\n")
+        build_rust.chmod(0o755)
         (fixture / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
@@ -280,8 +283,7 @@ let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
                        input="int main(void) { return 0; }\n", text=True, check=True)
         resources = product / "XTools_XToolsCore.bundle/Contents/Resources"
         resources.mkdir(parents=True)
-        (resources / "Readability-0.6.0.js").write_text("// fixture\n")
-        (resources / "emoji-catalog-v1.plist").write_bytes(plistlib.dumps({"catalog": "fixture"}))
+        (resources / "emoji-catalog-v2.bin").write_bytes(b"XTE2fixture")
         compiler_bundle = product / "XTools_EmojiCatalogCompiler.bundle"
         compiler_bundle.mkdir()
         (compiler_bundle / "emoji-test.txt").write_text("compiler input only\n")
@@ -322,7 +324,7 @@ let package = Package(name: "Fixture", platforms: [.macOS(.v14)])
         packaged_table = packaged_resources / "zh-Hans.lproj/Localizable.strings"
         self.assertEqual(plistlib.loads(packaged_table.read_bytes()), {"key": "中文"})
         self.assertTrue(packaged_table.read_bytes().startswith(b"bplist00"))
-        self.assertEqual((packaged_resources / "XToolsCore/Readability-0.6.0.js").read_text(), "// fixture\n")
+        self.assertEqual((packaged_resources / "XToolsCore/emoji-catalog-v2.bin").read_bytes(), b"XTE2fixture")
         self.assertEqual((packaged_resources / "ThirdPartyNotices.txt").read_bytes(),
                          (repository / "ThirdPartyNotices.txt").read_bytes())
         self.assertFalse((packaged_bundle_resources / language.name).exists())

@@ -32,7 +32,7 @@ def main(argv: list[str]) -> int:
         files = sorted(sources.rglob("*.swift"))
         violations = []
         for fact in scan(files):
-            if fact.kind != "import" or fact.name not in {"SwiftUI", "XTools", "AppKit"}:
+            if fact.kind != "import" or fact.name not in {"SwiftUI", "XTools", "AppKit", "WebKit", "NaturalLanguage", "CoreImage", "Yams", "CYaml", "cmark_gfm"}:
                 continue
             path = str(Path(fact.path).relative_to(root))
             if fact.name == "AppKit" and path in APPKIT_OWNERS:
