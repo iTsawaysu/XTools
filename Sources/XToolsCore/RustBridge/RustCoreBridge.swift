@@ -335,13 +335,6 @@ public enum RustCoreBridge {
 
     // MARK: - Image SIMD
 
-    static func imageResizeRGBA8(
-        src: UnsafePointer<UInt8>, srcW: Int, srcH: Int,
-        dst: UnsafeMutablePointer<UInt8>, dstW: Int, dstH: Int
-    ) -> Bool {
-        xt_image_resize_rgba8(src, UInt32(srcW), UInt32(srcH), dst, UInt32(dstW), UInt32(dstH)) == 0
-    }
-
     static func imageHasTransparencyRGBA8(
         ptr: UnsafePointer<UInt8>, pixelCount: Int, alphaOffset: UInt8
     ) -> Bool {

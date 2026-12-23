@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -138,7 +139,7 @@ public enum ImageProcessor {
         let uniqueDescending = Array(Set(sizes)).sorted(by: >)
         let baseIsSquare = decoded.image.width == decoded.image.height
 
-        // Fast parallel NEON Lanczos3 pipeline for square images (avoids sequential CGContext scaling & PNG encoding!)
+        // Fast parallel vImage Lanczos scaling for square images (system Accelerate, zero binary bloat!)
         if baseIsSquare,
            let srcRGBA = extractRGBA8Premultiplied(from: decoded.image) {
             final class Slot: @unchecked Sendable {
@@ -157,12 +158,29 @@ public enum ImageProcessor {
                         cgImg = decoded.image
                     } else {
                         var dst = [UInt8](repeating: 0, count: size * size * 4)
-                        let ok: Bool = srcRGBA.withUnsafeBufferPointer { sBuf in
-                            dst.withUnsafeMutableBufferPointer { dBuf in
-                                RustCoreBridge.imageResizeRGBA8(
-                                    src: sBuf.baseAddress!, srcW: srcW, srcH: srcH,
-                                    dst: dBuf.baseAddress!, dstW: size, dstH: size
+                        let ok: Bool = srcRGBA.withUnsafeBytes { sRaw in
+                            dst.withUnsafeMutableBytes { dRaw in
+                                guard let sBase = sRaw.baseAddress, let dBase = dRaw.baseAddress else {
+                                    return false
+                                }
+                                var sBuf = vImage_Buffer(
+                                    data: UnsafeMutableRawPointer(mutating: sBase),
+                                    height: vImagePixelCount(srcH),
+                                    width: vImagePixelCount(srcW),
+                                    rowBytes: srcW * 4
                                 )
+                                var dBuf = vImage_Buffer(
+                                    data: dBase,
+                                    height: vImagePixelCount(size),
+                                    width: vImagePixelCount(size),
+                                    rowBytes: size * 4
+                                )
+                                return vImageScale_ARGB8888(
+                                    &sBuf,
+                                    &dBuf,
+                                    nil,
+                                    vImage_Flags(kvImageHighQualityResampling)
+                                ) == kvImageNoError
                             }
                         }
                         if ok, let made = makeCGImageRGBA8Premultiplied(bytes: dst, width: size, height: size) {

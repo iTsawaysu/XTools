@@ -113,10 +113,6 @@ XtTextStats xt_text_stats(const uint8_t *ptr, size_t len, const uint8_t *cancel)
 XtTextStats xt_text_stats_cancellable(const uint8_t *ptr, size_t len, XtCancelCallback cb, void *ctx);
 
 // Image NEON SIMD
-int32_t xt_image_resize_rgba8(
-    const uint8_t *src_ptr, uint32_t src_w, uint32_t src_h,
-    uint8_t *dst_ptr, uint32_t dst_w, uint32_t dst_h
-);
 int32_t xt_image_has_transparency_rgba8(const uint8_t *ptr, size_t pixel_count, uint8_t alpha_offset);
 void xt_image_grayscale_rgba8(const uint8_t *src_ptr, uint8_t *dst_ptr, size_t pixel_count);
 
