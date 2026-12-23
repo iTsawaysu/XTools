@@ -59,12 +59,12 @@ XtBuf xt_yaml_to_json(const uint8_t *ptr, size_t len, const uint8_t *cancel);
 // XML & SQL
 XtBuf xt_xml_format(
     const uint8_t *ptr, size_t len,
-    uint32_t indent, uint8_t minify,
+    uint32_t indent, uint8_t minify, uint64_t max_output_bytes,
     const uint8_t *cancel
 );
 XtBuf xt_sql_format(
     const uint8_t *ptr, size_t len,
-    uint32_t indent, uint8_t uppercase, uint8_t compact,
+    uint32_t indent, uint8_t uppercase, uint8_t compact, uint64_t max_output_bytes,
     const uint8_t *cancel
 );
 

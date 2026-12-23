@@ -61,6 +61,24 @@ public enum SQLFormatting {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
 
+        if StructuredTextExecution.cancellationProbe == nil {
+            let rustSQL = RustCoreBridge.sqlFormat(
+                input,
+                indent: options.indentWidth,
+                uppercase: options.keywordCase == .upper,
+                compact: options.minify,
+                maxOutputBytes: StructuredTextExecution.outputByteLimit
+            )
+            if rustSQL.code == -1 { throw CancellationError() }
+            if rustSQL.code == 4 {
+                throw StructuredTextResourceError(format: "SQL", reason: "结果超过处理容量上限")
+            }
+            if rustSQL.code == 0 {
+                try StructuredTextExecution.checkCancellation()
+                return rustSQL.text
+            }
+        }
+
         var lexer = SQLLexer(input)
         let positionedTokens = try lexer.tokenizeWithPositions()
         try validate(positionedTokens, input: input)

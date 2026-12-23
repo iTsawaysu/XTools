@@ -161,10 +161,17 @@ public enum RustCoreBridge {
         _ input: String,
         indent: Int,
         minify: Bool,
+        maxOutputBytes: Int,
         cancel: UnsafePointer<UInt8>? = nil
     ) -> (code: Int32, text: String) {
         withUTF8(input) { ptr, len in
-            consumeString(xt_xml_format(ptr, len, UInt32(max(0, indent)), minify ? 1 : 0, cancel))
+            consumeString(xt_xml_format(
+                ptr, len,
+                UInt32(max(0, indent)),
+                minify ? 1 : 0,
+                UInt64(max(0, maxOutputBytes)),
+                cancel
+            ))
         }
     }
 
@@ -173,10 +180,18 @@ public enum RustCoreBridge {
         indent: Int,
         uppercase: Bool,
         compact: Bool,
+        maxOutputBytes: Int,
         cancel: UnsafePointer<UInt8>? = nil
     ) -> (code: Int32, text: String) {
         withUTF8(input) { ptr, len in
-            consumeString(xt_sql_format(ptr, len, UInt32(max(0, indent)), uppercase ? 1 : 0, compact ? 1 : 0, cancel))
+            consumeString(xt_sql_format(
+                ptr, len,
+                UInt32(max(0, indent)),
+                uppercase ? 1 : 0,
+                compact ? 1 : 0,
+                UInt64(max(0, maxOutputBytes)),
+                cancel
+            ))
         }
     }
 
