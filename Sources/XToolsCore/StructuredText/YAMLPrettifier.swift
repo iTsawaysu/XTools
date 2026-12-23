@@ -116,47 +116,50 @@ public enum YAMLPrettifier {
             return ""
         }
 
-        let hasStructuralComment = try containsStructuralComment(in: input)
-
-        // Single-pass fast path when no structural comments: Rust parses, checks depth/anchors/syntax, and formats ONCE!
-        if !hasStructuralComment {
-            let res = RustCoreBridge.yamlFormat(
-                input,
-                indent: max(0, options.indent),
-                sortKeys: options.sortKeys,
-                allowMultiDoc: false,
-                maxKeyBytes: YAMLProcessingPreflight.maximumKeyBytes,
-                maxOutputBytes: StructuredTextExecution.outputByteLimit
-            )
-            if res.code == -1 { throw CancellationError() }
-            if res.code == 4 {
-                throw StructuredTextResourceError(format: "YAML", reason: res.text.isEmpty ? "嵌套或别名引用深度超过 64 层处理上限" : res.text)
-            }
-            if res.code == 3 {
-                throw ValidationError.unsupportedAnchorPreservingSort(
-                    FormatDiagnostic(
-                        formatName: "YAML",
-                        message: "当前无法在保留锚点与别名的同时对键排序",
-                        suggestion: "关闭键排序后重试。"
-                    )
+        // Single-pass Rust path handles plain YAML, anchors/aliases, and comment preservation in one FFI call!
+        let res = RustCoreBridge.yamlFormat(
+            input,
+            indent: max(0, options.indent),
+            sortKeys: options.sortKeys,
+            allowMultiDoc: false,
+            maxKeyBytes: YAMLProcessingPreflight.maximumKeyBytes,
+            maxOutputBytes: StructuredTextExecution.outputByteLimit
+        )
+        if res.code == -1 { throw CancellationError() }
+        if res.code == 4 {
+            throw StructuredTextResourceError(format: "YAML", reason: res.text.isEmpty ? "嵌套或别名引用深度超过 64 层处理上限" : res.text)
+        }
+        if res.code == 3 {
+            throw ValidationError.unsupportedAnchorPreservingSort(
+                FormatDiagnostic(
+                    formatName: "YAML",
+                    message: "当前无法在保留锚点与别名的同时对键排序",
+                    suggestion: "关闭键排序后重试。"
                 )
-            }
-            if res.code == 5 {
-                // Has anchors/aliases with sortKeys == false -> preserve original anchor names cleanly
-                return try formatPreservingComments(input, indentWidth: options.indent)
-            }
-            guard res.code == 0 else {
-                throw ValidationError.invalidSyntax(diagnosticFromRustPayload(res.text, input: input))
-            }
+            )
+        }
+        if res.code == 6 {
+            throw ValidationError.unsupportedCommentPreservingSort(
+                FormatDiagnostic(
+                    formatName: "YAML",
+                    message: "当前无法在保留注释的同时对键排序",
+                    suggestion: "关闭键排序后重试。"
+                )
+            )
+        }
+        if res.code == 0 {
             try StructuredTextExecution.checkCancellation()
-            var dumped = res.text
-            while dumped.hasSuffix("\n") { dumped.removeLast() }
-            var output = StructuredTextOutput(format: "YAML")
-            try output.append(dumped)
-            return output.text
+            guard res.text.utf8.count <= StructuredTextExecution.outputByteLimit else {
+                throw StructuredTextResourceError(format: "YAML", reason: "格式化结果超过处理容量上限")
+            }
+            return res.text
+        }
+        if res.code != 5 {
+            throw ValidationError.invalidSyntax(diagnosticFromRustPayload(res.text, input: input))
         }
 
-        // Comment-preserving path: validate ONCE via Rust, then preserve comments cleanly
+        // Fallback for non-ASCII whitespace lines
+        let hasStructuralComment = try containsStructuralComment(in: input)
         let validation = RustCoreBridge.yamlValidateData(
             input,
             checkExpansion: false,
@@ -174,10 +177,19 @@ public enum YAMLPrettifier {
             throw ValidationError.invalidSyntax(diagnosticFromRustPayload(payload, input: input))
         }
         if options.sortKeys {
-            throw ValidationError.unsupportedCommentPreservingSort(
+            if hasStructuralComment {
+                throw ValidationError.unsupportedCommentPreservingSort(
+                    FormatDiagnostic(
+                        formatName: "YAML",
+                        message: "当前无法在保留注释的同时对键排序",
+                        suggestion: "关闭键排序后重试。"
+                    )
+                )
+            }
+            throw ValidationError.unsupportedAnchorPreservingSort(
                 FormatDiagnostic(
                     formatName: "YAML",
-                    message: "当前无法在保留注释的同时对键排序",
+                    message: "当前无法在保留锚点与别名的同时对键排序",
                     suggestion: "关闭键排序后重试。"
                 )
             )
