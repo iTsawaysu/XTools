@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import XToolsCore
 import QuartzCore
 
@@ -136,6 +137,12 @@ final class IndexEmojiCollectionView: NSScrollView {
         private var lastViewportHeight: CGFloat = 0
         private var isRefreshingLayout = false
         private var isLiveScrolling = false
+        private var isUnloadedWhileParked = false
+        private var parkedScrollOrigin = NSPoint.zero
+        private var itemReuseEpoch = 0
+        private var currentItemIdentifier: NSUserInterfaceItemIdentifier {
+            NSUserInterfaceItemIdentifier("IndexEmojiCollectionItem.\(itemReuseEpoch)")
+        }
         private nonisolated(unsafe) var liveScrollObservers: [any NSObjectProtocol] = []
 
         init(
@@ -173,7 +180,7 @@ final class IndexEmojiCollectionView: NSScrollView {
             collectionView.isSelectable = false
             collectionView.register(
                 IndexEmojiCollectionItem.self,
-                forItemWithIdentifier: IndexEmojiCollectionItem.identifier
+                forItemWithIdentifier: currentItemIdentifier
             )
             collectionView.register(
                 IndexEmojiCollectionHeader.self,
@@ -251,9 +258,33 @@ final class IndexEmojiCollectionView: NSScrollView {
 
             if liveChanged && !isLive {
                 isLiveScrolling = false
+                parkedScrollOrigin = scrollView.contentView.bounds.origin
                 for button in buttons.allObjects { button.park() }
+                let oldIdentifier = currentItemIdentifier
+                isUnloadedWhileParked = true
+                collectionView.reloadData()
+                collectionView.collectionViewLayout?.invalidateLayout()
+                collectionView.setFrameSize(.zero)
+                collectionView.layoutSubtreeIfNeeded()
+                // Unregister old reuse identifier, detach recycled subviews, and rotate epoch so AppKit releases all 170+ cached items + ImageIO bitmaps
+                collectionView.register(nil as AnyClass?, forItemWithIdentifier: oldIdentifier)
+                for subview in collectionView.subviews {
+                    subview.removeFromSuperview()
+                }
+                itemReuseEpoch &+= 1
+                collectionView.register(
+                    IndexEmojiCollectionItem.self,
+                    forItemWithIdentifier: currentItemIdentifier
+                )
+                needsLayoutRefresh = true
+                malloc_zone_pressure_relief(nil, 0)
+                return
             }
-            if changed {
+            let restoringFromPark = isUnloadedWhileParked && isLive
+            if restoringFromPark {
+                isUnloadedWhileParked = false
+            }
+            if changed || restoringFromPark {
                 collectionView.reloadData()
                 collectionView.collectionViewLayout?.invalidateLayout()
                 needsLayoutRefresh = true
@@ -275,6 +306,9 @@ final class IndexEmojiCollectionView: NSScrollView {
             resizeCollectionView(in: scrollView)
             if shouldResetScroll, scrollView.contentView.bounds.minY > 0 {
                 scrollView.contentView.scroll(to: .zero)
+                parkedScrollOrigin = .zero
+            } else if restoringFromPark, !shouldResetScroll, parkedScrollOrigin.y > 0 {
+                scrollView.contentView.scroll(to: parkedScrollOrigin)
             }
             reconcilePointerLocation(animated: false)
             scrollView.reflectScrolledClipView(scrollView.contentView)
@@ -365,7 +399,7 @@ final class IndexEmojiCollectionView: NSScrollView {
         }
 
         func numberOfSections(in collectionView: NSCollectionView) -> Int {
-            currentSnapshot?.sections.count ?? 0
+            isUnloadedWhileParked ? 0 : (currentSnapshot?.sections.count ?? 0)
         }
 
         func collectionView(
@@ -380,7 +414,7 @@ final class IndexEmojiCollectionView: NSScrollView {
             itemForRepresentedObjectAt indexPath: IndexPath
         ) -> NSCollectionViewItem {
             let item = collectionView.makeItem(
-                withIdentifier: IndexEmojiCollectionItem.identifier,
+                withIdentifier: currentItemIdentifier,
                 for: indexPath
             ) as! IndexEmojiCollectionItem
             items.add(item)
@@ -574,7 +608,34 @@ private final class IndexEmojiCollectionItem: NSCollectionViewItem {
 }
 
 @MainActor
+private final class EmojiGlyphButtonCell: NSButtonCell {
+    private static let glyphFont = NSFont.systemFont(ofSize: 24)
+
+    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard let glyph = title, !glyph.isEmpty else { return }
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: Self.glyphFont,
+            .foregroundColor: ToolPalette.textPrimary
+        ]
+        let ns = glyph as NSString
+        let size = ns.size(withAttributes: attrs)
+        let origin = NSPoint(
+            x: cellFrame.midX - size.width / 2,
+            y: cellFrame.midY - size.height / 2
+        )
+        ns.draw(at: origin, withAttributes: attrs)
+    }
+}
+
+@MainActor
 private final class IndexEmojiCollectionButton: NSButton {
+    override class var cellClass: AnyClass? {
+        get { EmojiGlyphButtonCell.self }
+        set {}
+    }
+
     private static let smoothTimingFunction: CAMediaTimingFunction = {
         let smooth = ToolMotion.Curve.standardControlPoints
         return CAMediaTimingFunction(

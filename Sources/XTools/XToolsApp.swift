@@ -168,14 +168,6 @@ enum XToolsApp {
         application.setActivationPolicy(.regular)
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 400])
 
-        LegacyPreferencesMigrator.migrateFromLegacyDomainIfNeeded()
-
-        ToolSearchEngine.prewarmTransliterationEngine()
-
-        let initialTool = RootViewModel.startupSelection(preferences: ToolPreferenceStore()).toolID
-        EmojiCatalog.prewarmCatalog(priority: initialTool == EmojiToolWorkspaceModel.key.toolID
-            ? .userInitiated : .utility)
-
         withExtendedLifetime(delegate) { application.run() }
     }
 }

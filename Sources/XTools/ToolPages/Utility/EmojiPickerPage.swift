@@ -11,7 +11,7 @@ final class EmojiToolWorkspaceModel: ObservableObject {
     }
 
     @Published var query = ""
-    @Published var category = EmojiCatalog.groups.first?.name ?? ""
+    @Published var category = EmojiCatalog.mappedBinaryCatalog?.groupName(at: 0) ?? EmojiCatalog.groups.first?.name ?? ""
     @Published var toneIndex: Int {
         didSet { preferences.set(toneIndex, for: TextDevelopmentToolPreferenceKeys.emojiToneIndex) }
     }
@@ -52,13 +52,30 @@ final class EmojiDisplayCache {
         }
 
         let tone = EmojiCatalog.skinTones[safe: toneIndex]?.scalar
-        let group = searching ? nil : EmojiCatalog.groups.first { $0.name == name }
         let result = searching ? EmojiCatalog.search(matching: text, limit: 200) : nil
-        let entries = result?.entries ?? group?.entries ?? []
+        let entries: [EmojiEntry]
         let snapshot: IndexEmojiCollectionSnapshot
-        if let group, group.name == EmojiCatalog.specialSymbolGroupName {
+        if searching {
+            entries = result?.entries ?? []
+            snapshot = .flat(entries: entries, tone: tone)
+        } else if name == EmojiCatalog.specialSymbolGroupName,
+                  let group = EmojiCatalog.groups.first(where: { $0.name == name }) {
+            entries = group.entries
             snapshot = .sectioned(sections: group.sections, tone: tone)
+        } else if let mapped = EmojiCatalog.mappedBinaryCatalog,
+                  let groupIdx = (0..<mapped.groupCount).first(where: { mapped.groupName(at: $0) == name }) {
+            // Zero-copy targeted decode: ONLY decode the active category's entries (~150), NOT all 2,166!
+            let range = mapped.groupEntryRange(at: groupIdx)
+            var sliced: [EmojiEntry] = []
+            sliced.reserveCapacity(range.count)
+            for i in range {
+                if let e = mapped.entry(at: i) { sliced.append(e) }
+            }
+            entries = sliced
+            snapshot = .flat(entries: entries, tone: tone)
         } else {
+            let group = EmojiCatalog.groups.first { $0.name == name }
+            entries = group?.entries ?? []
             snapshot = .flat(entries: entries, tone: tone)
         }
         let display = Display(
@@ -147,8 +164,13 @@ private final class EmojiFilters: ToolSurface {
     init(workspace: EmojiToolWorkspaceModel) {
         search = ToolSearchView("搜索 Emoji 或符号（如 right / 右 / 播放）…",
                                 clearTitle: "清空 Emoji 搜索", maxWidth: 360) { workspace.query = $0 }
-        categories = EmojiCatalog.groups.map { group in
-            let name = group.name
+        let groupNames: [String]
+        if let mapped = EmojiCatalog.mappedBinaryCatalog {
+            groupNames = (0..<mapped.groupCount).map { mapped.groupName(at: $0) }
+        } else {
+            groupNames = EmojiCatalog.groups.map(\.name)
+        }
+        categories = groupNames.map { name in
             return ToolActionButton(name, style: .badge) { workspace.category = name }
         }
         super.init(frame: .zero)

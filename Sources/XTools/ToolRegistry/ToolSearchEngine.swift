@@ -237,6 +237,15 @@ final class ToolSearchRecord: Sendable {
         "设置": ("shezhi", "sz"),
         "生成并复制 UUID": ("shengchengbingfuzhiuuid", "scbfzu"),
         "复制": ("fuzhi", "fz"),
+        "侧边栏": ("cebianlan", "cbl"),
+        "外观与启动行为": ("waiguanyuqidongxingwei", "wgyqdxw"),
+        "随机唯一标识符": ("suijiweiyibiaoshifu", "sjwybsf"),
+        "加密与生成": ("jiamiyushengcheng", "jmysc"),
+        "图像与颜色": ("tuxiangyuyanse", "txyys"),
+        "开发": ("kaifa", "kf"),
+        "时间与日期": ("shijianyuriqi", "sjyrq"),
+        "编码与转换": ("bianmayuzhuanhuan", "bmyzh"),
+        "辅助工具": ("fuzhugongju", "fzgj"),
     ]
 }
 
@@ -354,11 +363,9 @@ enum ToolSearchEngine {
     static let penaltyGapExtension = -1
     static let firstCharMultiplier = 2
 
-    static func prewarmTransliterationEngine() {
-        Task.detached(priority: .userInitiated) {
-            _ = "\u{6587}".applyingTransform(.toLatin, reverse: false)
-        }
-    }
+    /// No-op: static `precomputedPinyinTable` already covers all built-in Chinese tool titles/keywords
+    /// without loading ICU `CFStringTransform(.toLatin)` (+66 ms, +3.44 MB) at startup.
+    static func prewarmTransliterationEngine() {}
 
     struct Query {
         fileprivate struct Token {
