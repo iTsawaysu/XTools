@@ -96,7 +96,8 @@ final class WindowToolbarController: NSObject, NSToolbarDelegate {
         switch id {
         case Self.sidebar: item.view = sidebar
         case Self.favorite: item.view = favorite
-        case Self.command: item.view = command
+        case Self.command:
+            item.view = command
         default: return nil
         }
         item.label = item.view?.accessibilityLabel() ?? ""

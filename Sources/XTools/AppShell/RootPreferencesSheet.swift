@@ -37,6 +37,14 @@ final class RootPreferencesSheet: NSPanel {
         defaultButtonCell = done.cell as? NSButtonCell
         panel.addSubview(done)
 
+        for ruleY in [80.0, 224.0] as [CGFloat] {
+            let rule = ToolSurface(frame: NSRect(x: 24, y: ruleY, width: 392, height: 0.5))
+            rule.fill = ToolPalette.border
+            rule.strokeWidth = 0
+            rule.setAccessibilityElement(false)
+            panel.addSubview(rule)
+        }
+
         label("外观", 96, ToolFonts.label, ToolPalette.textSecondary)
         label("主题", 128, ToolFonts.bodyMedium())
         weak var themesRef: NumberConversionOptions?

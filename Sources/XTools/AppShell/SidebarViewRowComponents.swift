@@ -1,35 +1,78 @@
 import AppKit
 
+private final class SidebarLayerButtonCell: NSButtonCell {
+    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {}
+}
+
 final class SidebarLabelButton: NSButton {
     enum Position { case header, tool, dashboard, footer }
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override class var cellClass: AnyClass? {
+        get { SidebarLayerButtonCell.self }
+        set {}
+    }
+
     private let position: Position
-    private let disclosure: NSImageView?
+    private let disclosure: LucideIconView?
+    private let iconView = LucideIconView(size: 14)
+    private let titleLabel = NSTextField.toolLabel("", font: ToolFonts.label, color: ToolPalette.textSecondary)
+    private let keycapView: AppKitKeycapView?
+
     private var expanded: Bool?
     private var favoriteSection = false
     private var selected = false
     private var hovered = false
     private var iconName = ""
-    override var isFlipped: Bool { true }
 
     init(_ position: Position) {
         self.position = position
-        disclosure = position == .header ? NSImageView() : nil
+        disclosure = position == .header ? LucideIconView(symbol: "chevron.right", size: 10) : nil
+        keycapView = position == .dashboard ? AppKitKeycapView("⌘0") : nil
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         isBordered = false
         focusRingType = .exterior
         wantsLayer = true
+
         if let disclosure {
-            disclosure.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
-            disclosure.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.micro, weight: .bold)
-            disclosure.frame = NSRect(x: 8, y: (SidebarMetrics.groupHeaderHeight - 12) / 2, width: 10, height: 12)
+            disclosure.frame = NSRect(x: 8, y: (SidebarMetrics.groupHeaderHeight - 10) / 2, width: 10, height: 10)
             disclosure.setAccessibilityElement(false)
             addSubview(disclosure)
+        }
+        iconView.setAccessibilityElement(false)
+        titleLabel.setAccessibilityElement(false)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        addSubview(iconView)
+        addSubview(titleLabel)
+        if let keycapView {
+            keycapView.setAccessibilityElement(false)
+            addSubview(keycapView)
         }
         if position == .footer || position == .dashboard {
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
                                            owner: self, userInfo: nil))
+        }
+        configureStyleMetrics()
+    }
+
+    private func configureStyleMetrics() {
+        switch position {
+        case .header:
+            iconView.pointSize = ToolMetrics.IconSize.small
+            titleLabel.font = ToolFonts.compactBody
+        case .tool:
+            iconView.pointSize = 14.5
+            titleLabel.font = ToolFonts.bodyLarge(weight: .regular)
+        case .dashboard:
+            iconView.pointSize = ToolMetrics.IconSize.small
+            titleLabel.font = ToolFonts.label
+        case .footer:
+            iconView.pointSize = ToolMetrics.IconSize.small
+            titleLabel.font = ToolFonts.label
         }
     }
 
@@ -45,7 +88,6 @@ final class SidebarLabelButton: NSButton {
     required init?(coder: NSCoder) { fatalError() }
 
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
-
     override var focusRingMaskBounds: NSRect { bounds }
 
     override func drawFocusRingMask() {
@@ -65,7 +107,6 @@ final class SidebarLabelButton: NSButton {
     func setHovered(_ value: Bool) {
         guard hovered != value else { return }
         hovered = value
-        disclosure?.contentTintColor = foreground
         if position == .footer || position == .dashboard {
             ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
         }
@@ -73,13 +114,27 @@ final class SidebarLabelButton: NSButton {
     }
 
     func configure(_ name: String, icon: String, selected: Bool = false, label: String? = nil) {
-        if title != name { title = name }
+        if title != name {
+            title = name
+            titleLabel.stringValue = name
+        }
         if icon != iconName {
             iconName = icon
-            image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+            iconView.symbolName = icon
         }
         self.selected = selected
+        switch position {
+        case .header:
+            titleLabel.font = selected ? ToolFonts.label : ToolFonts.compactBody
+        case .tool:
+            titleLabel.font = ToolFonts.bodyLarge(weight: selected ? .medium : .regular)
+        case .dashboard:
+            titleLabel.font = .systemFont(ofSize: 12.5, weight: selected ? .semibold : .medium)
+        case .footer:
+            titleLabel.font = ToolFonts.label
+        }
         setAccessibilityLabel(label ?? name)
+        needsLayout = true
         needsDisplay = true
     }
 
@@ -88,10 +143,12 @@ final class SidebarLabelButton: NSButton {
         let shouldAnimate = animated && self.expanded != nil && self.expanded != expanded
         self.expanded = expanded
         guard let disclosure else { return }
-        disclosure.contentTintColor = foreground
+        disclosure.tintColor = foreground
         let rotation: CGFloat = expanded ? 90 : 0
         if shouldAnimate {
-            ToolMotion.AppKitPreset.accordion.animate { disclosure.animator().frameCenterRotation = rotation }
+            ToolMotion.AppKitPreset.accordion.animate {
+                disclosure.animator().frameCenterRotation = rotation
+            }
         } else {
             disclosure.frameCenterRotation = rotation
         }
@@ -108,78 +165,87 @@ final class SidebarLabelButton: NSButton {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let radius = SidebarMetrics.rowCornerRadius
-        if isHighlighted || ((position == .footer || position == .dashboard) && hovered) || (position == .dashboard && selected) {
-            let fill = (position == .dashboard && selected) ? ToolPalette.selectionFill : ToolPalette.hoverFill
-            (isHighlighted ? ToolPalette.activeFill : fill).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        }
-        let color = foreground
-        var iconColor = color
-        var size = ToolMetrics.IconSize.medium
-        var weight = NSFont.Weight.regular
-        var textFont = ToolFonts.label
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        let iconSide = iconView.pointSize
+        let textH = ceil(titleLabel.toolFittingSize.height)
         var left: CGFloat
-        var iconWidth = SidebarMetrics.iconSize
+        var iconWidth: CGFloat = SidebarMetrics.iconSize
         var spacing: CGFloat = 8
         var right = bounds.width
-        var minScale: CGFloat = 1
+
         switch position {
         case .header:
-            left = 26
+            left = 24
             right -= 8
-            weight = .medium
-            if !selected { textFont = ToolFonts.compactBody }
         case .tool:
-            left = SidebarMetrics.toolRowHorizontalPadding + SidebarMetrics.toolRowHierarchyIndent
-            iconWidth = 18
-            size = ToolMetrics.IconSize.large
-            iconColor = selected ? ToolPalette.textPrimary : ToolPalette.textSecondary
-            textFont = ToolFonts.bodyLarge(weight: selected ? .medium : .regular)
-            minScale = 0.72
+            left = SidebarMetrics.toolRowHorizontalPadding + 2
+            iconWidth = 15
+            spacing = 6
+            right -= 2
         case .dashboard:
             left = SidebarMetrics.toolRowHorizontalPadding
             spacing = 9
-            size = ToolMetrics.IconSize.small
-            weight = selected ? .semibold : .medium
-            right -= left + 33 + spacing
-            AppKitKeycap.draw("⌘0", in: NSRect(x: right + spacing, y: bounds.midY - 9, width: 33, height: 18))
+            let ks = keycapView?.intrinsicContentSize ?? NSSize(width: 28, height: 18)
+            keycapView?.frame = NSRect(x: bounds.width - left - ks.width, y: bounds.midY - ks.height / 2,
+                                       width: ks.width, height: ks.height)
+            right = (keycapView?.frame.minX ?? bounds.width) - 6
         case .footer:
-            iconWidth = 15
-            minScale = 0.85
-            let textWidth = (title as NSString).size(withAttributes: [.font: textFont]).width
-            left = max(0, (bounds.width - iconWidth - spacing - textWidth) / 2)
+            iconWidth = 14
+            spacing = 6
+            let tw = ceil(titleLabel.toolFittingSize.width)
+            left = max(4, (bounds.width - iconWidth - spacing - tw) / 2)
         }
-        let symbol = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
-            .applying(.init(paletteColors: [iconColor]))
-        if let image = image?.withSymbolConfiguration(symbol) {
-            let origin = NSPoint(x: left + (iconWidth - image.size.width) / 2, y: bounds.midY - image.size.height / 2)
-            image.draw(in: NSRect(origin: origin, size: image.size), from: .zero, operation: .sourceOver,
-                       fraction: 1, respectFlipped: true, hints: nil)
+
+        iconView.frame = NSRect(
+            x: left + (iconWidth - iconSide) / 2,
+            y: bounds.midY - iconSide / 2,
+            width: iconSide,
+            height: iconSide
+        )
+        let textX = left + iconWidth + spacing
+        let textW = max(0, right - textX)
+        titleLabel.frame = NSRect(x: textX, y: bounds.midY - textH / 2, width: textW, height: textH)
+    }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        let showFill = isHighlighted
+            || ((position == .footer || position == .dashboard) && hovered)
+            || (position == .dashboard && selected)
+        var cgBg: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if showFill {
+                let fill = (position == .dashboard && selected) ? ToolPalette.selectionFill : ToolPalette.hoverFill
+                cgBg = (isHighlighted ? ToolPalette.activeFill : fill).cgColor
+            }
         }
-        left += iconWidth + spacing
-        let width = right - left
-        guard width > 0 else { return }
-        let text = title as NSString
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        style.allowsDefaultTighteningForTruncation = true
-        var attributes: [NSAttributedString.Key: Any] = [.font: textFont, .foregroundColor: color, .paragraphStyle: style]
-        if position == .header { attributes[.kern] = 0.2 }
-        let textWidth = text.size(withAttributes: attributes).width
-        if minScale < 1, textWidth > width {
-            attributes[.font] = NSFontManager.shared.convert(textFont, toSize: textFont.pointSize * max(minScale, width / textWidth))
+        layer.backgroundColor = cgBg
+        layer.cornerRadius = SidebarMetrics.rowCornerRadius
+        layer.cornerCurve = .continuous
+
+        let color = foreground
+        titleLabel.textColor = color
+        disclosure?.tintColor = color
+        if position == .tool {
+            iconView.tintColor = selected ? ToolPalette.accent : ToolPalette.textSecondary
+        } else if position == .dashboard {
+            iconView.tintColor = selected ? ToolPalette.accent : color
+        } else {
+            iconView.tintColor = color
         }
-        let height = ceil(text.size(withAttributes: attributes).height)
-        text.draw(in: NSRect(x: left, y: bounds.midY - height / 2, width: width, height: height), withAttributes: attributes)
     }
 }
 
 final class SidebarNavigationRow: NSView, NSMenuDelegate {
     let primary: SidebarLabelButton
     let favorite: TitlebarButton?
-    private let hover = ToolSurface()
+    private let hoverLayer = CALayer()
     private var item: ToolNavigationItem?
     private var reduceMotion = false
     private(set) var isHovered = false
@@ -195,13 +261,12 @@ final class SidebarNavigationRow: NSView, NSMenuDelegate {
         primary = SidebarLabelButton(kind == .header ? .header : .tool)
         favorite = kind == .header ? nil : TitlebarButton(symbol: "star", size: ToolMetrics.IconSize.micro, isFavorite: true)
         super.init(frame: .zero)
+        wantsLayer = true
         setAccessibilityElement(false)
-        hover.fill = ToolPalette.hoverFill
-        hover.radius = SidebarMetrics.rowCornerRadius
-        hover.strokeWidth = 0
-        hover.alphaValue = 0
-        hover.setAccessibilityElement(false)
-        addSubview(hover)
+        hoverLayer.cornerRadius = SidebarMetrics.rowCornerRadius
+        hoverLayer.cornerCurve = .continuous
+        hoverLayer.opacity = 0
+        layer?.addSublayer(hoverLayer)
         primary.target = self
         primary.action = #selector(activateRow)
         addSubview(primary)
@@ -221,10 +286,29 @@ final class SidebarNavigationRow: NSView, NSMenuDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateHoverLayerColor()
+    }
+
+    private func updateHoverLayerColor() {
+        var bg: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            bg = ToolPalette.hoverFill.cgColor
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hoverLayer.backgroundColor = bg
+        CATransaction.commit()
+    }
+
     override func layout() {
         super.layout()
-        hover.frame = bounds
-        let trailing = favorite == nil ? 0 : 24 + SidebarMetrics.toolRowHorizontalPadding
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hoverLayer.frame = bounds
+        CATransaction.commit()
+        let trailing: CGFloat = favorite == nil ? 0 : 24 + 2
         primary.frame = NSRect(x: 0, y: 0, width: max(0, bounds.width - trailing), height: bounds.height)
         favorite?.frame = NSRect(x: primary.frame.maxX, y: bounds.midY - 12, width: 24, height: 24)
     }
@@ -265,9 +349,11 @@ final class SidebarNavigationRow: NSView, NSMenuDelegate {
         isHovered = value
         let animated = !reduceMotion && window != nil
         primary.setHovered(value)
-        if animated {
-            ToolMotion.AppKitPreset.controlFeedback.animate { hover.animator().alphaValue = value ? 1 : 0 }
-        } else { hover.alphaValue = value ? 1 : 0 }
+        updateHoverLayerColor()
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(animated ? ToolMotion.Duration.micro : 0)
+        hoverLayer.opacity = value ? 1 : 0
+        CATransaction.commit()
         updateFavoriteVisibility(animated: animated)
     }
 

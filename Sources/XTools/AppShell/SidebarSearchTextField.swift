@@ -10,7 +10,7 @@ final class SidebarSearchTextField: ToolSurface {
 
     let field = IndexPaddedTextField()
     var clearSearch: (() -> Void)?
-    private let icon = NSImageView()
+    private let icon = LucideIconView(symbol: "magnifyingglass", size: ToolMetrics.IconSize.small, color: ToolPalette.textSecondary)
     private let clear = TitlebarButton(symbol: "xmark.circle.fill", size: ToolMetrics.IconSize.medium)
     private var isShowingClear = false
 
@@ -22,9 +22,6 @@ final class SidebarSearchTextField: ToolSurface {
         field.setAccessibilityIdentifier("sidebar.search")
         field.setAccessibilityLabel("筛选工具…")
         addSubview(field)
-        icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.small, weight: .medium)
-        icon.contentTintColor = ToolPalette.textSecondary
         icon.setAccessibilityElement(false)
         addSubview(icon)
         clear.target = self
@@ -43,8 +40,9 @@ final class SidebarSearchTextField: ToolSurface {
     override func layout() {
         super.layout()
         field.frame = bounds
-        icon.frame = NSRect(x: SidebarMetrics.searchLeadingPadding, y: 0,
-                            width: SidebarMetrics.searchIconWidth, height: bounds.height)
+        let iconSide = SidebarMetrics.searchIconWidth
+        icon.frame = NSRect(x: SidebarMetrics.searchLeadingPadding, y: (bounds.height - iconSide) / 2,
+                            width: iconSide, height: iconSide)
         let side = SidebarMetrics.searchClearButtonSize
         clear.frame = NSRect(x: bounds.width - SidebarMetrics.searchTrailingPadding - side,
                              y: bounds.midY - side / 2, width: side, height: side)
