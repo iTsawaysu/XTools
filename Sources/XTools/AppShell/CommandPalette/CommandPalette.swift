@@ -20,7 +20,7 @@ final class CommandPaletteView: ToolSurface {
     private(set) var callbacks: CommandPaletteCallbacks
     private var actions: [CommandActionEntry]
     private let field = CommandPaletteTextField()
-    private let scroll = NSScrollView()
+    private let scroll = PaletteScrollView()
     private let document = ToolSurface()
     private let hints = CommandPaletteHintsBar()
     private var views: [String: NSView] = [:]
@@ -63,10 +63,8 @@ final class CommandPaletteView: ToolSurface {
         setAccessibilityRole(.group)
         setAccessibilityLabel("跳转工具")
 
-        let icon = NSImageView(frame: NSRect(x: 14, y: 16, width: 16, height: 16))
-        icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.medium, weight: .medium)
-        icon.contentTintColor = ToolPalette.textSecondary
+        let icon = LucideIconView(symbol: "magnifyingglass", size: ToolMetrics.IconSize.large, color: ToolPalette.textSecondary)
+        icon.frame = NSRect(x: 14, y: 16, width: 16, height: 16)
         icon.setAccessibilityElement(false)
         addSubview(icon)
         contentLifecycle.attachSessionModel(sessionModel)
@@ -82,10 +80,9 @@ final class CommandPaletteView: ToolSurface {
 
         scroll.frame = NSRect(x: 0, y: 48, width: bounds.width, height: Metrics.listHeight)
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
+        scroll.hasVerticalScroller = false
         scroll.documentView = document
+        scroll.installIndicator()
         addSubview(scroll)
         hints.frame = NSRect(x: 0, y: scroll.frame.maxY, width: bounds.width, height: 32.5)
         hints.setAccessibilityElement(true)
@@ -148,7 +145,7 @@ final class CommandPaletteView: ToolSurface {
         var ordered: [NSView] = []
         var next: [String: NSView] = [:]
         let width = scroll.contentSize.width
-        var y: CGFloat = 4
+        var y: CGFloat = 10
         for item in snapshot.rows {
             let view: NSView
             switch item {
@@ -188,6 +185,7 @@ final class CommandPaletteView: ToolSurface {
         views = next
         document.frame.size = NSSize(width: width, height: max(y + 4, Metrics.listHeight))
         if document.subviews != ordered { document.subviews = ordered }
+        scroll.refreshIndicator()
         updateSelection()
     }
 
@@ -293,4 +291,51 @@ final class CommandPaletteView: ToolSurface {
         ) else { return }
         contentLifecycle.revealRegistry.revealImmediately(request: request)
     }
+}
+
+private final class PaletteScrollView: NSScrollView {
+    private let indicator = SidebarScrollIndicatorView()
+
+    func installIndicator() {
+        indicator.frame = bounds
+        indicator.autoresizingMask = [.width, .height]
+        addSubview(indicator, positioned: .above, relativeTo: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(willStartScroll),
+            name: NSScrollView.willStartLiveScrollNotification, object: self
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(didEndScroll),
+            name: NSScrollView.didEndLiveScrollNotification, object: self
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    func refreshIndicator() {
+        indicator.refresh()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            indicator.updateColors()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        indicator.frame = bounds
+        indicator.refresh()
+    }
+
+    override func reflectScrolledClipView(_ cView: NSClipView) {
+        super.reflectScrolledClipView(cView)
+        indicator.refresh()
+    }
+
+    @objc private func willStartScroll() { indicator.noteLiveScrollStarted() }
+    @objc private func didEndScroll() { indicator.noteLiveScrollEnded() }
 }

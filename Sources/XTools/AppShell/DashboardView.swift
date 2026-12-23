@@ -189,7 +189,7 @@ final class DashboardContentView: ToolSurface {
         let heading = categoryTitle.toolFittingSize
         categoryTitle.frame = NSRect(x: x - 2, y: y, width: heading.width, height: heading.height)
         let bottom = layoutDashboardGrid(categories, x: x, y: categoryTitle.frame.maxY + 12, width: width,
-                                         minimum: 150, height: Metrics.categoryChipHeight)
+                                         minimum: 195, height: Metrics.categoryChipHeight)
         document.setFrameSize(NSSize(width: viewport, height: max(scroll.contentSize.height, bottom + ToolMetrics.Spacing.page)))
     }
 

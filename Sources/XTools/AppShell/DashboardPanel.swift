@@ -23,7 +23,7 @@ final class DashboardPanel: ToolSurface {
     private let title: NSTextField
     private let toggle = DashboardButton("")
     private let empty = ToolSurface()
-    private let icon = NSImageView()
+    private let icon: LucideIconView
     private let emptyTitle: NSTextField
     private let message: NSTextField
     private let browse: DashboardButton
@@ -37,6 +37,7 @@ final class DashboardPanel: ToolSurface {
     init(recent: Bool, routing: any DetailActionRouting) {
         self.recent = recent
         self.routing = routing
+        icon = LucideIconView(symbol: recent ? "clock" : "star", size: 18, color: ToolPalette.textTertiary)
         title = .toolLabel(recent ? "最近使用" : "收藏", font: ToolFonts.sectionTitle)
         emptyTitle = .toolLabel(recent ? "暂无记录" : "暂无收藏", font: ToolFonts.bodyMedium())
         message = .toolLabel(recent ? "打开工具后会显示在这里。" : "在侧栏点星标收藏工具。",
@@ -44,15 +45,12 @@ final class DashboardPanel: ToolSurface {
         browse = DashboardButton(recent ? "打开命令面板" : "浏览全部工具")
         super.init(frame: .zero)
         fill = ToolPalette.panelBackground
-        stroke = .clear
-        strokeWidth = 0
+        stroke = ToolPalette.border
+        strokeWidth = ToolMetrics.BorderWidth.hairline
         radius = ToolMetrics.CornerRadius.panel
         addSubview(title)
         addSubview(toggle)
         addSubview(empty)
-        icon.image = NSImage(systemSymbolName: recent ? "clock" : "star", accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.large, weight: .regular)
-        icon.contentTintColor = ToolPalette.textTertiary
         icon.setAccessibilityElement(false)
         empty.addSubview(icon)
         empty.addSubview(emptyTitle)
@@ -144,7 +142,7 @@ final class DashboardPanel: ToolSurface {
             bottom = layoutDashboardGrid(cards, x: 14, y: top, width: innerWidth, minimum: 200,
                                          height: ToolMetrics.Workbench.toolCardHeight)
         }
-        frame = NSRect(x: x, y: y, width: width, height: max(ToolMetrics.Workbench.panelMinHeight, bottom + 14))
+        frame = NSRect(x: x, y: y, width: width, height: max(cards.isEmpty ? 148 : ToolMetrics.Workbench.panelMinHeight, bottom + 14))
         return frame.maxY
     }
 }
