@@ -30,20 +30,16 @@ struct PreparedImageInputSelection: Sendable {
     let previewData: Data
 }
 
-/// 批量导入的轻量概览：仅元数据与小图预览数据。不携带原图 data，
-/// 导入完成后内存中无原图字节驻留（转换时再逐张经 reader 管线重读）。
 struct ImageImportOverview: Sendable {
     let metadata: ImageMetadata
     let previewData: Data
 }
 
-/// 直出 `CGImage` 的导入概览：免去中间 PNG 编码与主线程 PNG 解码往返。
 struct ImageDirectImportOverview: Sendable {
     let metadata: ImageMetadata
     let previewImage: CGImage
 }
 
-/// 批量保存的候选条目：转换输出已落盘临时目录，保存时按需读取后写入。
 struct BatchConversionSaveCandidate: Sendable {
     let basename: String
     let tempURL: URL
@@ -87,9 +83,6 @@ enum ImageProcessingOperation: Equatable {
     }
 }
 
-/// Transient save outcome, distinct from persistent `session.error` (which also
-/// carries render/read diagnostics). `.blocked` stays silent because the owning
-/// result surface already explains that no saveable result exists.
 enum ImageSaveOutcome: Equatable {
     case saved
     case partiallySaved(savedCount: Int, totalCount: Int)
@@ -126,9 +119,6 @@ extension ImageWorkflowFailure: LocalizedError {
         }
     }
 
-    /// Maps the system write failure the user can act on instead of
-    /// collapsing every write error into a generic save failure. Cancellation
-    /// is handled by callers before this point and must stay silent.
     static func normalizedSaveFailure(_ error: Error) -> ImageWorkflowFailure {
         if let failure = error as? ImageWorkflowFailure {
             return failure
@@ -270,9 +260,6 @@ struct ImageWorkflowFileWriter: Sendable {
 
     var usesDefaultFileSystem: Bool { writeHandler == nil }
 
-    /// 当使用默认本地文件系统写入器且同卷支持 APFS 写时复制克隆时，直接从已打开的
-    /// 只读文件描述符执行零拷贝 `fclonefileat`（兼顾防 unlink 竞态与冲突检测）。
-    /// 返回 `true` 表示已完成克隆；返回 `false` 表示当前卷或配置不支持克隆，由调用方回退读写。
     func cloneFromFileDescriptor(
         _ sourceDescriptor: Int32,
         to url: URL,
@@ -287,8 +274,6 @@ struct ImageWorkflowFileWriter: Sendable {
                 return fclonefileat(sourceDescriptor, AT_FDCWD, destination, 0) == 0 ? 0 : errno
             }
             if status == 0 { return true }
-            // 仅将 EEXIST 上抛驱动批量保存自动重命名（" 2"、" 3"…）；EPERM/ENOTSUP/EXDEV 等
-            // 统一返回 false 回退至常规 write（真实权限不足或磁盘满仍由 write 精准上报）。
             if status == EEXIST {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(status))
             }
@@ -349,8 +334,6 @@ struct ImageWorkflowFileWriter: Sendable {
             }
         }
         if status == ENOTSUP || status == EOPNOTSUPP {
-            // Keep both names on the selected volume. FileManager refuses
-            // existing destinations even when the volume has no hard links.
             try Task.checkCancellation()
             try FileManager.default.moveItem(at: staged, to: url)
         } else if status != 0 {

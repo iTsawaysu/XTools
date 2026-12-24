@@ -97,10 +97,6 @@ extension FaviconPackageError: LocalizedError {
 public enum FaviconICOBuilder {
     public static let requiredSizes = [16, 32, 48]
 
-    /// The PNG payloads are copied byte-for-byte. The builder deliberately
-    /// does not decode or re-encode them, so the generated container remains
-    /// deterministic and the image processor's existing resize semantics are
-    /// preserved.
     public static func build(icons: [GeneratedIcon]) throws -> Data {
         let indexed = try indexFaviconIcons(icons, requiredSizes: requiredSizes)
         return try encode(indexed)
@@ -137,10 +133,10 @@ public enum FaviconICOBuilder {
             }
             output.append(UInt8(size))
             output.append(UInt8(size))
-            output.append(0) // palette count
-            output.append(0) // reserved
-            appendUInt16LE(1, to: &output) // color planes
-            appendUInt16LE(32, to: &output) // bits per pixel
+            output.append(0)
+            output.append(0)
+            appendUInt16LE(1, to: &output)
+            appendUInt16LE(32, to: &output)
             appendUInt32LE(length32, to: &output)
             appendUInt32LE(offset32, to: &output)
             offset += icon.data.count

@@ -30,7 +30,6 @@ final class ImageGrayscaleContent: ImageProcessedContent {
     }
 }
 
-/// 灰度和压缩共用双栏画布。压缩策略阻止保存时隐藏输出图、质量和体积信息。
 final class ImageComparison: ToolSurface {
     private let before = IndexImageComparisonPane()
     private let after = IndexImageComparisonPane()

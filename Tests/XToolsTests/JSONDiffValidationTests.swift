@@ -18,7 +18,6 @@ struct JSONDiffValidationTests {
     }
 
     @Test func oneEmptySideIsStillComparable() {
-        // 空侧不校验（合法的「整体缺失」场景）。
         let decision = JSONDiffValidation.evaluate(
             left: #"{"a":1}"#,
             right: "",
@@ -28,7 +27,6 @@ struct JSONDiffValidationTests {
     }
 
     @Test func onlyBadSideIsReported() {
-        // 左侧非法、右侧合法：只报左侧。
         let decision = JSONDiffValidation.evaluate(
             left: "{not json",
             right: #"{"a":1}"#,
@@ -76,7 +74,6 @@ struct JSONDiffValidationTests {
         #expect(message.contains("JSON B：遇到不能作为 JSON 值开头的字符 ]"))
         #expect(!message.contains("处理方式："))
         #expect(!message.contains("请修正该侧后再对比"))
-        // 顶栏通栏横幅只承载单段文案：不能再用换行拼接两侧原因。
         #expect(!message.contains("\n"))
         #expect(!message.contains("\r"))
         ToolDiagnosticContract.expectFactual(message)
@@ -101,7 +98,6 @@ struct JSONDiffValidationTests {
     }
 
     @Test func emptySideIsNotReportedEvenWhenOtherIsBad() {
-        // 右侧空不报「为空」，只报左侧非法。
         let decision = JSONDiffValidation.evaluate(
             left: "{bad",
             right: "",
@@ -116,7 +112,6 @@ struct JSONDiffValidationTests {
     }
 
     @Test func topLevelFragmentIsValid() {
-        // fragmentsAllowed：裸字面量算合法。
         let decision = JSONDiffValidation.evaluate(left: "42", right: #""hi""#, labels: labels)
         #expect(decision == .comparable)
     }

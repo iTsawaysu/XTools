@@ -100,10 +100,6 @@ public enum DiffExecution {
             case .invalid(let message), .tooLarge(let message):
                 return DiffExecutionBinding(error: message)
             case .comparable(let rows):
-                // Folding is a view-mode projection: the binding always
-                // carries the full canonical rows and display text, and the
-                // editable diff workspace re-projects them through
-                // DiffFoldProjection with its per-region expansion state.
                 return DiffExecutionBinding(
                     leftDisplayText: prepared.leftDisplayText,
                     rightDisplayText: prepared.rightDisplayText,

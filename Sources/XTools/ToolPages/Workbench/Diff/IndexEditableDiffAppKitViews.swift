@@ -4,7 +4,6 @@ import XToolsCore
 enum IndexDiffEditorMetrics {
     static let rulerWidth: CGFloat = 44
     static let textInset = NSSize(width: rulerWidth + 13, height: 14)
-    /// 两块独立编辑器之间的固定负空间宽度（不是可拖动分隔线）。
     static let paneGap: CGFloat = 8
     static let paneCornerRadius: CGFloat = ToolMetrics.CornerRadius.field
     static let trailingReadingGuard: CGFloat = 16
@@ -127,8 +126,6 @@ final class IndexDiffEditorScrollView: IndexTextViewportScrollView {
     var trailingReadingGuard = IndexDiffEditorMetrics.trailingReadingGuard
     var minimumDocumentHeight: CGFloat = 0
 
-    /// Diff text geometry must run from the layout callback even while a
-    /// gated synchronization is already in flight.
     override func layoutSynchronizeStep() {
         synchronizeTextGeometry()
     }
@@ -176,9 +173,6 @@ final class IndexDiffEditorScrollView: IndexTextViewportScrollView {
     }
 }
 
-/// 等比例双栏容器：左右编辑器宽度恒相等，中缝是 paneGap 宽的固定负空间。
-/// 参考布局是稳定对比分栏——没有可拖动分隔线，因此不吞点击、不注册
-/// 调整光标，也不需要夹持分栏位置。
 final class IndexEditableDiffPanePairView: NSView {
     func installPanes(_ left: NSView, _ right: NSView) {
         addSubview(left)

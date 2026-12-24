@@ -65,7 +65,6 @@ public enum HTMLToMarkdownConversionError: Error, Equatable, Sendable, Localized
     case domDepthExceeded(Int)
     case tableOutputLimitExceeded
 
-    /// 转换失败文案；调用方经 error.localizedDescription 读取。
     public var errorDescription: String? {
         switch self {
         case .inputExceedsPreParseByteLimit(let limit):

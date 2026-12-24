@@ -40,8 +40,6 @@ public enum DateCalcEngine {
         public let minutes: Int
     }
 
-    /// Whole-unit signed deltas. Days are counted between calendar-day boundaries.
-    /// When `includeEndDate` is true, the visible span counts both boundary days.
     public static func totals(from: Date, to: Date, calendar: Calendar, includeEndDate: Bool = false) -> Totals {
         let dayComps = calendar.dateComponents(
             [.day],
@@ -57,8 +55,6 @@ public enum DateCalcEngine {
         return Totals(days: days, weeks: days / 7, hours: hours, minutes: minutes)
     }
 
-    /// Absolute calendar breakdown between the two instants regardless of order.
-    /// Inclusive mode is day-oriented and counts both boundary days.
     public static func breakdown(from: Date, to: Date, calendar: Calendar, includeEndDate: Bool = false) -> Breakdown {
         let lo: Date
         let hi: Date
@@ -80,10 +76,6 @@ public enum DateCalcEngine {
         )
     }
 
-    /// Weekdays (Monday–Friday) inside the day interval between the two dates,
-    /// order-independent. Exclusive mode counts the same half-open interval as
-    /// `totals`; inclusive mode counts both boundary days, so a lone weekday
-    /// yields 1 and a lone weekend day yields 0.
     public static func weekdayCount(
         from: Date,
         to: Date,
@@ -100,7 +92,6 @@ public enum DateCalcEngine {
 
         let fullWeeks = span / 7
         let remainder = span % 7
-        // Calendar weekday numbering is 1 = Sunday … 7 = Saturday.
         let startWeekday = calendar.component(.weekday, from: lo)
         var weekdays = fullWeeks * 5
         for offset in 0..<remainder {

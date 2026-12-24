@@ -1,6 +1,5 @@
 import AppKit
 
-/// 工作台内的两类网格共用按最小列宽自适应的排布规则。返回下一行起点之前的内容下缘。
 @MainActor
 func layoutDashboardGrid(_ buttons: [DashboardButton], x: CGFloat, y: CGFloat, width: CGFloat,
                          minimum: CGFloat, height: CGFloat) -> CGFloat {
@@ -95,7 +94,6 @@ final class DashboardPanel: ToolSurface {
         toggle.title = expanded ? "收起" : "查看全部 \(items.count) \(recent ? "条" : "个")"
         toggle.setAccessibilityLabel(toggle.title)
         let visible = items.prefix(expanded ? items.count : 4)
-        // 常规刷新只更新相对时间和位置。保留仍在列表中的按钮与键盘焦点。
         let byID = Dictionary(uniqueKeysWithValues: cards.map { ($0.identifier, $0) })
         let section = recent ? "recent" : "favorite"
         let next = visible.map { item -> DashboardButton in
@@ -116,7 +114,6 @@ final class DashboardPanel: ToolSurface {
         }
         if cards != next {
             cards = next
-            // 保持子视图和辅助功能遍历顺序与收藏移动后的视觉顺序一致。
             subviews = [title as NSView, toggle, empty] + cards
         }
         onResize?()

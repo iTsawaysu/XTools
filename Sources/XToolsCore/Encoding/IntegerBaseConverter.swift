@@ -124,7 +124,6 @@ public enum IntegerBaseConverter {
     }
 
     public static func conversions(from prepared: PreparedInput) -> Conversions {
-        // 36 位恰好对应 12 位八进制、9 位十六进制。只需在二进制和十进制间换基一次。
         let binaryRadix = 1 << 36
         let decimalRadix = 100_000_000
         let isDecimal = prepared.base == 10
@@ -158,12 +157,10 @@ public enum IntegerBaseConverter {
         )
     }
 
-    // 低位块在前。逐块乘加的最大中间值为 2^36 × 10^8 − 1，小于 Int64.max。
     private static func convert(_ words: [Int], from source: Int, to target: Int) -> [Int] {
         var result: [Int] = []
         for word in words.reversed() {
             var carry = word
-            // 内层乘加不改变数组长度，进位在归还缓冲区后追加。
             result.withUnsafeMutableBufferPointer { digits in
                 var i = 0
                 while i < digits.count {

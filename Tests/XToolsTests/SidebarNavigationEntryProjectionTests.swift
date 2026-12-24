@@ -155,8 +155,6 @@ private extension Array where Element == SidebarNavigationEntry {
         }
     }
 
-    /// Heights for tracks that collapse with disclosure (tools + group-local spacing),
-    /// excluding always-visible headers and between-group spacing.
     var disclosurePresentedHeights: [CGFloat] {
         compactMap { entry in
             switch entry.content {

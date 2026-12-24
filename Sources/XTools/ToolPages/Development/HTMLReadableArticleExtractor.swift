@@ -42,7 +42,6 @@ final class WebKitHTMLReadableArticleExtractor: HTMLReadableArticleExtracting {
                 try await Task.sleep(for: timeout)
                 await gate.resolve(.failure(.readabilityTimedOut))
             } catch {
-                // The operation completed or the parent task was cancelled.
             }
         }
 

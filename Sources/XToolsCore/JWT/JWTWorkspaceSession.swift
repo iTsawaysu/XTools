@@ -1,8 +1,5 @@
 import Foundation
 
-/// Pure workspace session for the JWT 双向结构化工具 page.
-/// Owns generate/parse drafts, diagnostics, verification, transfer, and clear.
-/// Tool controllers observe these fields and call mutating methods only.
 public struct JWTWorkspaceSession: Equatable, Sendable {
     public enum Mode: String, Equatable, Sendable {
         case generate
@@ -169,8 +166,6 @@ public struct JWTWorkspaceSession: Equatable, Sendable {
             )) ?? []
             verify()
         } catch let error as JWTParser.ParseError {
-            // ParseError 全 case 都有 errorDescription；文案以 core 为单一真相源，
-            // 会话层不再复制——否则 core 更新文案时页面会静默停留旧版。
             clearParsedResult(error: error.errorDescription ?? "JWT 解析失败。")
         } catch {
             DiagnosticFallbackLog.record(error, context: "JWTWorkspaceSession.parse")
@@ -263,8 +258,6 @@ public struct JWTWorkspaceSession: Equatable, Sendable {
             transferError = "当前 JWT 无法转换为生成参数。"
         }
     }
-
-    // MARK: - Internals
 
     private mutating func applyGenerationError(_ error: JWTSigner.SigningError) {
         switch error {

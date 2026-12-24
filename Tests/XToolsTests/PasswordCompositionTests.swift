@@ -2,7 +2,6 @@ import XToolsCore
 import Testing
 
 struct PasswordCompositionTests {
-    // MARK: - Character set assembly
 
     @Test func assemblesEnabledSetsInOrder() {
         let set = PasswordComposition.characterSet(
@@ -36,7 +35,6 @@ struct PasswordCompositionTests {
     }
 
     @Test func excludesAmbiguousCharacters() {
-        // l/o dropped from lowercase, I/O from uppercase, 0/1 from digits.
         let set = PasswordComposition.characterSet(
             lower: true, upper: true, numbers: true, symbols: false, excludeAmbiguous: true
         )
@@ -46,7 +44,6 @@ struct PasswordCompositionTests {
         #expect(!set.contains("O"))
         #expect(!set.contains("0"))
         #expect(!set.contains("1"))
-        // Non-ambiguous characters survive.
         #expect(set.contains("a"))
         #expect(set.contains("Z"))
         #expect(set.contains("9"))

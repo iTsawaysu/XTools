@@ -1,10 +1,7 @@
 import AppKit
 import XToolsCore
 
-/// Summary and bounded safe details deliberately exclude source excerpts.
-/// The same projection backs the visible detail view and its copy action.
 struct IndexDiagnosticPresentation {
-    // Docker supplies at most 256 facts plus one explicit omission notice.
     static let maximumDetails = 257
     static let maximumDetailCharacters = 512
     let summary: String
@@ -40,7 +37,6 @@ struct IndexDiagnosticPresentation {
     }
 }
 
-/// 固定高度的诊断摘要。详情与复制共享有界、去掉原文片段的投影。
 final class IndexDiagnosticBanner: ToolSurface {
     private weak var owner: ToolPageController?
     private var presentation: IndexDiagnosticPresentation?
@@ -71,7 +67,6 @@ final class IndexDiagnosticBanner: ToolSurface {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         icon.setAccessibilityElement(false)
-        // 静态文本可能只发布可见值，由诊断组统一朗读级别和摘要。
         summary.setAccessibilityElement(false)
         details.setActionLabel("查看诊断详情")
         for view in [icon, line, summary, locate, details, dismiss] as [NSView] { addSubview(view) }

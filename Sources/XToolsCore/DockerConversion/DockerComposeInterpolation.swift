@@ -1,9 +1,6 @@
 import Foundation
 
 enum DockerComposeInterpolation {
-    /// Decode only Compose value interpolation. YAML mapping keys are literal.
-    /// A converter has no .env / shell environment context, so it must not freeze
-    /// an unresolved expression into a quoted docker run argument.
     static func literalValues(_ value: Any, field: String, path: String? = nil, depth: Int = 0, ignoredPaths: Set<String> = []) throws -> Any {
         guard depth <= 64 else { throw DockerComposeToRunError.configurationTooDeep }
         let path = path ?? field
@@ -13,8 +10,6 @@ enum DockerComposeInterpolation {
         }
         if let list = value as? [Any] {
             if path == "deploy.resources.reservations.devices" {
-                // The existing command assembler consumes only the first GPU
-                // reservation. Later entries do not participate in interpolation.
                 guard let first = list.first as? [String: Any] else { return value }
                 var result = list
                 result[0] = try literalValues(first, field: field, path: path + "[]", depth: depth + 1, ignoredPaths: ignoredPaths)
@@ -33,9 +28,6 @@ enum DockerComposeInterpolation {
         return value
     }
 
-    /// Mirrors the nested fields actually read by command assembly. Unknown
-    /// fields still produce loss diagnostics; they cannot block mapped output
-    /// merely because their unused values contain an interpolation expression.
     private static func mappedChildPath(_ key: String, at path: String) -> String? {
         switch path {
         case "environment", "labels", "sysctls", "logging.options":

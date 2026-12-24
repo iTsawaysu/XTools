@@ -140,7 +140,6 @@ final class Base64FilePageController: ToolPageController {
         editor.inputPolicy = .init(maxUTF8Bytes: Base64FileWorkflowSession.editableReverseInputByteLimit,
                                    undoLevels: Base64FileWorkflowSession.reverseInputUndoLevels,
                                    onRejectedInput: { [session] in session.rejectReverseInputLimit(maxBytes: $0.maxUTF8Bytes) })
-        // 同一次动作可能同时更改 payload、方向和预览图，等状态落定再刷新界面。
         session.objectWillChange.debounce(for: .zero, scheduler: RunLoop.main).sink { [weak self] in
             self?.refresh()
         }.store(in: &observations)

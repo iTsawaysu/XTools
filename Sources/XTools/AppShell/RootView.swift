@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// 一个窗口一份工作区。搜索和导航共享模型，命令面板单独订阅自己的会话。
 final class RootView: ToolSurface {
     private let viewModel: RootViewModel
     private let toastCenter: ToolToastCenter
@@ -111,7 +110,6 @@ final class RootView: ToolSurface {
                 guard let self, self.mounted, let window = self.window else { return }
                 let next = self.themePreference
                 if self.owner.preference == next {
-                    // 偏好面板即时更新窗口。连续切换后，缓存可能与偏好相同而窗口仍是中间状态。
                     next.apply(to: window)
                 } else {
                     self.scheduleUpdate()
@@ -216,7 +214,6 @@ final class RootView: ToolSurface {
     var showsCommandPalette: Bool { viewModel.showsCommandPalette }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        // 面板只遮住底层页面，AppKit 默认仍会遍历底层按钮的快捷键。
         if showsCommandPalette { return palette.performKeyEquivalent(with: event) }
         return super.performKeyEquivalent(with: event)
     }
@@ -287,12 +284,6 @@ final class RootView: ToolSurface {
         )
     }
 
-    // MARK: - Palette launches
-
-    /// Launch a tool from the command palette. A keyword-tier match carries
-    /// the matched alias's hub segment: write the one-shot segment hint
-    /// BEFORE switching (same channel as the SmartPaste banner) so the
-    /// arriving hub consumes it and overrides its remembered segment.
     private func launchFromPalette(_ toolID: ToolID, segment: String?) {
         if let segment {
             hubSegmentEntryHint.request = HubSegmentEntryHint.Request(
@@ -304,10 +295,6 @@ final class RootView: ToolSurface {
         navigationActions.closeCommandPalette()
     }
 
-    // MARK: - Command system
-
-    /// Shell commands shown beside tool navigation in the palette. The list is
-    /// bounded by `CommandActionID`; execution lives in `runPaletteCommand`.
     private var commandBaseActions: [CommandActionEntry] {
         [
             CommandActionEntry(
@@ -351,8 +338,6 @@ final class RootView: ToolSurface {
         case .openPreferences:
             showPreferences()
         case .copyGeneratedUUID:
-            // The value is generated at activation: every run copies a fresh
-            // UUID with the shared copy toast feedback.
             if IndexPasteboard.copyString(UUID().uuidString.lowercased(), to: toolPasteboard) {
                 toastCenter.show(ToolFeedbackCopy.copied, tone: .success)
             } else {
@@ -381,9 +366,6 @@ final class RootView: ToolSurface {
     }
 }
 
-/// 单条目投影缓存：输入三元组（查询、收藏、选择）未变时直接复用上一次
-/// 的投影结果；任一真实变化仍会全量重建。只为砍掉无关 shell 抖动引发的
-/// 重复构建，不改变任何投影语义。
 @MainActor
 private final class SidebarProjectionCache {
     private var query: String?

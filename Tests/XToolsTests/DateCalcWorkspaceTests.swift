@@ -4,7 +4,6 @@ import Testing
 
 struct DateCalcWorkspaceTests {
     private func fixedReference() -> Date {
-        // 2026-07-15 local start-of-day (mid-month, mid-week-ish for presets)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         var components = DateComponents()
@@ -119,7 +118,6 @@ struct DateCalcWorkspaceTests {
 
     @Test func breakdownStatsExposeCalendarUnitsAndWeekdays() {
         var session = DateCalcWorkspace(referenceDate: fixedReference())
-        // Monday 2026-07-06 → Friday 2026-07-10: exclusive mode counts Mon–Thu.
         session.setDiffRange(start: day(2026, 7, 6), end: day(2026, 7, 10))
         #expect(session.breakdownStats.map(\.0) == ["年", "月", "天", "工作日"])
         #expect(session.breakdownStats[3].1 == "4")

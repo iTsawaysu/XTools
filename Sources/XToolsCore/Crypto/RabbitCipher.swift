@@ -1,40 +1,28 @@
 import Foundation
 
-/// RFC 4503（Rabbit 流密码，eSTREAM）实现，结构与命名对齐同目录 RIPEMD160。
-/// 仅用于 TextEncryptionService 的传统兼容格式：现有历史密文依赖该算法输出，
-/// 因此本实现与被移除的 CryptoSwift 版本逐字节等价，并受 RFC 4503 官方向量与
-/// 迁移期固化的金标双重保护。
-/// 流密码加解密同为密钥流异或，encrypt/decrypt 共用同一路径。
 public struct RabbitCipher {
     public enum Error: Swift.Error {
         case invalidKeyOrIV
     }
 
-    /// 与 TextEncryptionService 传统派生路径（EVP_BytesToKey）的固定长度一致：
-    /// Rabbit 恒为 16 字节 key + 8 字节 IV。
     static let keySize = 16
     static let ivSize = 8
-    /// 密钥流以 128 位（16 字节）块产出。
     private static let blockSize = 16
 
     private var x: [UInt32]
     private var c: [UInt32]
-    /// 计数器进位位须跨迭代保留（RFC 4503 计数器系统）。
     private var carryBit: UInt32
 
-    /// key setup（RFC 4503 2.1）+ IV setup（RFC 4503 2.4）。
     public init(key: [UInt8], iv: [UInt8]) throws {
         guard key.count == Self.keySize, iv.count == Self.ivSize else {
             throw Error.invalidKeyOrIV
         }
 
-        // 子密钥 k_j = key[14-2j]<<8 | key[15-2j]（k[127..0] 按 16 位小端切分）。
         var k = [UInt32](repeating: 0, count: 8)
         for j in 0..<8 {
             k[j] = UInt32(key[15 - 2 * j]) | (UInt32(key[14 - 2 * j]) << 8)
         }
 
-        // 初始化状态与计数器：奇偶下标使用不同的子密钥拼装公式。
         var x = [UInt32](repeating: 0, count: 8)
         var c = [UInt32](repeating: 0, count: 8)
         for j in 0..<8 {
@@ -48,7 +36,6 @@ public struct RabbitCipher {
         }
         var carry: UInt32 = 0
 
-        // key setup 迭代系统四次，再用 x[j+4] 重置计数器。
         for _ in 0..<4 {
             Self.nextState(x: &x, c: &c, carry: &carry)
         }
@@ -56,8 +43,6 @@ public struct RabbitCipher {
             c[j] ^= x[(j + 4) % 8]
         }
 
-        // IV 按位段交叉混入计数器（C0/C4←IV[31..0]，C1/C5←IV[63..48]||IV[31..16]，
-        // C2/C6←IV[63..32]，C3/C7←IV[47..32]||IV[15..0]），再迭代四次。
         let iv0 = Self.bigEndian(iv[4], iv[5], iv[6], iv[7])
         let iv1 = Self.bigEndian(iv[0], iv[1], iv[4], iv[5])
         let iv2 = Self.bigEndian(iv[0], iv[1], iv[2], iv[3])
@@ -79,7 +64,6 @@ public struct RabbitCipher {
         self.carryBit = carry
     }
 
-    /// 加密：明文与密钥流逐字节异或。全状态驻留栈/寄存器，每 16 字节块零堆分配。
     public func encrypt(_ bytes: [UInt8]) -> [UInt8] {
         guard !bytes.isEmpty else { return [] }
 
@@ -157,7 +141,6 @@ public struct RabbitCipher {
         return output
     }
 
-    /// 解密与加密同构（异或自反）。
     public func decrypt(_ bytes: [UInt8]) -> [UInt8] {
         encrypt(bytes)
     }
@@ -208,7 +191,6 @@ public struct RabbitCipher {
         x7 = g7 &+ rotl(g6, 8)  &+ g5
     }
 
-    /// 计数器先递增（进位跨迭代保留），再按 g_j = (x_j + c_j)^2 折叠（供 init 使用）。
     private static func nextState(x: inout [UInt32], c: inout [UInt32], carry: inout UInt32) {
         var x0 = x[0], x1 = x[1], x2 = x[2], x3 = x[3]
         var x4 = x[4], x5 = x[5], x6 = x[6], x7 = x[7]

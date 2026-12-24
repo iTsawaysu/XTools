@@ -1,9 +1,3 @@
-/// Whole-page identity for the 01 景深沉降 transition: a tool page, the
-/// personal dashboard, or the empty selection state. The stage treats every
-/// branch as one page kind so all four navigation paths (sidebar row, ⌘0,
-/// dashboard shortcut card, ⌘K) share one choreography — the dashboard used
-/// to fall back to a bare crossfade because it sat outside the tool-page
-/// branch.
 struct ToolPageKey: Hashable {
     enum Payload: Hashable {
         case tool(ToolID)
@@ -21,36 +15,23 @@ struct ToolPageKey: Hashable {
     static let emptySelection = ToolPageKey(payload: .emptySelection)
 }
 
-/// ToolPageStage 的挂载簿记：显示中的页面 + 有界 LRU 停靠页。
-///
-/// 视图控制器负责挂载与转场，模型只保存页面顺序和进入代际。
 @MainActor
 final class ToolPageStageModel {
-    /// 同时停靠（挂载但非显示）的最大页面数；超出按 LRU 静默淘汰。
-    /// 3 个停靠 + 1 个显示页在「常用页面往返」与常驻内存之间取得平衡；
-    /// 停靠页仍随 workspace 模型响应更新，容量越大常驻渲染树越多。
     static let parkedCapacity = 3
 
     private(set) var mounted: [ToolPageKey] = []
     private(set) var parked: Set<ToolPageKey> = []
     private(set) var displayed: ToolPageKey?
 
-    /// 每次到达（含回访停靠页）递增；视图层把它注入显示页的环境，供
-    /// 「每次进入都要发生」的行为（页头逐字动画、自动聚焦等）以
-    /// onChange 驱动，保持与整页重建时代完全一致的进入语义。
     private(set) var generation = 1
 
-    /// 最久显示优先的顺序表（尾部 = 最近显示）。
     private var displayOrder: [ToolPageKey] = []
-    /// 冷进入和回访共用的起始姿态，直到视图层接收这一代页面才释放。
     private(set) var pendingArrivals: Set<ToolPageKey> = []
 
     func isParked(_ key: ToolPageKey) -> Bool {
         parked.contains(key)
     }
 
-    /// 首次挂载或需要显式清空停靠页时的无动画直达；普通切换（含 Reduce Motion）
-    /// 走 `depart` + `arrive` + `evictOverflow` 以保留 LRU 停靠缓存。
     func swapImmediately(to key: ToolPageKey) {
         mounted = [key]
         parked = []
@@ -60,7 +41,6 @@ final class ToolPageStageModel {
         generation &+= 1
     }
 
-    /// 离开事务（pageDeparture）内调用：旧页从显示转为停靠。
     func depart(_ key: ToolPageKey) {
         guard key == displayed else { return }
         displayed = nil
@@ -68,7 +48,6 @@ final class ToolPageStageModel {
         pendingArrivals.remove(key)
     }
 
-    /// 登记新页或唤回停靠页；下一次视图更新先接收透明的到达起始姿态。
     func arrive(_ key: ToolPageKey) {
         if !mounted.contains(key) {
             mounted.append(key)
@@ -81,14 +60,12 @@ final class ToolPageStageModel {
         generation &+= 1
     }
 
-    /// 页面树接收起始姿态后开启到达动画；已离开或已换代的任务无效。
     func finishArrival(_ key: ToolPageKey, generation: Int) {
         guard displayed == key, self.generation == generation,
               pendingArrivals.contains(key) else { return }
         pendingArrivals.remove(key)
     }
 
-    /// 超出停靠容量的页面按 LRU 静默淘汰（透明页移除无可见过渡）。
     func evictOverflow() {
         guard parked.count > Self.parkedCapacity else { return }
         while parked.count > Self.parkedCapacity,

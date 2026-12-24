@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// 主窗口内容之上的提示层。只有卡片本身接收鼠标事件。
 @MainActor
 final class ToolToastHost: NSView {
     private let center: ToolToastCenter

@@ -31,211 +31,426 @@ public enum UserAgentParser {
         }
     }
 
-    private static func makeRegex(_ pattern: String) -> NSRegularExpression {
-        // Safe: static regex patterns are compile-time constants.
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
-            fatalError("Invalid regex pattern: \(pattern)")
-        }
-        return regex
+    private static let unknown = "(未知)"
+
+    private static let httpTokenTable: [UInt8] = {
+        var t = [UInt8](repeating: 0, count: 256)
+        for b in UInt8(ascii: "0")...UInt8(ascii: "9") { t[Int(b)] = 1 }
+        for b in UInt8(ascii: "A")...UInt8(ascii: "Z") { t[Int(b)] = 1 }
+        for b in UInt8(ascii: "a")...UInt8(ascii: "z") { t[Int(b)] = 1 }
+        for b in "!#$%&'*+-.^_`|~".utf8 { t[Int(b)] = 1 }
+        return t
+    }()
+
+    @inline(__always)
+    private static func asciiLower(_ b: UInt8) -> UInt8 {
+        (b >= 0x41 && b <= 0x5A) ? (b | 0x20) : b
     }
 
-    private static let edgeRegexes = [
-        makeRegex("Edg/([0-9.]+)"),
-        makeRegex("EdgiOS/([0-9.]+)"),
-        makeRegex("EdgA/([0-9.]+)")
-    ]
-    private static let operaRegexes = [
-        makeRegex("OPR/([0-9.]+)"),
-        makeRegex("OPiOS/([0-9.]+)"),
-        makeRegex("Version/([0-9.]+)"),
-        makeRegex("Opera/([0-9.]+)")
-    ]
-    private static let firefoxRegexes = [
-        makeRegex("Firefox/([0-9.]+)"),
-        makeRegex("FxiOS/([0-9.]+)")
-    ]
-    private static let chromeRegexes = [
-        makeRegex("Chrome/([0-9.]+)"),
-        makeRegex("CriOS/([0-9.]+)"),
-        makeRegex("Chromium/([0-9.]+)")
-    ]
-    private static let safariRegex = makeRegex("Version/([0-9.]+)")
-    private static let windowsRegex = makeRegex("Windows NT ([0-9.]+)")
-    private static let iosRegexes = [
-        makeRegex("(?:CPU(?: iPhone)? OS|CPU OS) ([0-9_]+)"),
-        makeRegex("OS ([0-9_]+) like Mac OS X")
-    ]
-    private static let androidRegex = makeRegex("Android ([0-9.]+)")
-    private static let macOSRegex = makeRegex("Mac OS X ([0-9_]+)")
+    @inline(__always)
+    private static func isASCIIWhitespace(_ b: UInt8) -> Bool {
+        b == 0x20 || (b >= 0x09 && b <= 0x0D)
+    }
+
+    @inline(__always)
+    private static func matchesAt(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        pos: Int,
+        end: Int,
+        _ needle: StaticString
+    ) -> Bool {
+        let len = needle.utf8CodeUnitCount
+        guard pos + len <= end else { return false }
+        return needle.withUTF8Buffer { nb in
+            var k = 0
+            while k < len {
+                if asciiLower(bytes[pos + k]) != nb[k] { return false }
+                k += 1
+            }
+            return true
+        }
+    }
+
+    @inline(__always)
+    private static func readVersion(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        from start: Int,
+        end: Int,
+        allowUnderscore: Bool
+    ) -> (Int, Int)? {
+        var vEnd = start
+        while vEnd < end {
+            let b = bytes[vEnd]
+            if (b >= 0x30 && b <= 0x39) || (allowUnderscore ? b == 0x5F : b == 0x2E) {
+                vEnd += 1
+            } else {
+                break
+            }
+        }
+        return vEnd > start ? (start, vEnd) : nil
+    }
+
+    @inline(__always)
+    private static func materializeVersion(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        span: (Int, Int)?,
+        replaceUnderscore: Bool = false
+    ) -> String {
+        guard let (s, e) = span else { return unknown }
+        let len = e - s
+        if replaceUnderscore {
+            return String(unsafeUninitializedCapacity: len) { out in
+                for i in 0..<len {
+                    let b = bytes[s + i]
+                    out[i] = b == 0x5F ? 0x2E : b
+                }
+                return len
+            }
+        }
+        return String(decoding: bytes[s..<e], as: UTF8.self)
+    }
+
+    private static func trimmedByteRange(in bytes: UnsafeBufferPointer<UInt8>) -> (Int, Int)? {
+        let count = bytes.count
+        var start = 0
+        var end = count
+        while start < end && isASCIIWhitespace(bytes[start]) { start += 1 }
+        while end > start && isASCIIWhitespace(bytes[end - 1]) { end -= 1 }
+        if start < end && (bytes[start] >= 0x80 || bytes[end - 1] >= 0x80) {
+            return nil
+        }
+        return (start, end)
+    }
 
     public static func parse(_ userAgent: String) -> Result? {
-        let trimmed = userAgent.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        guard validationIssue(trimmed) == nil else { return nil }
+        var mutable = userAgent
+        if let fast = mutable.withUTF8({ bytes -> Result?? in
+            guard let (start, end) = trimmedByteRange(in: bytes) else { return nil }
+            return parseSpanSinglePass(bytes: bytes, start: start, end: end)
+        }) {
+            return fast
+        }
+        var trimmed = userAgent.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.withUTF8 { bytes in
+            parseSpanSinglePass(bytes: bytes, start: 0, end: bytes.count)
+        }
+    }
 
-        let ua = trimmed.lowercased()
+    private static func parseSpanSinglePass(
+        bytes: UnsafeBufferPointer<UInt8>,
+        start: Int,
+        end: Int
+    ) -> Result? {
+        guard start < end else { return nil }
+
+        var productHasChar = false
+        var isReadingVersion = false
+        var versionStartsWithDigit = false
+        var versionHasChar = false
+        var foundProduct = false
+
+        var hasEdge = false
+        var hasOpera = false
+        var hasFirefox = false
+        var hasChrome = false
+        var hasChromeWord = false
+        var hasSafari = false
+
+        var hasWindowsNT = false
+        var winPreset: UInt8 = 0
+        var hasIPhone = false
+        var hasIPad = false
+        var hasIPod = false
+        var hasAndroid = false
+        var hasMacOSX = false
+        var hasLinux = false
+        var hasMobile = false
+        var hasTablet = false
+
+        var vEdg: (Int, Int)?
+        var vEdgiOS: (Int, Int)?
+        var vEdgA: (Int, Int)?
+        var vOPR: (Int, Int)?
+        var vOPiOS: (Int, Int)?
+        var vOpera: (Int, Int)?
+        var vVersion: (Int, Int)?
+        var vFirefox: (Int, Int)?
+        var vFxiOS: (Int, Int)?
+        var vChrome: (Int, Int)?
+        var vCriOS: (Int, Int)?
+        var vChromium: (Int, Int)?
+        var vWindowsNT: (Int, Int)?
+        var vIOSCPU: (Int, Int)?
+        var vIOSLikeMac: (Int, Int)?
+        var vAndroid: (Int, Int)?
+        var vMacOSX: (Int, Int)?
+
+        let valid: Bool = httpTokenTable.withUnsafeBufferPointer { table in
+            var i = start
+            while i < end {
+                let b = bytes[i]
+                if b < 0x20 || b == 0x7F {
+                    return false
+                }
+                if !foundProduct {
+                    if table[Int(b)] == 1 {
+                        if isReadingVersion {
+                            if !versionHasChar { versionStartsWithDigit = (b >= 0x30 && b <= 0x39) }
+                            versionHasChar = true
+                        } else {
+                            productHasChar = true
+                        }
+                    } else if b == 0x2F, productHasChar, !isReadingVersion {
+                        isReadingVersion = true
+                    } else {
+                        if productHasChar && isReadingVersion && versionStartsWithDigit && versionHasChar {
+                            foundProduct = true
+                        }
+                        productHasChar = false
+                        isReadingVersion = false
+                        versionStartsWithDigit = false
+                        versionHasChar = false
+                    }
+                }
+
+                let lb = asciiLower(b)
+                switch lb {
+                case 0x65:
+                    if matchesAt(bytes, pos: i, end: end, "edg/") {
+                        hasEdge = true
+                        if vEdg == nil { vEdg = readVersion(bytes, from: i + 4, end: end, allowUnderscore: false) }
+                    } else if matchesAt(bytes, pos: i, end: end, "edgios/") {
+                        hasEdge = true
+                        if vEdgiOS == nil { vEdgiOS = readVersion(bytes, from: i + 7, end: end, allowUnderscore: false) }
+                    } else if matchesAt(bytes, pos: i, end: end, "edga/") {
+                        hasEdge = true
+                        if vEdgA == nil { vEdgA = readVersion(bytes, from: i + 5, end: end, allowUnderscore: false) }
+                    }
+                case 0x6F:
+                    if matchesAt(bytes, pos: i, end: end, "opr/") {
+                        hasOpera = true
+                        if vOPR == nil { vOPR = readVersion(bytes, from: i + 4, end: end, allowUnderscore: false) }
+                    } else if matchesAt(bytes, pos: i, end: end, "opera/") {
+                        hasOpera = true
+                        if vOpera == nil { vOpera = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
+                    } else if matchesAt(bytes, pos: i, end: end, "opios/") {
+                        hasOpera = true
+                        if vOPiOS == nil { vOPiOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
+                    } else if vIOSLikeMac == nil && matchesAt(bytes, pos: i, end: end, "os ") {
+                        if let span = readVersion(bytes, from: i + 3, end: end, allowUnderscore: true),
+                           matchesAt(bytes, pos: span.1, end: end, " like mac os x") {
+                            vIOSLikeMac = span
+                        }
+                    }
+                case 0x66:
+                    if matchesAt(bytes, pos: i, end: end, "firefox/") {
+                        hasFirefox = true
+                        if vFirefox == nil { vFirefox = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false) }
+                    } else if matchesAt(bytes, pos: i, end: end, "fxios/") {
+                        hasFirefox = true
+                        if vFxiOS == nil { vFxiOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
+                    }
+                case 0x63:
+                    if matchesAt(bytes, pos: i, end: end, "chrome") {
+                        hasChromeWord = true
+                        if i + 6 < end && bytes[i + 6] == 0x2F {
+                            hasChrome = true
+                            if vChrome == nil { vChrome = readVersion(bytes, from: i + 7, end: end, allowUnderscore: false) }
+                        }
+                    } else if matchesAt(bytes, pos: i, end: end, "crios/") {
+                        hasChrome = true
+                        if vCriOS == nil { vCriOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
+                    } else if matchesAt(bytes, pos: i, end: end, "chromium/") {
+                        hasChrome = true
+                        if vChromium == nil { vChromium = readVersion(bytes, from: i + 9, end: end, allowUnderscore: false) }
+                    } else if vIOSCPU == nil {
+                        if matchesAt(bytes, pos: i, end: end, "cpu iphone os ") {
+                            vIOSCPU = readVersion(bytes, from: i + 14, end: end, allowUnderscore: true)
+                        } else if matchesAt(bytes, pos: i, end: end, "cpu os ") {
+                            vIOSCPU = readVersion(bytes, from: i + 7, end: end, allowUnderscore: true)
+                        }
+                    }
+                case 0x73:
+                    if !hasSafari && matchesAt(bytes, pos: i, end: end, "safari/") {
+                        hasSafari = true
+                    }
+                case 0x76:
+                    if vVersion == nil && matchesAt(bytes, pos: i, end: end, "version/") {
+                        vVersion = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false)
+                    }
+                case 0x77:
+                    if matchesAt(bytes, pos: i, end: end, "windows nt") {
+                        hasWindowsNT = true
+                        if matchesAt(bytes, pos: i, end: end, "windows nt 10.0") {
+                            winPreset = 4
+                        } else if winPreset < 3 && matchesAt(bytes, pos: i, end: end, "windows nt 6.3") {
+                            winPreset = 3
+                        } else if winPreset < 2 && matchesAt(bytes, pos: i, end: end, "windows nt 6.2") {
+                            winPreset = 2
+                        } else if winPreset < 1 && matchesAt(bytes, pos: i, end: end, "windows nt 6.1") {
+                            winPreset = 1
+                        }
+                        if vWindowsNT == nil && i + 10 < end && bytes[i + 10] == 0x20 {
+                            vWindowsNT = readVersion(bytes, from: i + 11, end: end, allowUnderscore: false)
+                        }
+                    }
+                case 0x69:
+                    if !hasIPhone && matchesAt(bytes, pos: i, end: end, "iphone") { hasIPhone = true }
+                    else if !hasIPad && matchesAt(bytes, pos: i, end: end, "ipad") { hasIPad = true }
+                    else if !hasIPod && matchesAt(bytes, pos: i, end: end, "ipod") { hasIPod = true }
+                case 0x61:
+                    if matchesAt(bytes, pos: i, end: end, "android") {
+                        hasAndroid = true
+                        if vAndroid == nil && i + 7 < end && bytes[i + 7] == 0x20 {
+                            vAndroid = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false)
+                        }
+                    }
+                case 0x6D:
+                    if matchesAt(bytes, pos: i, end: end, "mac os x") {
+                        hasMacOSX = true
+                        if vMacOSX == nil && i + 8 < end && bytes[i + 8] == 0x20 {
+                            vMacOSX = readVersion(bytes, from: i + 9, end: end, allowUnderscore: true)
+                        }
+                    } else if !hasMobile && matchesAt(bytes, pos: i, end: end, "mobile") {
+                        hasMobile = true
+                    }
+                case 0x6C:
+                    if !hasLinux && matchesAt(bytes, pos: i, end: end, "linux") { hasLinux = true }
+                case 0x74:
+                    if !hasTablet && matchesAt(bytes, pos: i, end: end, "tablet") { hasTablet = true }
+                default:
+                    break
+                }
+
+                i += 1
+            }
+            return foundProduct || (productHasChar && isReadingVersion && versionStartsWithDigit && versionHasChar)
+        }
+
+        guard valid else { return nil }
 
         let browser: String
         let browserVersion: String
-        if ua.contains("edg/") || ua.contains("edgios/") || ua.contains("edga/") {
+        if hasEdge {
             browser = "Microsoft Edge"
-            browserVersion = firstVersion(in: trimmed, regexes: edgeRegexes)
-        } else if ua.contains("opr/") || ua.contains("opera/") || ua.contains("opios/") {
+            browserVersion = materializeVersion(bytes, span: vEdg ?? vEdgiOS ?? vEdgA)
+        } else if hasOpera {
             browser = "Opera"
-            browserVersion = firstVersion(in: trimmed, regexes: operaRegexes)
-        } else if ua.contains("firefox/") || ua.contains("fxios/") {
+            browserVersion = materializeVersion(bytes, span: vOPR ?? vOPiOS ?? vVersion ?? vOpera)
+        } else if hasFirefox {
             browser = "Mozilla Firefox"
-            browserVersion = firstVersion(in: trimmed, regexes: firefoxRegexes)
-        } else if ua.contains("chrome/") || ua.contains("crios/") || ua.contains("chromium/") {
+            browserVersion = materializeVersion(bytes, span: vFirefox ?? vFxiOS)
+        } else if hasChrome {
             browser = "Google Chrome"
-            browserVersion = firstVersion(in: trimmed, regexes: chromeRegexes)
-        } else if ua.contains("safari/") && !ua.contains("chrome") {
+            browserVersion = materializeVersion(bytes, span: vChrome ?? vCriOS ?? vChromium)
+        } else if hasSafari && !hasChromeWord {
             browser = "Apple Safari"
-            browserVersion = extractVersion(from: trimmed, regex: safariRegex)
+            browserVersion = materializeVersion(bytes, span: vVersion)
         } else {
-            browser = "(未知)"
-            browserVersion = "(未知)"
+            browser = unknown
+            browserVersion = unknown
         }
 
         let os: String
         let osVersion: String
-        if ua.contains("windows nt") {
+        if hasWindowsNT {
             os = "Windows"
-            if ua.contains("windows nt 10.0") {
-                osVersion = "10"
-            } else if ua.contains("windows nt 6.3") {
-                osVersion = "8.1"
-            } else if ua.contains("windows nt 6.2") {
-                osVersion = "8"
-            } else if ua.contains("windows nt 6.1") {
-                osVersion = "7"
-            } else {
-                osVersion = extractVersion(from: trimmed, regex: windowsRegex)
+            switch winPreset {
+            case 4: osVersion = "10"
+            case 3: osVersion = "8.1"
+            case 2: osVersion = "8"
+            case 1: osVersion = "7"
+            default: osVersion = materializeVersion(bytes, span: vWindowsNT)
             }
-        } else if ua.contains("iphone") || ua.contains("ipad") {
+        } else if hasIPhone || hasIPad {
             os = "iOS"
-            osVersion = firstVersion(in: trimmed, regexes: iosRegexes)
-                .replacingOccurrences(of: "_", with: ".")
-        } else if ua.contains("android") {
+            osVersion = materializeVersion(bytes, span: vIOSCPU ?? vIOSLikeMac, replaceUnderscore: true)
+        } else if hasAndroid {
             os = "Android"
-            osVersion = extractVersion(from: trimmed, regex: androidRegex)
-        } else if ua.contains("mac os x") {
+            osVersion = materializeVersion(bytes, span: vAndroid)
+        } else if hasMacOSX {
             os = "macOS"
-            osVersion = extractVersion(from: trimmed, regex: macOSRegex).replacingOccurrences(of: "_", with: ".")
-        } else if ua.contains("linux") {
+            osVersion = materializeVersion(bytes, span: vMacOSX, replaceUnderscore: true)
+        } else if hasLinux {
             os = "Linux"
-            osVersion = "(未知)"
+            osVersion = unknown
         } else {
-            os = "(未知)"
-            osVersion = "(未知)"
+            os = unknown
+            osVersion = unknown
         }
 
         let device: String
-        if ua.contains("ipad") || ua.contains("tablet") || (ua.contains("android") && !ua.contains("mobile")) {
+        if hasIPad || hasTablet || (hasAndroid && !hasMobile) {
             device = "Tablet"
-        } else if ua.contains("mobile") || ua.contains("iphone") || ua.contains("ipod") || ua.contains("android") {
+        } else if hasMobile || hasIPhone || hasIPod || hasAndroid {
             device = "Mobile"
-        } else if browser != "(未知)", os == "Windows" || os == "macOS" || os == "Linux" {
+        } else if browser != unknown, os == "Windows" || os == "macOS" || os == "Linux" {
             device = "Desktop"
         } else {
-            device = "(未知)"
+            device = unknown
         }
 
         return Result(browser: browser, browserVersion: browserVersion, os: os, osVersion: osVersion, device: device)
     }
 
     public static func validationIssue(_ userAgent: String) -> ValidationIssue? {
-        let trimmed = userAgent.trimmingCharacters(in: .whitespacesAndNewlines)
+        var mutable = userAgent
+        if let fast = mutable.withUTF8({ bytes -> ValidationIssue?? in
+            guard let (start, end) = trimmedByteRange(in: bytes) else { return nil }
+            guard start < end else { return .some(nil) }
+            return .some(validateBytes(bytes, start: start, end: end))
+        }) {
+            return fast
+        }
+        var trimmed = userAgent.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-
-        if trimmed.unicodeScalars.contains(where: isControlCharacter) {
-            return .containsControlCharacter
+        return trimmed.withUTF8 { bytes in
+            validateBytes(bytes, start: 0, end: bytes.count)
         }
-
-        if !containsProductToken(in: trimmed) {
-            return .missingProductToken
-        }
-
-        return nil
     }
 
-    private static func firstVersion(in text: String, regexes: [NSRegularExpression]) -> String {
-        for regex in regexes {
-            let version = extractVersion(from: text, regex: regex)
-            if version != "(未知)" {
-                return version
-            }
-        }
-        return "(未知)"
-    }
-
-    private static func extractVersion(from text: String, regex: NSRegularExpression) -> String {
-        let range = NSRange(text.startIndex..., in: text)
-        if let match = regex.firstMatch(in: text, range: range),
-           let versionRange = Range(match.range(at: 1), in: text) {
-            return String(text[versionRange])
-        }
-
-        return "(未知)"
-    }
-
-    private static func containsProductToken(in text: String) -> Bool {
-        var productHasCharacter = false
+    private static func validateBytes(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        start: Int,
+        end: Int
+    ) -> ValidationIssue? {
+        var productHasChar = false
         var isReadingVersion = false
         var versionStartsWithDigit = false
-        var versionHasCharacter = false
+        var versionHasChar = false
+        var foundProduct = false
 
-        for scalar in text.unicodeScalars {
-            if isHTTPTokenScalar(scalar) {
-                if isReadingVersion {
-                    if !versionHasCharacter {
-                        versionStartsWithDigit = ("0"..."9").contains(scalar)
+        return httpTokenTable.withUnsafeBufferPointer { table in
+            var i = start
+            while i < end {
+                let b = bytes[i]
+                if b < 0x20 || b == 0x7F { return .containsControlCharacter }
+                if !foundProduct {
+                    if table[Int(b)] == 1 {
+                        if isReadingVersion {
+                            if !versionHasChar { versionStartsWithDigit = (b >= 0x30 && b <= 0x39) }
+                            versionHasChar = true
+                        } else {
+                            productHasChar = true
+                        }
+                    } else if b == 0x2F, productHasChar, !isReadingVersion {
+                        isReadingVersion = true
+                    } else {
+                        if productHasChar && isReadingVersion && versionStartsWithDigit && versionHasChar {
+                            foundProduct = true
+                        }
+                        productHasChar = false
+                        isReadingVersion = false
+                        versionStartsWithDigit = false
+                        versionHasChar = false
                     }
-                    versionHasCharacter = true
-                } else {
-                    productHasCharacter = true
                 }
-                continue
+                i += 1
             }
-
-            if scalar == "/", productHasCharacter, !isReadingVersion {
-                isReadingVersion = true
-                continue
+            if foundProduct || (productHasChar && isReadingVersion && versionStartsWithDigit && versionHasChar) {
+                return nil
             }
-
-            if productHasCharacter && isReadingVersion && versionStartsWithDigit && versionHasCharacter {
-                return true
-            }
-
-            productHasCharacter = false
-            isReadingVersion = false
-            versionStartsWithDigit = false
-            versionHasCharacter = false
+            return .missingProductToken
         }
-
-        return productHasCharacter && isReadingVersion && versionStartsWithDigit && versionHasCharacter
-    }
-
-    private static func isHTTPTokenScalar(_ scalar: Unicode.Scalar) -> Bool {
-        if isASCIIAlphaNumeric(scalar) {
-            return true
-        }
-
-        switch scalar {
-        case "!", "#", "$", "%", "&", "'", "*", "+", "-", ".", "^", "_", "`", "|", "~":
-            return true
-        default:
-            return false
-        }
-    }
-
-    private static func isControlCharacter(_ scalar: Unicode.Scalar) -> Bool {
-        scalar.value < 0x20 || scalar.value == 0x7F
-    }
-
-    private static func isASCIIAlphaNumeric(_ scalar: Unicode.Scalar) -> Bool {
-        (0x30...0x39).contains(scalar.value)
-            || (0x41...0x5A).contains(scalar.value)
-            || (0x61...0x7A).contains(scalar.value)
     }
 }

@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// 设置使用所属窗口的偏好和导航会话。面板只在展示期间存活。
 @MainActor
 final class RootPreferencesSheet: NSPanel {
     private let defaults: UserDefaults
@@ -91,7 +90,6 @@ final class RootPreferencesSheet: NSPanel {
 
     func present(in parent: NSWindow) {
         parent.beginSheet(self)
-        // 挂接工作表时 AppKit 会重置默认按钮的等效键。
         defaultButtonCell?.keyEquivalent = "\r"
     }
 

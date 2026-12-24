@@ -5,17 +5,11 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-
-/// CIContext 按 Apple 文档是线程安全的，但其声明不是 Sendable；这个
-/// 包装向 Swift 6 显式声明该事实。进程级共享一个 context 避免每次
-/// 透明度检测/灰度渲染都冷启动 Metal 管线；cacheIntermediates:false
-/// 让两条纯函数渲染路径互不残留状态。
 private final class SharedCIContextBox: @unchecked Sendable {
     let context = CIContext(options: [.cacheIntermediates: false])
 }
 
 extension ImageProcessor {
-    /// 高位深透明度检查和灰度渲染共享同一条 Metal 管线。
     fileprivate static let sharedCIContext = SharedCIContextBox().context
 }
 
@@ -263,9 +257,6 @@ extension ImageProcessor {
         return flattened
     }
 
-    /// Classifies opacity by scanning alpha in horizontal strips so peak memory
-    /// stays O(width × stripHeight) instead of O(width × height), with early
-    /// exit on the first non-opaque sample.
     static func transparencyState(for image: CGImage) throws -> ImageTransparencyState {
         guard image.hasAlpha else { return .opaque }
 
@@ -278,9 +269,6 @@ extension ImageProcessor {
 
         let stripHeight = min(64, height)
 
-        // 16-bit 整数 RGBA/ARGB 非 mask 图像：直接零拷贝扫描 dataProvider 的 alpha 通道，
-        // 避免每 64 行触发一次同步 Metal CIContext 回读。经实机验证，Core Image .A8 量化
-        // 与 round(alpha / 65535.0 * 255.0) == 255（即 alpha >= 65407）逐值等价。
         if let directResult = try directScan16BitAlpha(for: image, width: width, height: height, stripHeight: stripHeight) {
             return directResult
         }
@@ -289,8 +277,6 @@ extension ImageProcessor {
         return try alpha.withUnsafeMutableBytes { buffer in
             guard let pixels = buffer.baseAddress else { return .unknown }
             let draw: (Int, Int) -> Void
-            // 8 位图直接取 alpha，避免每 64 行向 GPU 请求一次回读。更高位深在
-            // 接近全不透明时量化规则不同，保留原有的 Core Image A8 转换。
             if image.bitsPerComponent == 8, !image.isMask,
                let bitmap = CGContext(
                    data: pixels, width: width, height: stripHeight, bitsPerComponent: 8,
@@ -300,7 +286,6 @@ extension ImageProcessor {
                 bitmap.setBlendMode(.copy)
                 bitmap.interpolationQuality = .none
                 draw = { y, _ in
-                    // 从上往下扫，将最后不足一块的有效行也对齐到缓冲区开头。
                     bitmap.draw(image, in: CGRect(x: 0, y: stripHeight - height + y, width: width, height: height))
                 }
             } else {
@@ -317,7 +302,6 @@ extension ImageProcessor {
                 try checkCancellation()
                 let rows = min(stripHeight, height - y)
                 draw(y, rows)
-                // 首字节为 255 且相邻字节全部相等，即整块不透明。
                 if buffer[0] != 255 || memcmp(pixels, pixels.advanced(by: 1), width * rows - 1) != 0 {
                     return .transparent
                 }
@@ -326,9 +310,6 @@ extension ImageProcessor {
         }
     }
 
-    /// 16-bit 整数 RGBA/ARGB 零拷贝直读：仅处理小端标准布局（macOS ImageIO 解码 16-bit PNG/TIFF
-    /// 的默认格式，与 Core Image `.A8` 量化阈值 65407 逐值完全一致），大端或非常规布局返回 `nil`
-    /// 回退至 `CIContext` `.A8`。
     private static func directScan16BitAlpha(
         for image: CGImage,
         width: Int,
@@ -368,7 +349,6 @@ extension ImageProcessor {
             return nil
         }
 
-        // 显式延长 cfData 生命周期覆盖整个裸指针读取循环，避免 Release ARC 缩短生命周期引发 UAF。
         return try withExtendedLifetime(cfData) { () throws -> ImageTransparencyState? in
             guard let basePtr = CFDataGetBytePtr(cfData) else {
                 return nil
@@ -379,7 +359,6 @@ extension ImageProcessor {
                 return nil
             }
 
-            // Core Image .A8 精确不透明阈值：round(65407 / 65535 * 255) == 255，65406 -> 254。
             let opaqueThreshold: UInt16 = 65_407
             let alphaByteOffset = alphaChannelIndex * 2
 
@@ -443,9 +422,6 @@ extension ImageProcessor {
             ? sourceImage.colorSpace!
             : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
         let bitsPerComponent = sourceImage.bitsPerComponent > 8 ? 16 : 8
-        // Keep the source's Alpha-channel contract. A source without Alpha
-        // should not gain a new channel merely because the renderer needs a
-        // bitmap context for the text overlay.
         let alphaInfo: CGImageAlphaInfo = sourceImage.hasAlpha ? .premultipliedLast : .noneSkipLast
         let bitmapInfo = CGBitmapInfo(rawValue: alphaInfo.rawValue)
         guard let context = CGContext(
@@ -482,7 +458,6 @@ extension ImageProcessor {
         )
 
         let canvas = CGRect(x: 0, y: 0, width: width, height: height)
-        // 不透明底图会以 .copy 完整覆盖整块画布，跳过冗余的 200–400 MB 清零写。
         if sourceImage.hasAlpha {
             context.clear(canvas)
         }

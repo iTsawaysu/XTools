@@ -42,7 +42,6 @@ struct ColorPickerEndpointTests {
             #expect(hsl.x == 0 && hsl.y == 0)
             #expect(abs(hsl.z - neutral * 100) < 1e-12)
         }
-        // Real but very faint colors must survive the numerical-noise boundary.
         for delta in [1e-10, 1e-13] {
             let hsl = CSSColorMath.hslFromSRGB(SIMD3(0.5 + delta, 0.5, 0.5))
             #expect(hsl.x == 0 && hsl.y > 0)

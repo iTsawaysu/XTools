@@ -1,13 +1,8 @@
-// Adapted from MarkdownUI (https://github.com/gonzalezreal/swift-markdown-ui),
-// The MIT License, Copyright (c) 2020 Guillermo Gonzalez.
 import AppKit
 import os
 import XToolsCore
 
-/// 单个原生文档负责文字、表格和图片，选择、查找和复制能跨越段落及列表边界。
 final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayoutManagerDelegate {
-    /// 超过该 UTF-16 长度的文档启用首屏增量排版 + AppKit 后台渐进收敛，
-    /// 避免首屏呈现被整篇同步 `ensureLayout(for:)` 冻结主线程。
     private static let incrementalLayoutThreshold = 16_384
 
     let textView = MarkdownDocumentTextView(frame: .zero)
@@ -56,9 +51,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
             if storage.length > Self.incrementalLayoutThreshold,
                let manager = textView.layoutManager {
                 usesIncrementalLayout = true
-                // 挂载到 NSScrollView 前保持非连续布局，避免 `scroll.documentView = self`
-                // 在 0 宽下触发 AppKit 整文档同步排版；待 `layout()` 设定 `textView.frame` 后
-                // 再切回连续布局并开启 `backgroundLayoutEnabled` 渐进收敛。
                 manager.allowsNonContiguousLayout = true
                 manager.backgroundLayoutEnabled = false
                 manager.delegate = self
@@ -92,7 +84,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// 仅显式点击时交给系统，不把文件或自定义 URL 当作预览资源打开。
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
         if let url, let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
@@ -152,8 +143,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
         }
     }
 
-    /// 仅对单个图片附件字符位置做局部布局与显示失效，并合批同帧高度变更通知，
-    /// 彻底避免 K 张远程图触发 K 次整文档 `ensureLayout` 冻结主线程。
     private func invalidateImageAttachment(_ imageView: MarkdownRemoteImageView) {
         if !usesIncrementalLayout {
             measuredHeight = 0
@@ -207,7 +196,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
             measuredHeight = 0
             isLayoutComplete = false
             if usesIncrementalLayout {
-                // 宽变前切回非连续布局，避免随后 `textView.frame` 调整在连续模式下触发整文档同步重排。
                 manager.backgroundLayoutEnabled = false
                 manager.allowsNonContiguousLayout = true
             }
@@ -229,8 +217,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
             return measuredHeight
         }
 
-        // 大文档增量视口排版：优先同步排版当前可见视口（或顶部首屏）+ 缓冲高度，
-        // 随后由 AppKit 连续后台排版自动收敛至精确文档高度。
         let targetHeight = max((viewportHeight ?? 600) * 1.5, 900)
         let visibleMinY = max(0, enclosingScrollView?.documentVisibleRect.minY ?? 0)
         manager.ensureLayout(
@@ -256,8 +242,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
                 let lastGlyphIndex = NSMaxRange(laidGlyphRange) - 1
                 let laidHeight = manager.lineFragmentRect(forGlyphAt: lastGlyphIndex, effectiveRange: nil).maxY
                 if laidHeight > 0 {
-                    // 给每字符密度加安全上界：防止文档首行是大图（firstUnlaid 极小、laidHeight 极大）
-                    // 时把整篇纯文本按图片高度外推至数百万 pt 撑爆滚动条。
                     let remainingChars = CGFloat(totalLength - firstUnlaid)
                     let charsPerLine = max(1.0, contentWidth / 7.5)
                     let maxRemainingPerChar = max(1.5, 36.0 / charsPerLine)
@@ -302,7 +286,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
             isMeasuringHeight = true
             defer { isMeasuringHeight = false }
             manager.allowsNonContiguousLayout = false
-            // 切回连续布局会重置非连续字形缓存，仅同步排版当前可见视口确保首帧即刻可见且不卡顿。
             let contentWidth = measuredWidth - 28
             let targetHeight = max(viewportHeight * 1.5, 900)
             let visibleMinY = max(0, enclosingScrollView?.documentVisibleRect.minY ?? 0)
@@ -423,8 +406,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
     }
 
     private func appendItem(_ children: [MarkdownBlock], marker: String, level: Int, to text: NSMutableAttributedString) {
-        // 直接写入主缓冲区并仅重写首段段落样式，避免为每个列表项分配临时 NSMutableAttributedString
-        // 与 insert(at: 0) 搬移。
         let markerStart = text.length
         let markerPrefix = marker + "\t"
         text.replaceCharacters(in: NSRange(location: markerStart, length: 0), with: markerPrefix)
@@ -521,8 +502,6 @@ final class IndexMarkdownPreviewContent: ToolSurface, NSTextViewDelegate, NSLayo
                 }
             }
         } else if inlines.count == 1, case .text(let plainText) = inlines[0] {
-            // 高频快路径（代码块、标题、纯文本段落/列表项）：单次写入正文 + 换行并合并 paragraphStyle，
-            // 省去构造内联渲染器以及二次 `setAttributes` / `addAttribute` 桥接调用。
             let preset = IndexClayMarkdownStyle.preset(base: base, headingLevel: headingLevel, isCodeBlock: isCodeBlock)
             var combined = preset.baseAttributes
             combined[.paragraphStyle] = style
@@ -561,7 +540,6 @@ final class MarkdownDocumentTextView: NSTextView {
 }
 
 private extension MarkdownBlock {
-    /// Clay 边距表：indexClay 只覆盖 h1-h3、代码块与表格，其余块 0。
     var viewMargins: (top: CGFloat?, bottom: CGFloat?) {
         switch self {
         case .heading(1, _):
@@ -581,8 +559,6 @@ private extension MarkdownBlock {
 }
 
 private extension Array where Element == MarkdownInline {
-    /// 段落/表格单元格只含图片与换行（可能多张）→ 流式排列；混入其他内容则
-    /// 返回 nil，回退行内渲染。
     var imageFlowItems: [IndexMarkdownImageFlowItem]? {
         var items: [IndexMarkdownImageFlowItem] = []
         for inline in self {
@@ -733,8 +709,6 @@ private enum IndexClayMarkdownStyle {
         return width
     }
 
-    /// indexClay 行内样式：13pt 正文、12pt mono 行内代码（编辑器底色）、
-    /// accent 实线下划线链接、semibold 强调。`base` 供标题覆盖基础字号/字重。
     static func inlineSet(base override: MarkdownFontProperties? = nil) -> MarkdownInlineStyleSet {
         var styleSet = MarkdownInlineStyleSet(
             baseFont: .init(size: 13),
@@ -766,7 +740,6 @@ private enum IndexClayMarkdownStyle {
         case 3:
             return .init(size: 14, weight: .semibold)
         default:
-            // indexClay 未覆盖 h4-h6：与正文同字号、无边距。
             return .init(size: 13)
         }
     }

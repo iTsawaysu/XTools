@@ -1,6 +1,5 @@
 import AppKit
 
-/// 同类结果保留按钮、辅助功能身份和滚动登记。文字高亮直接使用搜索引擎的索引。
 final class CommandPaletteRow: NSButton {
     private struct SymbolCacheKey: Hashable {
         let name: String

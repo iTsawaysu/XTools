@@ -2,20 +2,12 @@ import XToolsCore
 import Foundation
 import Testing
 
-/// Behavior tests for `JWTVerifier`. The test target can only import
-/// `XToolsCore` (not CryptoSwift), so HMAC signature cases use fixed
-/// vectors produced out-of-band with a known secret, while claims cases build
-/// tokens on the fly and skip signature checking by passing a nil secret.
 struct JWTVerifierTests {
-    /// Shared secret used to produce the signed fixtures below.
     private static let secret = "my$ecret-key"
 
-    /// Real tokens signed with `secret`, payload `{"sub":"1234567890","name":"John Doe"}`.
     private static let hs256 = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0.5Qf4NyBaMBSHc_OqsArJez4vuJQUmDW42X4Zf1L78T0"
     private static let hs384 = "eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0.-j6DTWEQfuLU5HqBwXj1YNTHfdD55j5kmiSda26yt89H25hffj4_pCAvv-0O0USZ"
     private static let hs512 = "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0.AX_0AcJ2Txumkc9RVyDr6DYc9s86tp0I1ZU0JFBNi8O-PIYvrHeyf63TqxFWaJB4G7vpzEK2MxPKPGuZI_LGpA"
-
-    // MARK: - Signature verification
 
     @Test func validHS256SignaturePasses() throws {
         let result = try JWTVerifier.verify(
@@ -75,8 +67,6 @@ struct JWTVerifierTests {
     }
 
     @Test func tamperedPayloadFailsSignature() throws {
-        // Swap the payload for a differently-signed token's payload; the original
-        // signature no longer matches the recomputed HMAC.
         let parts = Self.hs256.split(separator: ".").map(String.init)
         let tampered = "\(parts[0]).\(Self.encodeJSON(#"{"sub":"evil"}"#)).\(parts[2])"
 
@@ -132,7 +122,6 @@ struct JWTVerifierTests {
     }
 
     @Test func unsupportedAlgorithmFailsSignatureButDoesNotThrow() throws {
-        // A well-formed token whose header advertises RS256 (unsupported).
         let token = Self.makeToken(header: #"{"alg":"RS256","typ":"JWT"}"#, payload: #"{"sub":"x"}"#)
 
         let result = try JWTVerifier.verify(
@@ -180,8 +169,6 @@ struct JWTVerifierTests {
         #expect(result.summary == .failed)
         #expect(result.details.first { $0.category == .signature }?.message.contains("Base64") == true)
     }
-
-    // MARK: - Claims verification
 
     @Test func expiredTokenIsInvalid() throws {
         let past = Date().timeIntervalSince1970 - 3600
@@ -362,8 +349,6 @@ struct JWTVerifierTests {
         }
     }
 
-    // MARK: - Structural errors
-
     @Test func checksSupportedHeaderParametersBeforeSignatureInspection() throws {
         let config = JWTVerifier.VerificationConfig(secret: nil)
         let cases = [
@@ -439,7 +424,6 @@ struct JWTVerifierTests {
     }
 
     @Test func escapeEquivalentDuplicateHeaderMemberThrows() throws {
-        // \u0061 解码后是 a：转义形式与字面形式解码同属重复成员名。
         let token = Self.makeToken(header: #"{"alg":"HS256","\u0061lg":"none"}"#, payload: #"{"sub":"x"}"#)
 
         #expect(throws: JWTVerifier.VerificationError.duplicateJSONMember) {
@@ -468,9 +452,6 @@ struct JWTVerifierTests {
         }
     }
 
-    // MARK: - Helpers
-
-    /// Assemble a 3-part token from raw header/payload JSON with a dummy signature.
     private static func makeToken(header: String, payload: String) -> String {
         "\(encodeJSON(header)).\(encodeJSON(payload)).signature"
     }
@@ -479,7 +460,6 @@ struct JWTVerifierTests {
         base64URL(json)
     }
 
-    /// Base64URL-encode a UTF-8 string (no padding), matching JWT segment encoding.
     private static func base64URL(_ string: String) -> String {
         Data(string.utf8)
             .base64EncodedString()

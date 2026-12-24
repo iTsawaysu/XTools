@@ -112,8 +112,6 @@ struct ToolRoutingSourceTests {
             ]
         )
 
-        // Rank priority (titlePrefix > titleContains > keyword) is locked by
-        // the ordering assertion below.
         #expect(registry.matchingTools(query: " json ").map(\.id) == [
             .searchPrefixTool,
             .searchContainsTool,

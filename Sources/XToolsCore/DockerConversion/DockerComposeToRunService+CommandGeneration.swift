@@ -138,8 +138,6 @@ extension DockerComposeToRunService {
             flag(device, "--device")
         }
 
-        // Resource limits: deploy.resources is the modern spelling; the flat
-        // legacy keys are accepted as aliases.
         let resources = deployResources(service)
         if let resources {
             if let cpus = resources.limits.cpus {
@@ -259,8 +257,6 @@ extension DockerComposeToRunService {
                 skipped.append("deploy.\(unhandled.sorted().joined(separator: "/"))")
             }
         }
-        // One attributed sentence per service; repeated identical notes inside
-        // a service (e.g. several networks with addresses) collapse first.
         if !skipped.isEmpty {
             var seenSkipped = Set<String>()
             skipped = skipped.map(DockerComposeToRunDiagnostics.safeFieldName)
@@ -548,8 +544,6 @@ extension DockerComposeToRunService {
         }
     }
 
-    /// 把 tmpfs 长式挂载折叠为 `--mount type=tmpfs,...` 的参数体；
-    /// 返回的 unsupportedPaths 非空表示该项整体不可映射。
     private static func tmpfsMountSpec(
         _ long: [String: Any],
         target: String
@@ -597,8 +591,6 @@ extension DockerComposeToRunService {
         return (DockerMountFields.encode(fields), unsupportedPaths)
     }
 
-    /// 把 bind/volume 长式挂载折叠为 `--mount` 参数体；mount 为 nil 表示该项
-    /// 整体跳过，unsupportedPaths 携带具体的未映射路径。
     private static func bindOrVolumeMountSpec(
         _ long: [String: Any],
         type: String,
@@ -880,10 +872,6 @@ extension DockerComposeToRunService {
         }
     }
 
-    // MARK: - Shell tokenization
-
-    /// Compose uses Go-style durations; Docker --stop-timeout takes integer
-    /// seconds. Integer nanoseconds prevent rounding away a fractional timeout.
     private static func stopTimeoutSeconds(_ value: String) -> String? {
         if value == "0" { return "0" }
         guard !value.isEmpty else { return nil }
@@ -920,8 +908,6 @@ extension DockerComposeToRunService {
         var fraction = parts[1]
         while fraction.last == "0" { fraction = fraction.dropLast() }
         guard !fraction.isEmpty else { return integral.partialValue }
-        // No supported unit has enough decimal factors for a longer fraction
-        // to represent an exact nanosecond once trailing zeros are removed.
         guard fraction.count <= 18, let numerator = Int64(fraction) else { return nil }
         var denominator: Int64 = 1
         for _ in fraction { denominator *= 10 }
@@ -939,15 +925,6 @@ extension DockerComposeToRunService {
         pattern: #"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)"#
     )
 
-    /// 可以安全裸写进 shell 的字符：字母、数字，以及不会触发分词、通配、重定向或
-    /// 变量展开的标点。
-    ///
-    /// 这里必须用白名单而不是黑名单。早先的实现用「不安全字符集合」，漏掉了换行，
-    /// 于是含换行的环境变量值既不进引号也不做任何处理，生成的命令粘贴到终端后会
-    /// 被换行切成两条命令（`-e K=a\nwhoami` → 执行完 `-e K=a` 再执行 `whoami`）。
-    ///
-    /// 注意不能用 `CharacterSet(charactersIn:)` 直接写含 `-` 的字面量：该初始化器
-    /// 会把 `-` 当作范围分隔符，必须用 `insert` 显式加入连字符。
     private static let shellSafeCharacters: CharacterSet = {
         var set = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
         set.formUnion(CharacterSet(charactersIn: "._/:=@%+,"))

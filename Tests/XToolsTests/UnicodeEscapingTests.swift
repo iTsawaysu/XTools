@@ -4,20 +4,15 @@ import Testing
 struct UnicodeEscapingTests {
     private struct ConversionProbeError: Error {}
 
-    // MARK: - Encoding
-
     @Test func encodesAsciiToFourDigitEscapes() {
-        // 'A' is U+0041, 'i' is U+0069.
         #expect(UnicodeEscaping.encode("Ai") == "\\u0041\\u0069")
     }
 
     @Test func padsShortCodePointsToFourDigits() {
-        // newline is U+000A -> zero-padded to four digits.
         #expect(UnicodeEscaping.encode("\n") == "\\u000a")
     }
 
     @Test func usesLowercaseHex() {
-        // '~' is U+007E; the hex digits are lowercase.
         #expect(UnicodeEscaping.encode("~") == "\\u007e")
     }
 
@@ -30,15 +25,12 @@ struct UnicodeEscapingTests {
         #expect(UnicodeEscaping.encode("A😀中") == "\\u0041\\ud83d\\ude00\\u4e2d")
     }
 
-    // MARK: - Decoding
-
     @Test func decodesEscapesToCharacters() {
         #expect(UnicodeEscaping.decode("\\u0041\\u0069") == "Ai")
     }
 
     @Test func leavesNonEscapeTextUntouched() {
         #expect(UnicodeEscaping.decode("hello") == "hello")
-        // Mixed escape + literal text: only the escape is decoded.
         #expect(UnicodeEscaping.decode("a\\u0042c") == "aBc")
     }
 
@@ -58,7 +50,6 @@ struct UnicodeEscapingTests {
     }
 
     @Test func ignoresIncompleteEscapes() {
-        // Fewer than four hex digits after \u is not a valid escape; left as-is.
         #expect(UnicodeEscaping.decode("\\u12") == "\\u12")
     }
 
@@ -72,7 +63,6 @@ struct UnicodeEscapingTests {
         #expect(throws: UnicodeEscaping.DecodingError.incompleteEscape) {
             _ = try UnicodeEscaping.decodeValidated("\\u12")
         }
-        // `\u` 后跟非十六进制不是转义序列：按字面量放行（如 `\u12G4`）。
         #expect((try? UnicodeEscaping.decodeValidated("\\u12G4")) == "\\u12G4")
         #expect(throws: UnicodeEscaping.DecodingError.isolatedHighSurrogate) {
             _ = try UnicodeEscaping.decodeValidated("\\ud83d")
@@ -84,9 +74,7 @@ struct UnicodeEscapingTests {
     }
 
     @Test func strictDecodePassesThroughWindowsPathsWithUPathSegment() throws {
-        // `C:\users\tmp` 的 `\u` 后是非十六进制：普通路径文本，整体放行。
         #expect((try? UnicodeEscaping.decodeValidated("C:\\users\\tmp")) == "C:\\users\\tmp")
-        // 字面量 `\u` 与完整转义可共存：后续完整转义仍正常解码。
         #expect((try? UnicodeEscaping.decodeValidated("C:\\users\\u0041")) == "C:\\usersA")
     }
 

@@ -37,8 +37,6 @@ struct HashDigestPipelineTests {
     }
 
     @Test func sha3_512MatchesFIPS202PublishedVectors() {
-        // FIPS 202 官方示例 + rate 边界/多块向量（72/143 字节覆盖对齐与跨块吸收），
-        // 多块期望值与平台 hashlib 独立比对过。
         let vectors: [([UInt8], String)] = [
             ([], "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558f500199d95b6d3e301758586281dcd26"),
             ([UInt8](repeating: 0, count: 72), "f8d76fdd8a082a67eaab47b5518ac486cb9a90dcb9f3c9efcfd86d5c8b3f1831601d3c8435f84b9e56da91283d5b98040e6e7b2c8dd9aa5bd4ebdf1823a7cf29"),

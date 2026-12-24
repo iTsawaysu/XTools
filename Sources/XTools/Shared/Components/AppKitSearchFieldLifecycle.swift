@@ -72,9 +72,6 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
     private let focusRetryDelays: [TimeInterval]
     private let focusRequester: FocusRequester
 
-    /// ⌘F 的同步入口：路由在按键事件里先调用 `armSidebarSearchKeystrokeHandoff`，
-    /// 再递增 focusToken。字段更新落下一拍，只靠 focusToken 装缓冲
-    /// 会晚于用户紧随其后敲下的第一个字符。
     private static weak var sidebarSearchField: NSTextField?
     private static weak var sidebarSearchCoordinator: AppKitSearchFieldCoordinator?
 
@@ -151,16 +148,6 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
         cancelKeystrokeHandoff()
     }
 
-    // MARK: - First-keystroke handoff
-    //
-    // Focus is requested on the next runloop turn; a user who starts typing
-    // immediately after ⌘F/⌘K can beat the field editor. Buffer those key
-    // text and deletion events and replay them through the normal event
-    // path once editing begins, so IME composition and the text-change
-    // pipeline still run exactly as if the field had been ready.
-
-    /// Start buffering keys typed before the field editor is attached. Safe to
-    /// call repeatedly; a no-op while already editing or already buffering.
     static let keystrokeHandoffTimeout: TimeInterval = 0.8
 
     static func canBufferBeforeFocus(_ event: NSEvent, includesSubmit: Bool = false) -> Bool {
@@ -187,11 +174,8 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
             guard let self, let textField else { return event }
             guard (textField.window ?? NSApp.keyWindow)?.windowNumber == event.windowNumber else { return event }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            // Shell shortcuts can transfer focus and invalidate this queue on this turn.
             guard !flags.contains(.command) else { return event }
             if self.isEditing(textField) {
-                // The editor may be ready a run-loop turn before its queued
-                // prefix replays. Keep subsequent keys behind that prefix.
                 guard !self.handoffEvents.isEmpty else {
                     self.finishKeystrokeHandoff(flushTo: textField)
                     return event
@@ -219,8 +203,6 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
         handoffTimeout = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.keystrokeHandoffTimeout, execute: work)
         flushKeystrokeHandoffIfEditing(textField)
-        // 字段编辑器通常在 50–150ms 内就绪。只靠「下一次按键」或 0.8s 超时
-        // 回放，会让单独敲下的第一个字符明显迟到；就绪后立即回放。
         for delay in [0.06, 0.12, 0.2, 0.35] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak textField] in
                 guard let self, self.handoffGeneration == generation, let textField else { return }
@@ -229,7 +211,6 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
         }
     }
 
-    /// 只在编辑器就绪时回放；未就绪时保留缓冲，交给下一次按键或超时。
     private func flushKeystrokeHandoffIfEditing(_ textField: NSTextField) {
         guard handoffMonitor != nil, isEditing(textField) else { return }
         finishKeystrokeHandoff(flushTo: textField)
@@ -259,8 +240,6 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
                 self.cancelKeystrokeHandoff()
                 return
             }
-            // A provisional field can be dismantled while mounting. Claim the
-            // shell's keys only after this field owns the current editor.
             var pending = self.takeOpeningKeys?() ?? []
             pending.append(contentsOf: self.takeKeystrokeHandoffEvents())
             for event in pending {
@@ -290,19 +269,10 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
         return pending
     }
 
-    /// Live validity for a focus grab performed outside the token-scheduled
-    /// chain — the search field's window attachment. There is no single
-    /// captured request generation at that moment, so the grab must respect
-    /// the same invalidate/rearm flag and live-presentation guard as a
-    /// scheduled retry; that is what keeps a closed or replaced session from
-    /// stealing first responder on a late view attachment.
     func canRequestFocusNow() -> Bool {
         acceptsFocusRequests && canRequestFocus()
     }
 
-    /// Re-arms focus scheduling after `invalidateFocusRequests`. The command
-    /// palette's search field persists across sessions, so a closed session's
-    /// invalidation must not poison the next session's focus requests.
     func rearmFocusRequests() {
         acceptsFocusRequests = true
     }
@@ -318,8 +288,6 @@ final class AppKitSearchFieldCoordinator: NSObject, NSTextFieldDelegate {
     func controlTextDidEndEditing(_ notification: Notification) {
         let openingKeys = takeOpeningKeys
         cancelKeystrokeHandoff()
-        // First attachment can briefly end editing before the live field
-        // settles. The unclaimed keys still belong to the opening session.
         if let openingKeys, let field = notification.object as? NSTextField {
             let generation = handoffGeneration
             DispatchQueue.main.async { [weak self, weak field] in
@@ -379,11 +347,6 @@ enum AppKitSearchFieldLifecycle {
         return textField
     }
 
-    /// Shared field wiring behind `makeTextField`: live coordinator state,
-    /// geometry, editing delegate, and the session's first focus request.
-    /// Callers own the field instance — the command palette passes its
-    /// `CommandPaletteTextField` subclass so the lazily-mounted first-open
-    /// field can grab focus the moment it gains a window.
     static func attach(
         _ textField: NSTextField,
         configuration: AppKitSearchFieldConfiguration,
@@ -481,12 +444,6 @@ enum AppKitSearchFieldLifecycle {
         }
     }
 
-    /// Synchronous focus grab at the moment the field gains a window
-    /// (`viewDidMoveToWindow`): one guarded attempt with the same success
-    /// semantics as a scheduled link — first responder taken and the field
-    /// editor owned. A success makes the pending scheduled retries no-ops
-    /// (the `succeeded` guard); a failure (extreme attach timing) falls
-    /// through to them untouched.
     @discardableResult
     static func grabFocusOnWindowAttach(
         _ textField: NSTextField,
@@ -586,7 +543,6 @@ enum AppKitSearchFieldLifecycle {
 }
 
 extension Duration {
-    /// Duration → 毫秒（浮点）。App 内统一的耗时换算，避免各处重复 components 数学。
     var milliseconds: Double {
         let value = components
         return Double(value.seconds) * 1_000

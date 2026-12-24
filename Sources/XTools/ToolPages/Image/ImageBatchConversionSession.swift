@@ -4,7 +4,6 @@ import XToolsCore
 import Foundation
 import UniformTypeIdentifiers
 
-/// 列表中单张图片的转换状态。
 enum ItemConversionState: Equatable {
     case idle
     case converting
@@ -12,10 +11,6 @@ enum ItemConversionState: Equatable {
     case failed(String)
 }
 
-/// 完成的转换输出：指标摘要常驻内存，重载荷 data 落盘临时目录（spool）。
-/// summaryText 与 requiresExplicitLargerSave 在转换完成时基于完整输出预计算
-/// （assessment 不存储，避免其内嵌 ProcessedImage 钉住 data）；
-/// 保存时从临时文件读取/拷贝，内存不随批量数量增长。
 struct BatchConversionOutput: Equatable {
     let format: ImageFileFormat
     let pixelWidth: Int
@@ -28,8 +23,6 @@ struct BatchConversionOutput: Equatable {
     let tempURL: URL
 }
 
-/// 批量转换的一行：URL + 元数据 + 小缩略图。
-/// 导入完成后内存中不驻留原图 data；转换时再逐张经 reader 管线重读。
 struct BatchConversionItem: Identifiable {
     let id: UUID
     let url: URL
@@ -40,25 +33,17 @@ struct BatchConversionItem: Identifiable {
     var state: ItemConversionState = .idle
 }
 
-/// 页面拥有导入结果的展示动效：importPublisher 在会话内被调用，
-/// publish() 由页面在共享 motion 事务内执行（对齐 ImageSelectionPublisher 的边界）。
 typealias BatchConversionImportPublisher = (_ items: [BatchConversionItem], _ publish: () -> Void) -> Void
 
-/// 保存用平台客户端的构造口：生产环境固定走 sheet 面板，测试注入假 writer/dialog。
 typealias ImageSaveClientBuilder = @MainActor (
     _ filePanel: FileInputPanelClient,
     _ outputPanel: FileOutputPanelClient
 ) -> ImageWorkflowClient
 
-/// 转换结果写入临时文件失败的专属标记：渲染/读取错误沿用共享诊断，
-/// 仅落盘失败给出稳定专属诊断。
 struct OutputSpoolWriteFailure: Error {}
 
 @MainActor
 final class ImageBatchConversionSession: ObservableObject {
-    /// 显式异步串行化的后台工作器：无论是单张 `run` 还是多图并发 `runBatch`，
-    /// 均通过 `activeTask` 串行链严格互斥，杜绝 actor reentrancy 导致导入与转换
-    /// 或多轮多图导入并发交叠击穿内存峰值契约。
     private actor Worker {
         private var activeTask: Task<Void, Never>?
 
@@ -149,11 +134,8 @@ final class ImageBatchConversionSession: ObservableObject {
         }
     }
 
-    /// 上限主要约束列表 UI 与保存循环时长；输出落盘后内存与批量数量解耦。
     static let defaultMaximumItemCount = 100
 
-    /// 会话输出落盘子目录（惰性创建）；reset/deinit 删除整个子目录，
-    /// App 退出遗留由系统 tmp 策略兜底。
     let spoolDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("xtools-image-converter", isDirectory: true)
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -174,7 +156,6 @@ final class ImageBatchConversionSession: ObservableObject {
     private let importGate = AsyncWorkGate()
     private let renderGate = AsyncWorkGate()
     private let worker = Worker()
-    /// convertAll 重读磁盘时使用的最近一次导入管线（含 reader 与内容类型）。
     private var workflowClient = ImageWorkflowClient()
     private var allowedInputContentTypes: [UTType] = ImageWorkflowClient.standardImageContentTypes
     private let spoolWriter: ImageWorkflowFileWriter
@@ -198,8 +179,6 @@ final class ImageBatchConversionSession: ObservableObject {
         previewUpgradeTask?.cancel()
         try? FileManager.default.removeItem(at: spoolDirectory)
     }
-
-    // MARK: - Presentation helpers
 
     var sourceImage: NSImage? {
         items.first?.thumbnail
@@ -226,8 +205,6 @@ final class ImageBatchConversionSession: ObservableObject {
     var canSave: Bool {
         !outputsAreStale && !isImporting && !isProcessing && !isSaving && completedCount > 0
     }
-
-    // MARK: - Import
 
     func selectImages(
         filePanel: FileInputPanelClient,
@@ -282,8 +259,6 @@ final class ImageBatchConversionSession: ObservableObject {
             let acceptedCount = max(0, self.maximumItemCount - self.items.count)
             let acceptedURLs = Array(urls.prefix(acceptedCount))
             let overflowURLs = Array(urls.dropFirst(acceptedCount))
-            // 仅当导入后总数可能为单张时才解码 1024px 舞台预览；多图批量队列缩略图
-            // 仅展示 44×44pt，直接以 160px 解码可降 10x+ 解码与内存开销（删至单张时再按需升级）。
             let willBeSingleItem = self.items.isEmpty && acceptedURLs.count == 1
             let previewLimit = willBeSingleItem ? 1024 : 160
             let maxConcurrency = min(6, max(1, ProcessInfo.processInfo.activeProcessorCount))
@@ -368,10 +343,6 @@ final class ImageBatchConversionSession: ObservableObject {
         }
     }
 
-    // MARK: - Conversion
-
-    /// 全量重转：新一轮使上一轮逐张取消（世代取消）；串行逐张读盘转换，
-    /// 内存峰值 ≈ 单张。rendererProvider 在循环启动时取最新参数。
     func convertAll(rendererProvider: @escaping @MainActor () -> ImageBackgroundOutputRenderer) {
         guard !items.isEmpty else { return }
         error = nil
@@ -399,8 +370,6 @@ final class ImageBatchConversionSession: ObservableObject {
         }
     }
 
-    /// 移除单张后续跑仍待转换的项：同一参数下已完成的输出依然有效，
-    /// 不整批重置（与 convertAll 的参数变更全量重转相区分）。
     func convertPendingItems(rendererProvider: @escaping @MainActor () -> ImageBackgroundOutputRenderer) {
         guard !items.isEmpty, !isImporting else { return }
         if outputsAreStale {
@@ -453,8 +422,6 @@ final class ImageBatchConversionSession: ObservableObject {
         upgradeSingleItemPreviewIfNeeded()
     }
 
-    /// 当批量队列移除（或跳过失败项后）仅剩 1 张高分辨率原图时，异步将其缩略图从 160px
-    /// 升级为 1024px，确保切回单图对比舞台时预览清晰不模糊。
     private func upgradeSingleItemPreviewIfNeeded() {
         previewUpgradeTask?.cancel()
         previewUpgradeTask = nil
@@ -469,7 +436,6 @@ final class ImageBatchConversionSession: ObservableObject {
         let client = workflowClient
         let allowedTypes = allowedInputContentTypes
         let worker = self.worker
-        // 通过共享串行 Worker 排队执行，避免与 convertAll 同时读盘解码同一高分辨率原图。
         previewUpgradeTask = Task(priority: .utility) { @MainActor [weak self] in
             guard let overview = try? await worker.run({
                 try client.prepareDirectImportOverview(
@@ -499,10 +465,6 @@ final class ImageBatchConversionSession: ObservableObject {
         outputsAreStale = false
     }
 
-    // MARK: - Save
-
-    /// N=1 读临时文件走单文件保存面板；N>1 把落盘候选交给批量保存
-    /// （选目录后逐张读取写入）。
     @discardableResult
     func saveAll(
         defaultBasename: String,
@@ -556,8 +518,6 @@ final class ImageBatchConversionSession: ObservableObject {
         }
     }
 
-    // MARK: - Private
-
     private func convertRemaining(
         fromIndex start: Int,
         generation: Int,
@@ -606,8 +566,6 @@ final class ImageBatchConversionSession: ObservableObject {
         conversionTask = nil
     }
 
-    /// 后台执行渲染并原子落盘：输出 data 不随结果回主线程，
-    /// 内存峰值保持单张。落盘失败按该张失败处理，不阻塞其余。
     nonisolated private static func renderAndSpool(
         _ render: @escaping ImageBackgroundOutputRenderer,
         _ input: ImageProcessingInput,
@@ -640,14 +598,12 @@ final class ImageBatchConversionSession: ObservableObject {
         )
     }
 
-    /// 渲染/读取错误沿用共享诊断；落盘失败给出稳定专属诊断。
     static func itemFailureMessage(for error: Error) -> String {
         error is OutputSpoolWriteFailure
             ? "转换结果写入临时文件失败。"
             : ImageWorkflowFailure.diagnosticMessage(for: error, unknownFailure: .processingFailed(.conversion))
     }
 
-    /// 跳过项汇总诊断：最多展开两条明细（文件名截断），其余计数。
     static func importSkipSummary(_ skipped: [(name: String, reason: String)]) -> String? {
         guard !skipped.isEmpty else { return nil }
         let details = skipped.map { "\(Self.abbreviatedName($0.name))（\(Self.compactReason($0.reason))）" }
@@ -676,9 +632,6 @@ final class ImageBatchConversionSession: ObservableObject {
         }
     }
 
-    // MARK: - Spool cleanup
-
-    /// 落盘清理不抛错：个别临时文件的残留由系统 tmp 策略兜底。
     private static func removeSpooledFile(at url: URL) {
         try? FileManager.default.removeItem(at: url)
     }

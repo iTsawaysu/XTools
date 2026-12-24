@@ -101,8 +101,6 @@ struct MainWindowControllerTests {
         }
     }
 
-    // AppKit 在取消面板时可能停止当前事件循环。让取消动作在自己的循环中完成，
-    // 防止 Swift Testing 主循环在核对结果和打开下一个面板前结束。
     private func cancelPanel(_ sheet: NSSavePanel) throws {
         var cancelled = false
         RunLoop.main.perform {

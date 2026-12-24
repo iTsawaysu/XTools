@@ -105,7 +105,6 @@ enum JPEGSourceEncodingQuality {
     private struct Candidate: Sendable {
         let quality: Double
         let tables: JPEGQuantizationTables
-        /// 预计算 `log(Double(value) + 1)`，避免距离匹配时重复对 96×128 个表项求对数。
         let logScalesByTableID: [UInt8: [Double]]
 
         init(quality: Double, tables: JPEGQuantizationTables) {
@@ -146,8 +145,6 @@ enum JPEGSourceEncodingQuality {
     private static func makeCandidates() -> [Candidate] {
         guard let image = makeCalibrationImage() else { return [] }
         let percentages = Array(5...100)
-        // 并发采集 1×1 标定图的 96 档 DQT 量化表（与 16×16 实测 96/96 逐字节一致），
-        // 保持跨 macOS 版本精确对齐的同时将冷态标定耗时降至毫秒级。
         let storage = UnsafeMutableBufferPointer<JPEGQuantizationTables?>.allocate(capacity: percentages.count)
         storage.initialize(repeating: nil)
         defer {

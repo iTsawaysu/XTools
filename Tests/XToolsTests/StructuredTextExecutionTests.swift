@@ -92,8 +92,6 @@ extension StructuredTextExecutionTests {
     @Test func yamlAliasesArePreservedWithoutConstructingExpandedValues() throws {
         var input = "a0: &a0 [value]\n"
         for index in 1...24 { input += "a\(index): &a\(index) [*a\(index - 1), *a\(index - 1)]\n" }
-        // Over 16 million logical leaves, but only a small shared syntax graph.
-        // Validation must not use Yams.load's recursive Any construction.
         let output = try YAMLPrettifier.formatValidated(input, options: .init())
         #expect(output == input.trimmingCharacters(in: .newlines))
         #expect(output.contains("*a23"))
@@ -168,8 +166,6 @@ extension StructuredTextExecutionTests {
     @Test func yamlMappingKeyBudgetAggregatesSharedAliasCost() throws {
         var input = "a0: &a0 [value]\n"
         for index in 1...16 { input += "a\(index): &a\(index) [*a\(index - 1), *a\(index - 1)]\n" }
-        // Each key is below the individual limit. Hashing all keys still has
-        // aggregate recursive cost, even though their values share storage.
         for index in 0..<10 { input += "? [*a16, key\(index)]\n: value\n" }
         #expect(throws: StructuredTextResourceError.self) { try YAMLPrettifier.validate(input) }
     }

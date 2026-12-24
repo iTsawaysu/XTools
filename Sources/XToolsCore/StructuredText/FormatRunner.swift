@@ -14,9 +14,6 @@ extension FormatOutcome: Equatable where Value: Equatable {}
 extension FormatOutcome: Sendable where Value: Sendable {}
 
 public enum FormatRunner {
-    /// 运行一次格式化：输入去除首尾空白后为空则返回 `.empty`（不调用 `produce`）；
-    /// 否则调用 `produce`，成功返回 `.produced`，抛出携带诊断的错误返回 `.failed`
-    /// 并保留完整 `FormatDiagnostic`，其他错误回退为仅含消息的诊断。
     public static func run<Value>(
         _ input: String,
         produce: (String) throws -> Value
@@ -28,8 +25,6 @@ public enum FormatRunner {
         do {
             return .produced(try produce(input))
         } catch is CancellationError {
-            // Cancellation is not malformed input. The owning worker rejects
-            // this generation before publication, retaining its previous result.
             return .empty
         } catch let error as FormatDiagnosticProviding {
             return .failed(error.diagnostic)
@@ -40,9 +35,6 @@ public enum FormatRunner {
     }
 }
 
-/// 一次格式化运行归约到页面状态的三元组：输出文本、错误诊断、警告。
-/// 把「empty → 清空、produced → 写输出(可带 warning)、failed → 写错误诊断」
-/// 的赋值阶梯收进一个可测的接缝，页面不再各自重写同一 switch。
 public struct FormatBinding: Equatable, Sendable {
     public var output: String
     public var error: String?
@@ -63,8 +55,6 @@ public struct FormatBinding: Equatable, Sendable {
 }
 
 public extension FormatOutcome {
-    /// 把三态结果归约为页面状态三元组。`text` 从产出值取输出文本，
-    /// `warning` 从产出值取可选警告（默认无警告）。失败态携带适合工作区展示的诊断文案。
     func binding(
         text: (Value) -> String,
         warning: (Value) -> String? = { _ in nil }

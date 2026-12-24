@@ -6,8 +6,6 @@ struct ToolRegistryCategoryGroup: Hashable {
     let tools: [RegisteredTool]
 }
 
-/// One ranked search hit: the tool plus the engine match that ranked it.
-/// `match` is nil only for the unfiltered empty-query pass-through.
 struct ToolRegistryRankedMatch {
     let tool: RegisteredTool
     let match: ToolSearchEngine.Match?
@@ -19,10 +17,7 @@ struct ToolRegistry {
     private let categoryByID: [ToolCategoryID: ToolCategory]
     private let toolByID: [ToolID: RegisteredTool]
     private let pasteRouteByKind: [SmartPasteDetector.Kind: (tool: RegisteredTool, route: RegisteredTool.PasteRoute)]
-    // Folded + pinyin search records are prebuilt once per registry; queries
-    // only run comparisons against them (see `ToolSearchRecord`).
     private let searchRecordByID: [ToolID: ToolSearchRecord]
-    // Preserve the original tool ordering within each category.
     private let toolsByCategory: [ToolCategoryID: [RegisteredTool]]
 
     init(categories: [ToolCategory], tools: [RegisteredTool]) {
@@ -88,10 +83,6 @@ struct ToolRegistry {
             .first
     }
 
-    /// Ranked matches for the palette projection: tier order first, fzf
-    /// score within a tier, original registration order as the final stable
-    /// tiebreak. An empty query passes every tool through unranked, which
-    /// `matchingTools(query:)` preserves as plain registration order.
     func matchingToolMatches(query rawQuery: String) -> [ToolRegistryRankedMatch] {
         matchingToolMatches(query: ToolSearchEngine.Query(rawQuery))
     }
@@ -107,8 +98,6 @@ struct ToolRegistry {
             let originalIndex: Int
         }
 
-        // Records are prebuilt for every tool in init; a miss means the tool
-        // did not come from this registry, so it simply does not match.
         let hits = tools.enumerated().compactMap { originalIndex, tool -> RankedHit? in
             guard let record = searchRecordByID[tool.id],
                   let match = ToolSearchEngine.match(record: record, query: query)
@@ -174,9 +163,6 @@ extension ToolRegistry {
             )
         ],
         tools: [
-            // MARK: - 编码与转换
-            // Hub 别名的 label 与页面分段 label 一致、segment 即分段 rawValue；
-            // matching 逐字吸收原有功能性关键词，保证命中 tier/score 不变。
             RegisteredTool(
                 id: Base64FileWorkflowSession.toolID,
                 title: "Base64 文件",
@@ -257,7 +243,6 @@ extension ToolRegistry {
                 }
             ),
 
-            // MARK: - 加密与生成
             RegisteredTool(
                 id: HashTextToolWorkspaceModel.toolID,
                 title: "Hash 文本",
@@ -314,7 +299,6 @@ extension ToolRegistry {
                 }
             ),
 
-            // MARK: - 开发
             RegisteredTool(
                 id: FormatterHubWorkspaceModel.toolID,
                 title: "格式化",
@@ -411,7 +395,6 @@ extension ToolRegistry {
                 }
             ),
 
-            // MARK: - Web
             RegisteredTool(
                 id: JWTToolWorkspaceModel.toolID,
                 title: "JWT",
@@ -464,7 +447,6 @@ extension ToolRegistry {
                 }
             ),
 
-            // MARK: - 图像与颜色
             RegisteredTool(
                 id: ImageHubWorkspaceModel.toolID,
                 title: "图片处理",
@@ -504,7 +486,6 @@ extension ToolRegistry {
                 }
             ),
 
-            // MARK: - 时间与日期
             RegisteredTool(
                 id: DateTimeToolWorkspaceModel.toolID,
                 title: "时间戳转换",
@@ -547,7 +528,6 @@ extension ToolRegistry {
                 }
             ),
 
-            // MARK: - 辅助工具
             RegisteredTool(
                 id: "device-information",
                 title: "设备信息",

@@ -6,13 +6,11 @@ private extension HTTPStatusEntry {
 
 extension HTTPStatusCatalog {
     public static let entries: [HTTPStatusEntry] = [
-        // 1xx 信息
         .init(100, "Continue", "继续", "服务器已收到请求头，告诉客户端可以继续发送请求体（常用于上传大文件前的确认），避免白白传输会被拒绝的数据。"),
         .init(101, "Switching Protocols", "切换协议", "服务器同意按客户端要求切换协议，最常见于 HTTP 升级为 WebSocket 连接时的握手。"),
         .init(102, "Processing", "处理中", "WebDAV 扩展：服务器已收到请求并在处理中，但还没有结果，用来防止客户端等待超时。"),
         .init(103, "Early Hints", "早期提示", "在最终响应前先发送部分响应头（如 Link），让浏览器提前预加载 CSS、字体等资源，加快页面打开速度。"),
 
-        // 2xx 成功
         .init(200, "OK", "请求成功", "最常见的成功响应。GET 时响应体是请求的资源，POST/PUT 时是操作结果。"),
         .init(201, "Created", "已创建资源", "请求成功并创建了新资源（如新用户、新订单），响应头 Location 通常指向新资源的地址。"),
         .init(202, "Accepted", "已接受", "请求已被接受但尚未处理完成，常用于异步任务（如排队的后台作业），不保证最终一定成功。"),
@@ -24,7 +22,6 @@ extension HTTPStatusCatalog {
         .init(208, "Already Reported", "已报告", "WebDAV：在 207 响应中避免重复列出同一资源的状态。"),
         .init(226, "IM Used", "已使用实例操作", "服务器返回的是对资源做增量更新的结果（delta 编码），只传变化部分以节省带宽。"),
 
-        // 3xx 重定向
         .init(300, "Multiple Choices", "多种选择", "请求的资源有多个可选版本（如不同格式或语言），由客户端或用户选择其一。"),
         .init(301, "Moved Permanently", "永久重定向", "资源已永久迁移到 Location 指向的新地址，浏览器和搜索引擎会更新链接。适合永久修改 URL。"),
         .init(302, "Found", "临时重定向", "资源暂时在另一个地址，客户端这次去新地址，但以后仍用原地址。"),
@@ -34,7 +31,6 @@ extension HTTPStatusCatalog {
         .init(307, "Temporary Redirect", "临时重定向", "类似 302，但保证请求方法不变（POST 仍是 POST）。"),
         .init(308, "Permanent Redirect", "永久重定向", "类似 301，但保证请求方法不变，适合永久迁移会接收 POST 的接口。"),
 
-        // 4xx 客户端错误
         .init(400, "Bad Request", "请求语法错误", "请求格式有问题（语法错误、JSON 非法、缺少字段），需要客户端修正后重试。"),
         .init(401, "Unauthorized", "未认证", "名为未授权，实为未认证：没提供凭证或凭证无效。带 WWW-Authenticate 头说明如何登录。"),
         .init(402, "Payment Required", "需要付费", "保留状态码，部分 API 用它表示需要付费套餐或额度才能继续。"),
@@ -65,7 +61,6 @@ extension HTTPStatusCatalog {
         .init(431, "Request Header Fields Too Large", "请求头过大", "请求头太大超出服务器限制，常因 Cookie 过大，减小后重试。"),
         .init(451, "Unavailable For Legal Reasons", "因法律原因不可用", "因法律要求（如法院命令或审查）被屏蔽。编号致敬小说《华氏 451》。"),
 
-        // 5xx 服务器错误
         .init(500, "Internal Server Error", "服务器内部错误", "服务器端兜底错误，通常是未处理的异常或 bug，客户端没做错，需服务器修复。"),
         .init(501, "Not Implemented", "未实现", "服务器不支持该请求方法或功能。与 405 不同，是功能根本没做，而非这里不允许。"),
         .init(502, "Bad Gateway", "网关错误", "服务器作为网关/反向代理，从上游服务器收到了无效响应，常见于后端服务挂了。"),

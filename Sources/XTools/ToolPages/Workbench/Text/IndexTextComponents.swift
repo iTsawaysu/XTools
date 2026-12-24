@@ -3,8 +3,6 @@ import XToolsCore
 
 enum IndexTextAreaRenderingMode: Equatable {
     case measuredContent
-    /// Fixed internal viewport backed by TextKit 2. This is opt-in because
-    /// changing the text system can affect selection, undo, and composition.
     case textKit2Viewport
 }
 
@@ -48,11 +46,9 @@ enum IndexTextAreaCharacterRangeProjection {
     }
 }
 
-/// 临时高亮的分层样式：匹配底色、选中匹配、捕获组分色。
 enum IndexTextAreaHighlightStyle: Equatable, Sendable {
     case match
     case activeMatch
-    /// 组序号（0 起），用于在调色板中循环取色。
     case capture(Int)
 }
 
@@ -61,8 +57,6 @@ struct IndexTextAreaStyledRange: Equatable, Sendable {
     let style: IndexTextAreaHighlightStyle
 }
 
-/// 捕获组配色。文本高亮（底色）与匹配列表（前景）共用同一映射，
-/// 保证「列表里的第 N 组」和「正文里的第 N 组」颜色一致。
 enum IndexTextAreaHighlightPalette {
     private static let backgrounds: [NSColor] = [
         ToolPalette.successSoft,
@@ -101,7 +95,6 @@ struct IndexTextAreaTemporaryHighlights: Equatable {
         lhs.styledRanges == rhs.styledRanges && ExactUTF8Identity.isExactlyEqual(lhs.sourceText, rhs.sourceText)
     }
 
-    /// 仅更新某条记录的样式（range 不变），保留已建好的 `viewportIndex` 以保持 O(1) 差量刷新。
     mutating func updateStyle(at index: Int, to style: IndexTextAreaHighlightStyle) {
         guard styledRanges.indices.contains(index) else { return }
         let savedIndex = viewportIndex
@@ -118,9 +111,6 @@ struct IndexTextAreaTemporaryHighlights: Equatable {
     }
 }
 
-/// 将临时高亮区间按 `range.location` 升序索引并维护前缀最大右端点，支持
-/// O(log N + K_visible) 的精确区间相交查询（覆盖任意嵌套重叠与跨视口长匹配），
-/// 同时保留原始叠加绘制顺序（matches 在前、captures 在后）。
 struct ViewportRangeIndex {
     private struct Entry {
         let originalOrder: Int
@@ -161,7 +151,6 @@ struct ViewportRangeIndex {
         let winStart = window.location
         let winEnd = window.location + window.length
 
-        // 二分找到最后一个 location < winEnd 的位置。
         var low = 0
         var high = entries.count
         while low < high {
@@ -190,7 +179,6 @@ struct ViewportRangeIndex {
     }
 }
 
-/// 一次性滚动定位请求：token 变化时把目标 UTF-16 范围滚入可视区。
 struct IndexTextAreaScrollRequest: Equatable {
     let token: Int
     let utf16Range: NSRange
@@ -200,9 +188,6 @@ struct IndexTextAreaScrollRequest: Equatable {
 enum IndexTextAreaTemporaryHighlightRenderer {
     static let viewportCullingThreshold = 256
 
-    /// 重涂临时背景高亮。返回值表示是否已到达目标状态（nil = 已清空；
-    /// 非 nil = 已按 range 着色）。输入法 marked-text 或文本漂移时返回 false，
-    /// 调用方应保持"未达成"状态以便下次刷新时重试。
     @discardableResult
     static func apply(_ highlights: IndexTextAreaTemporaryHighlights?, to textView: NSTextView) -> Bool {
         var ignoredWindow: NSRange?
@@ -242,7 +227,6 @@ enum IndexTextAreaTemporaryHighlightRenderer {
             let visibleIndices = index.intersectingOriginalIndices(in: window)
             for idx in visibleIndices {
                 let styled = target.styledRanges[idx]
-                // 严格裁剪到 window 之内，确保没有任何跨边界匹配在滚动/清除时留下残影。
                 let clipped = NSIntersectionRange(styled.range, window)
                 guard clipped.length > 0 else { continue }
                 paint(.init(range: clipped, style: styled.style), in: layoutManager, textLength: textLength)
@@ -260,7 +244,6 @@ enum IndexTextAreaTemporaryHighlightRenderer {
         return true
     }
 
-    /// 仅选中匹配变化时的 O(1) 差量重绘：只刷新旧/新两个匹配所在局部区间，不污染 `appliedWindow`。
     @discardableResult
     static func updateActiveSelection(
         from previousRange: NSRange?,
@@ -280,7 +263,6 @@ enum IndexTextAreaTemporaryHighlightRenderer {
         guard textLength > 0 else { return true }
         let fullDoc = NSRange(location: 0, length: textLength)
 
-        // 若之前记录过视口外的选中范围，一并清理。
         let rawDirty = [previousRange, extraActiveRange, nextRange].compactMap { range -> NSRange? in
             guard let range, range.length > 0, range.location >= 0, range.location < textLength else {
                 return nil
@@ -299,7 +281,6 @@ enum IndexTextAreaTemporaryHighlightRenderer {
             layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: dirty)
             layoutManager.removeTemporaryAttribute(.underlineColor, forCharacterRange: dirty)
             layoutManager.removeTemporaryAttribute(.underlineStyle, forCharacterRange: dirty)
-            // 仅对落在当前 appliedWindow 之内或属于新选中项的区域补绘，避免在窗口外留残影。
             let paintMask: NSRange
             if let nextRange, NSEqualRanges(dirty, NSIntersectionRange(nextRange, fullDoc)) {
                 paintMask = dirty
@@ -349,8 +330,6 @@ enum IndexTextAreaTemporaryHighlightRenderer {
             in: textContainer
         )
         if glyphRange.length == 0 {
-            // 跳滚到 TextKit 1 尚未生成字形的区域时，仅针对当前屏幕区域触发局部布局，
-            // 绝不回退涂抹文档开头 {0, 4096}。
             var visibleInContainer = visible
             visibleInContainer.origin.x -= textView.textContainerOrigin.x
             visibleInContainer.origin.y -= textView.textContainerOrigin.y

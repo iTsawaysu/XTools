@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// Markdown 源码使用 TextKit 2 的视口排版，不做截断或样式变换。
 final class IndexReadOnlyTextSurface: ToolSurface {
     private let scrollView = IndexReadOnlyTextScrollView(frame: .zero)
     let textView: NSTextView = IndexReadOnlyArrowTextView(usingTextLayoutManager: true)
@@ -93,8 +92,6 @@ final class IndexReadOnlyTextSurface: ToolSurface {
     }
 }
 
-/// Read-only output: text stays selectable but the pointer stays an arrow.
-/// Only editable fields/editors present a text-insertion cursor.
 private final class IndexReadOnlyArrowTextView: NSTextView {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)

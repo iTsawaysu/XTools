@@ -7,7 +7,6 @@ struct CommandPaletteRevealRequest: Equatable {
     let session: Int
 }
 
-/// 上次绑定的结果行，供同一会话中的列表重用。
 struct CommandPaletteRowInputs: Equatable {
     let itemID: String
     let selectableIndex: Int?
@@ -43,8 +42,6 @@ final class CommandPaletteRevealRegistry: NSObject {
     private var manualScrollGenerationAtLatestKeyboardReveal = 0
     private var observedClipViews: [ObjectIdentifier: NSClipView] = [:]
     private var liveSession: Int?
-    /// Set while the live session is resumed but its rows are not yet
-    /// rebound (the open path defers the rebind to the next runloop tick).
     private var pendingRebindSession: Int?
     private var isRebindScheduled = false
 
@@ -87,18 +84,9 @@ final class CommandPaletteRevealRegistry: NSObject {
         liveSession = session
         resetRevealState()
 
-        // Open-frame load shedding: the O(rows) interaction rebind
-        // (resumeInteraction + scroll observers across ~45 native rows) rides
-        // the next runloop tick instead of the synchronous open pass. Any
-        // keyboard or visibility query that lands first rebinds synchronously
-        // (see `rebindIfNeeded`), so correctness never waits on the tick.
         scheduleRebind(session: session)
     }
 
-    /// True when `session` is live and its native rows are fully rebound
-    /// (no deferred rebind pending). Rows that were reconfigured after the
-    /// resume activate themselves through `register`, so the deferred tick
-    /// only covers entries left unbound by the resume itself.
     func hasRebound(session: Int) -> Bool {
         liveSession == session && pendingRebindSession == nil
     }
@@ -123,8 +111,6 @@ final class CommandPaletteRevealRegistry: NSObject {
         }
     }
 
-    /// Synchronous rebind path: interaction and visibility queries that land
-    /// before the deferred tick rebind first, then proceed.
     private func rebindIfNeeded() {
         guard let session = liveSession, !hasRebound(session: session) else { return }
         pendingRebindSession = nil
@@ -172,10 +158,6 @@ final class CommandPaletteRevealRegistry: NSObject {
             entry.session = session
             entry.clipView = clipView
             if let previousClipView {
-                // Rows under one palette share the same clip view. Skip the
-                // O(rows) still-used sweep only when this very entry still
-                // keeps that clip view observed; a handed-over or suspended
-                // session must run the sweep so the observer comes off.
                 let entryStillDrivesClipView = previousClipView === clipView
                     && isLive(session: session)
                     && view.isInteractionActive(session: session)
@@ -237,9 +219,6 @@ final class CommandPaletteRevealRegistry: NSObject {
         return edgeIndex
     }
 
-    /// The real count of currently visible selectable rows, read from the
-    /// live scroll container — PageUp/PageDown size their step to this
-    /// instead of any estimated row capacity.
     func visibleSelectableCount() -> Int? {
         guard liveSession != nil else { return nil }
         rebindIfNeeded()
@@ -442,8 +421,6 @@ final class CommandPaletteRevealRegistry: NSObject {
 }
 
 final class CommandPaletteRevealView: NSView {
-    /// Inputs of the last applied `configure` pass (see
-    /// `CommandPaletteRowInputs`).
     private(set) var lastConfiguredInputs: CommandPaletteRowInputs?
     private var lastRevealRequest: CommandPaletteRevealRequest?
     private var scheduledRevealRetryRequest: CommandPaletteRevealRequest?

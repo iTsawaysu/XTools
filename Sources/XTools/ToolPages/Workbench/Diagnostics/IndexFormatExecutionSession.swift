@@ -2,9 +2,6 @@ import Combine
 import XToolsCore
 import Foundation
 
-/// Serializes expensive formatter work off the main actor while keeping only the
-/// latest debounced request pending. Formatters return a complete binding so a
-/// stale or cancelled request can never partially update a workspace.
 @MainActor
 final class IndexFormatExecutionSession: ObservableObject {
     @Published private(set) var binding: FormatBinding
@@ -26,8 +23,6 @@ final class IndexFormatExecutionSession: ObservableObject {
         binding.diagnostic
     }
 
-    /// 格式化页共享的清除可用性判定：输出或错误/警告诊断任一非空即有可
-    /// 清除内容（行级 diagnostic 不构成可清除内容，与各页既有表达式一致）。
     var hasClearableContent: Bool {
         !binding.output.isEmpty || binding.error != nil || binding.warning != nil
     }
@@ -35,9 +30,6 @@ final class IndexFormatExecutionSession: ObservableObject {
     init(binding: FormatBinding = FormatBinding()) {
         self.binding = binding
         self.isOutputFresh = true
-        // Latest-wins: superseded in-flight detached work is cancelled via the
-        // cooperative token, and publish remains generation-gated so a late
-        // completion can never overwrite a newer binding.
         self.execution = SupersedingExecutionSession(cancelInFlight: true)
     }
 
@@ -76,8 +68,6 @@ final class IndexFormatExecutionSession: ObservableObject {
         }
     }
 
-    /// Invalidates in-flight work when its source changes while preserving the
-    /// last result as a visibly stale reference until the next run completes.
     func sourceDidChange() {
         diagnosticMarker = nil
         isRunning = false

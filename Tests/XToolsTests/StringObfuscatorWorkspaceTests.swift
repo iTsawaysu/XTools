@@ -171,4 +171,3 @@ struct StringObfuscatorWorkspaceTests {
 private typealias StringMaskingCallCounter = TestLockedCounter
 
 private typealias StringMaskingRenderGate = TestKeyedAsyncGate<String, String?>
-

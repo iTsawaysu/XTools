@@ -1,12 +1,5 @@
 import AppKit
 
-/// Single source of truth for the app's visual language.
-///
-/// Neutral slate/off-white (light) and neutral graphite (dark) surface ladders
-/// with a restrained terracotta clay accent reserved for primary CTAs, focus
-/// rings, active toggles, and favorite stars.
-///
-/// Existing semantic token *names* are kept so all 33 tools restyle by value.
 enum ToolTheme {
     enum Palette {
         static let chipBed = dynamicNSColor(light: 0x000000, dark: 0xFFFFFF, alpha: 0.055, darkAlpha: 0.09)
@@ -65,11 +58,8 @@ enum ToolTheme {
     }
 
     enum Shadow {
-        /// Resting surfaces separate by surface luminance ladder, never shadow.
         static let keycap = ShadowRecipe(color: Palette.subtleShadow, radius: 1, y: 1)
-        /// Floating feedback surfaces (toast / floating suggestion).
         static let floating = ShadowRecipe(color: Palette.subtleShadow, radius: 8, y: 3)
-        /// Modal layers (command palette).
         static let modal = ShadowRecipe(color: Palette.subtleShadow, radius: 16, y: 6)
     }
 
@@ -87,9 +77,6 @@ enum ToolTheme {
         static let rail = Palette.accent
     }
 
-    /// AppKit token for the sidebar's permanent thin scroll knob (see
-    /// `SidebarScrollIndicatorView`). Translucent ink matching the native
-    /// overlay knob sampled on the sidebar surface (~50% black over beige).
     enum ScrollbarNSColor {
         static let sidebarKnob = dynamicNSColor(
             light: 0x000000,

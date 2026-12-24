@@ -4,7 +4,6 @@ import Foundation
 @testable import XTools
 import Testing
 
-/// Real behavior tests for the Command-K palette keyboard logic.
 struct CommandPaletteSearchTests {
     @Test func commandPaletteRowSnapshotBenchmark() {
         guard ProcessInfo.processInfo.environment["TOOLS_COMMAND_PALETTE_BENCHMARK"] == "1" else {
@@ -43,8 +42,6 @@ struct CommandPaletteSearchTests {
             checksum
         ).utf8))
     }
-
-    // MARK: - RootViewModel focus requests
 
     @MainActor
     @Test func commandPaletteToggleAlternatesVisibilityAcrossRepeatedCommandKPresses() {
@@ -172,8 +169,6 @@ struct CommandPaletteSearchTests {
         #expect(!presentation.shows)
         #expect(presentation.session == 2)
     }
-
-    // MARK: - clampedHighlight (keyboard navigation)
 
     @Test func highlightMovesWithinBounds() {
         #expect(CommandPaletteSearch.clampedHighlight(0, movingBy: 1, count: 5) == 1)
@@ -404,30 +399,20 @@ struct CommandPaletteSearchTests {
     }
 
     @Test func highlightIsNoOpWhenNothingSelectable() {
-        // With no selectable rows the index is returned unchanged, so the
-        // caller's assignment can't push it to a bogus value.
         #expect(CommandPaletteSearch.clampedHighlight(0, movingBy: 1, count: 0) == 0)
         #expect(CommandPaletteSearch.clampedHighlight(7, movingBy: -3, count: 0) == 7)
     }
 
-    // MARK: - Submit / activation
-
     @Test func activationClampsHighlightIntoBounds() {
         #expect(CommandPaletteSearch.activationIndex(highlight: 3, count: 5) == 3)
-        // A highlight left past the end of a shrunken result set activates the
-        // last row, never an out-of-range index.
         #expect(CommandPaletteSearch.activationIndex(highlight: 9, count: 5) == 4)
         #expect(CommandPaletteSearch.activationIndex(highlight: -2, count: 5) == 0)
     }
 
     @Test func activationIsNoOpWhenNothingSelectable() {
-        // No selectable rows -> nil so the caller treats submit as a no-op
-        // (the palette must not activate a tool when the list is empty).
         #expect(CommandPaletteSearch.activationIndex(highlight: 0, count: 0) == nil)
         #expect(CommandPaletteSearch.activationIndex(highlight: 4, count: 0) == nil)
     }
-
-    // MARK: - row projection and active-row state
 
     @Test func rowProjectionKeepsSectionTitlesAndEmptyRowsOutOfSelection() {
         let snapshot = CommandPaletteNavigationState.snapshot(for: [
@@ -611,9 +596,6 @@ struct CommandPaletteSearchTests {
             break
         }
     }
-
-
-    // MARK: - Command system rows (v3)
 
     @Test func rowsPrioritizeToolsOverActionsWhenToolsMatch() {
         let toolEntry = Self.entry(.json, title: "JSON 格式化")

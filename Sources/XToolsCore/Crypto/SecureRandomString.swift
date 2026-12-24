@@ -1,6 +1,5 @@
 import Foundation
 
-/// CSPRNG string draw with rejection sampling. Injectable `WordSource` for tests.
 public enum SecureRandomString {
     public enum GenerationError: Error, Equatable {
         case emptyCharacterPool
@@ -10,7 +9,6 @@ public enum SecureRandomString {
 
     public typealias WordSource = () throws -> UInt32
 
-    /// Unbiased index in `0..<upperBound` via rejection sampling (not plain modulo).
     private static func randomIndex(
         upperBound: Int,
         nextWord: WordSource

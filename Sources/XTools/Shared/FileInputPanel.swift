@@ -114,8 +114,6 @@ final class FileInputPanelCoordinator: ObservableObject, FilePanelWindowAttachin
         try await selectFiles(request)?.first
     }
 
-    /// 多选与单选共用同一 sheet 请求管线：同一时刻仅一个活动请求，
-    /// 后端结果统一上报 `panel.urls`，单选语义由本方法在数组上取 first。
     func selectFiles(_ request: FileInputPanelRequest) async throws -> [URL]? {
         try await core.present { [self] in
             let backend = resolvedBackend()

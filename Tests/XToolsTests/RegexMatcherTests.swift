@@ -119,7 +119,6 @@ struct RegexMatcherTests {
         #expect(match.groups == [RegexMatcher.Capture(name: "word", value: "测试", start: 1, end: 3, utf16Range: NSRange(location: 2, length: 2))])
     }
 
-    /// 高匹配数 × 非 ASCII：锁定 UTF16BoundaryTable 换算路径的字符偏移正确性。
     @Test func reportsCharacterOffsetsForHighMatchCountUnicodeText() throws {
         let text = String(repeating: "😀中文abc", count: 200)
         let report = try RegexMatcher.analyze(pattern: "中文", in: text, flags: "g")
@@ -259,7 +258,6 @@ struct RegexMatcherTests {
     }
 
     @Test func prioritizesUnsupportedFlagErrorsBeforePatternCompilation() throws {
-        // Unsupported flag "z" must surface before the invalid pattern "(" is compiled.
         #expect(throws: RegexMatcher.MatcherError.unsupportedFlag("z")) {
             _ = try RegexMatcher.analyze(pattern: "(", in: "abc", flags: "z")
         }

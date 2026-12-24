@@ -1,8 +1,6 @@
 import Foundation
 
 extension DockerRunToDockerComposeService {
-    /// 按固定 section 顺序渲染服务 YAML；各 section 的字节级输出由对应的
-    /// append*Sections 私有方法保证（键序即处理顺序，勿重排调用次序）。
     static func renderYAML(service: ComposeService) -> String {
         var lines: [String] = []
         appendIdentitySections(for: service, to: &lines)
@@ -21,7 +19,6 @@ extension DockerRunToDockerComposeService {
         return lines.joined(separator: "\n")
     }
 
-    /// 服务标识：服务名、镜像、平台、容器名、主机名与入口/命令。
     private static func appendIdentitySections(for service: ComposeService, to lines: inout [String]) {
         lines.append(contentsOf: [
             "services:",
@@ -52,7 +49,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// 环境与端口暴露：environment、env_file、ports、expose。
     private static func appendEnvironmentAndPortSections(for service: ComposeService, to lines: inout [String]) {
         if !service.environment.isEmpty {
             lines.append("    environment:")
@@ -75,7 +71,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// 存储：短式 volumes、长式 mounts 与 tmpfs。
     private static func appendStorageSections(for service: ComposeService, to lines: inout [String]) {
         if !service.volumes.isEmpty || !service.mounts.isEmpty {
             lines.append("    volumes:")
@@ -107,7 +102,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// 网络接入：network_mode 或 networks（含地址/别名的附件明细）。
     private static func appendNetworkSections(for service: ComposeService, to lines: inout [String]) {
         if let networkMode = service.networkMode {
             lines.append("    network_mode: \(yamlScalar(networkMode))")
@@ -135,7 +129,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// 网络附属：mac_address、DNS 三件套、extra_hosts 与 links。
     private static func appendNetworkExtraSections(for service: ComposeService, to lines: inout [String]) {
         if let macAddress = service.macAddress {
             lines.append("    mac_address: \(yamlScalar(macAddress))")
@@ -167,7 +160,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// 标签与 init 开关。
     private static func appendLabelAndInitSections(for service: ComposeService, to lines: inout [String]) {
         if !service.labels.isEmpty {
             lines.append("    labels:")
@@ -179,7 +171,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Security & Capabilities：特权、capabilities、安全选项与用户命名空间。
     private static func appendSecuritySections(for service: ComposeService, to lines: inout [String]) {
         if let privileged = service.privileged {
             lines.append("    privileged: \(privileged)")
@@ -214,7 +205,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Devices
     private static func appendDeviceSections(for service: ComposeService, to lines: inout [String]) {
         if !service.devices.isEmpty {
             lines.append("    devices:")
@@ -222,7 +212,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Resource limits (deploy section for Compose v3+)
     private static func appendDeployResourceSections(for service: ComposeService, to lines: inout [String]) {
         let hasResources = service.cpus != nil || service.memory != nil || service.memoryReservation != nil ||
                           service.pidsLimit != nil
@@ -250,7 +239,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Extended resource configs
     private static func appendExtendedResourceSections(for service: ComposeService, to lines: inout [String]) {
         if let cpuShares = service.cpuShares {
             lines.append("    cpu_shares: \(yamlScalar(cpuShares))")
@@ -276,7 +264,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// Device I/O limits（blkio_config 的设备级限速）
     private static func appendDeviceIOLimitSections(for service: ComposeService, to lines: inout [String]) {
         if !service.deviceReadBps.isEmpty || !service.deviceWriteBps.isEmpty ||
            !service.deviceReadIops.isEmpty || !service.deviceWriteIops.isEmpty {
@@ -326,7 +313,6 @@ extension DockerRunToDockerComposeService {
         }
     }
 
-    /// 顶层声明：具名卷与外部网络。
     private static func appendTopLevelSections(for service: ComposeService, to lines: inout [String]) {
         var namedVolumes = extractNamedVolumes(from: service.volumes)
         for mount in service.mounts where mount.kind == .volume {
@@ -356,9 +342,6 @@ extension DockerRunToDockerComposeService {
         var namedVolumes = Set<String>()
 
         for volume in volumes {
-            // Windows 盘符宿主路径（`C:\data:/data`）直接按 “:” 切分会把盘符误判成
-            // 具名卷，从而在顶层凭空生成 `volumes: C:`。输入文本可能来自 Windows
-            // 上写的命令，因此需要识别这种形态；单字母具名卷（`x:/data`）不受影响。
             if isWindowsDrivePath(volume) { continue }
 
             let parts = volume.split(separator: ":")
@@ -366,8 +349,6 @@ extension DockerRunToDockerComposeService {
 
             let source = String(parts[0])
 
-            // Named volumes don't start with / or . or ~ or $ (those are bind mounts or shell variables)
-            // Also check for common shell variables
             if !source.hasPrefix("/") &&
                !source.hasPrefix(".") &&
                !source.hasPrefix("~") &&
@@ -382,8 +363,6 @@ extension DockerRunToDockerComposeService {
     }
 
     static func yamlScalar(_ literalValue: String) -> String {
-        // All mapped Run tokens have known literal values by this boundary.
-        // Compose interpolation is separate from YAML quoting.
         let value = literalValue.replacingOccurrences(of: "$", with: "$$")
         if value.isEmpty {
             return "\"\""
@@ -408,11 +387,6 @@ extension DockerRunToDockerComposeService {
             return "\"\(escaped)\""
         }
 
-        // YAML 的节点指示符出现在标量开头时会被解析成结构，而不是文本：
-        // `*` 变成别名引用、`&` 变成锚点、`!` 变成标签、`|`/`>` 变成块标量、
-        // `%`/`@`/`` ` `` 是保留指示符。此前只检查了「是否包含」常见标点，
-        // 于是 `echo '*'` 会生成 `- *`（空别名），整份 Compose 直接解析失败。
-        // 另：`-`/`?`/`:` 只有后跟空白或独占整个标量时才算指示符，单独判断以免无谓加引号。
         if let first = value.first {
             if yamlNodeIndicators.contains(first) || (value.count == 1 && "-?:".contains(first)) {
                 let escaped = escapeDoubleQuotedYAML(value)
@@ -440,15 +414,10 @@ extension DockerRunToDockerComposeService {
         return "\"\(escaped)\""
     }
 
-    /// 出现在标量开头即成为 YAML 节点指示符、必须加引号的字符。
     private static let yamlNodeIndicators: Set<Character> = [
         ",", "[", "]", "{", "}", "#", "&", "*", "!", "|", ">", "%", "@", "`"
     ]
 
-    /// Compose schema fields that are numerically typed must remain YAML
-    /// numbers. The general scalar helper intentionally quotes numeric-looking
-    /// strings because environment variables, labels, and command arguments
-    /// are string values; those semantics do not apply to `blkio_config.weight`.
     static func yamlIntegerScalar(_ value: String) -> String {
         guard Int(value) != nil else {
             return yamlScalar(value)

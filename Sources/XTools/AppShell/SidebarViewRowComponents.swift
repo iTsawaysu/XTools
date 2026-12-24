@@ -1,6 +1,5 @@
 import AppKit
 
-/// 保留按钮的键盘、辅助功能与按下反馈，图标和标题按侧栏的固定列对齐。
 final class SidebarLabelButton: NSButton {
     enum Position { case header, tool, dashboard, footer }
     private let position: Position
@@ -16,7 +15,6 @@ final class SidebarLabelButton: NSButton {
         self.position = position
         disclosure = position == .header ? NSImageView() : nil
         super.init(frame: .zero)
-        // 自绘按钮由视图本身发布中文标签，避免 NSButtonCell 只报告图标名称。
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         isBordered = false
@@ -91,7 +89,6 @@ final class SidebarLabelButton: NSButton {
         self.expanded = expanded
         guard let disclosure else { return }
         disclosure.contentTintColor = foreground
-        // 按钮坐标向下为正，右箭头沿正角度旋转后指向展开的内容。
         let rotation: CGFloat = expanded ? 90 : 0
         if shouldAnimate {
             ToolMotion.AppKitPreset.accordion.animate { disclosure.animator().frameCenterRotation = rotation }
@@ -179,7 +176,6 @@ final class SidebarLabelButton: NSButton {
     }
 }
 
-/// 导航与收藏是两个独立的原生按钮。轨道继续负责整行命中和展开过渡。
 final class SidebarNavigationRow: NSView, NSMenuDelegate {
     let primary: SidebarLabelButton
     let favorite: TitlebarButton?
@@ -287,7 +283,6 @@ final class SidebarNavigationRow: NSView, NSMenuDelegate {
 
     @objc private func activateRow() {
         guard canActivate else { return }
-        // 行按钮的动作可以绕过列表的 mouseDown。保留键盘已聚焦的按钮，退出原编辑器。
         if let document = track?.superview as? SidebarNavigationDocumentView, window?.firstResponder !== primary {
             window?.makeFirstResponder(document)
         }

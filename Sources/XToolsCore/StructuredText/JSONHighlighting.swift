@@ -25,8 +25,6 @@ public enum JSONHighlighting {
         guard !line.isEmpty else { return [] }
         var mutable = line
         if let asciiTokens = mutable.withUTF8({ bytes -> [JSONHighlightToken]? in
-            // 排除非 ASCII（可能含组合音标或 Unicode 数字）与 CR（\r\n 合并为单个 Character），
-            // 保证字节偏移严格等于 Swift Character 偏移。
             for i in 0..<bytes.count {
                 let b = bytes[i]
                 if b >= 0x80 || b == 0x0D { return nil }
@@ -46,16 +44,16 @@ public enum JSONHighlighting {
 
         while index < count {
             let b = bytes[index]
-            if b == 0x22 { // "
+            if b == 0x22 {
                 var end = index + 1
                 var escaped = false
                 while end < count {
                     let current = bytes[end]
                     if escaped {
                         escaped = false
-                    } else if current == 0x5C { // \
+                    } else if current == 0x5C {
                         escaped = true
-                    } else if current == 0x22 { // "
+                    } else if current == 0x22 {
                         break
                     }
                     end += 1

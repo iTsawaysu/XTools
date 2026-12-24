@@ -1,6 +1,5 @@
 import Foundation
 
-/// Thread-safe lower bound on generations allowed to run or publish.
 public final class GenerationGate: @unchecked Sendable {
     private let lock = NSLock()
     private var minimumGeneration = 0
@@ -18,7 +17,6 @@ public final class GenerationGate: @unchecked Sendable {
     }
 }
 
-/// Cooperative cancel flag for long-running detached work.
 public final class WorkerCancellationToken: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
@@ -74,11 +72,6 @@ public actor SupersedingDetachedWorker {
         }
     }
 
-    /// Submits work for `generation`. Newer submits replace pending work.
-    ///
-    /// `operation` may throw `CancellationError` (or check `shouldCancel`) to
-    /// skip completion. Domain failures that should publish a binding must be
-    /// caught inside `operation` by the caller.
     public func submit<Output: Sendable>(
         generation: Int,
         operation: @escaping @Sendable (

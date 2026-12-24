@@ -65,7 +65,6 @@ final class RandomPortPageController: ToolPageController {
         super.setEntryGeneration(generation)
         guard isViewLoaded else { return }
         result.setLive(generation > 0)
-        // 首次进入才生成，停靠回访和重建控制器均保留窗口里的结果。
         if generation > 0 && !workspace.hasAttemptedGeneration { workspace.generate() }
     }
 }
@@ -119,7 +118,6 @@ private final class RandomPortResult: ToolSurface {
         value.stringValue = next
         needsLayout = true
         guard animated, !outgoing.stringValue.isEmpty, window != nil else { return }
-        // 先退旧值，再让新值上移。静态终态始终是新值，连续生成覆盖前一组动画。
         animate(outgoing, entering: false)
         animate(value, entering: true)
     }

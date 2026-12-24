@@ -11,9 +11,6 @@ struct ToolPreferenceKey<Value> {
     let rawKey: String
     let defaultValue: Value
 
-    /// Internal (was fileprivate before the F5 key split) so the per-domain
-    /// key files under Shared/Preferences/ can spell custom read/write/normalize
-    /// closures via the memberwise initializer.
     let read: (UserDefaults, String) -> Value?
     let write: (UserDefaults, String, Value) -> Void
     let normalize: (Value) -> Value
@@ -171,7 +168,3 @@ enum AppShellPreferenceKeys {
     )
 
 }
-
-// 跨工具偏好键按域拆分在 Shared/Preferences/ 下：
-// SensitiveToolPreferenceKeys / MediaToolPreferenceKeys /
-// TextDevelopmentToolPreferenceKeys。

@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 
-# build.sh - build and package XTools.app
-#
-# Usage:
-#   ./build.sh          release build + package + open  (daily default)
-#   ./build.sh dev      debug build + package + open    (fast iteration fallback)
-#   ./build.sh build    release build + package, do not open (local scripts)
-#   ./build.sh release  same as `build`: release build + package (no open)
-#   ./build.sh rebuild  archive build caches, then build and package
-#   ./build.sh clean    archive owned build caches and app output
-#   ./build.sh package  package last built product only
-
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -21,7 +10,6 @@ APP_DISPLAY_NAME="XTools"
 APP_NAME="$APP_DISPLAY_NAME.app"
 BUNDLE_ID="${BUNDLE_ID:-com.sun.xtools}"
 
-# Share the selected SwiftPM cache with `swift build` / `swift test`.
 DEFAULT_BUILD_DIR="$PROJECT_DIR/.build"
 BUILD_DIR="${SWIFTPM_BUILD_DIR:-$DEFAULT_BUILD_DIR}"
 case "$BUILD_DIR" in /*) ;; *) BUILD_DIR="$PROJECT_DIR/$BUILD_DIR" ;; esac
@@ -32,7 +20,6 @@ done
 BUILD_DIR="${BUILD_DIR:-/}"
 BUILD_OWNER_FILE="$BUILD_DIR/.xtools-cache-owner"
 LEGACY_SCRATCH_DIR="$PROJECT_DIR/.swiftpm-build"
-# Send verification packages to an independent OUTPUT_DIR.
 OUTPUT_DIR="${OUTPUT_DIR:-$PROJECT_DIR/build}"
 APP_PATH="$OUTPUT_DIR/$APP_NAME"
 APP_CONTENTS="$APP_PATH/Contents"
@@ -42,14 +29,11 @@ APP_BINARY="$APP_MACOS/$PRODUCT_NAME"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 ICON_NAME="XTools"
 ICON_SOURCE="$PROJECT_DIR/Assets/AppIcon/$ICON_NAME.icns"
-# Keep clean recoverable while remaining portable across local development environments.
-# Set TRASH_DIR explicitly when a persistent archive location is preferred.
 TRASH_DIR="${TRASH_DIR:-${TMPDIR:-/tmp}/XTools-build-archive}"
 
 SWIFT_OVERRIDE="${SWIFT_BIN:-}"
 SWIFT_BIN="${SWIFT_OVERRIDE:-$(xcrun --find swift)}"
 ARCH="${ARCH:-$(uname -m)}"
-# Resource-only builds may leave the executable mtime unchanged.
 BUILD_STATE_FILE="$BUILD_DIR/.last-build-configuration-$ARCH"
 LSREGISTER="${LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}"
 
@@ -261,8 +245,6 @@ verify_package() {
 bin_path_for() {
   local configuration="$1" product descriptor expected="" cached_key="" cached_product=""
   descriptor="$BUILD_DIR/.xtools-product-$configuration-$ARCH"
-  # Only cache the selected Apple toolchain. A custom wrapper or scratch
-  # setting can change its output without changing the executable.
   if [[ -z "$SWIFT_OVERRIDE" && -z "${SWIFTPM_BUILD_DIR:-}" ]]; then
     expected="$SWIFT_BIN:$(stat -Lf '%d:%i:%m:%z' "$(dirname "$SWIFT_BIN")/swift-build"):${SDKROOT:-}"
     if [[ -f "$descriptor" ]]; then
@@ -369,8 +351,6 @@ copy_app_resources() {
   cp -p "$PROJECT_DIR/ThirdPartyNotices.txt" "$PROJECT_DIR/LICENSE" "$APP_RESOURCES/"
 }
 
-# 体积预算断言：打包二进制必须明显小于构建产物（strip 被绕过时该比例会失控），
-# 且不得超过配置的绝对上限（debug 30MB / release 20MB）。
 assert_binary_size_budget() {
   local configuration="$1"
   local build_binary="$2"
@@ -398,7 +378,6 @@ assert_binary_size_budget() {
 
 write_info_plist() {
   local previous="$1"
-  # ATS allows user-supplied HTTP Git endpoints and public HTTP article URLs.
   local expected
   expected="$(cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -494,7 +473,6 @@ package_app() (
   assert_archive_location "$target"
   mkdir -p "$OUTPUT_DIR"
   scratch="$(mktemp -d "$OUTPUT_DIR/.xtools-package.XXXXXXXX")"
-  # Keep an unpublished candidate or the displaced app recoverable.
   trap 'archive_packaging_scratch "$target" "$scratch"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -519,7 +497,6 @@ package_app() (
   write_info_plist "$target/Contents/Info.plist"
   copy_app_resources "$products" "$previous_resources" "$scratch"
 
-  # 调试包保留外部符号。发行版是独立可执行文件，只保留动态链接和重定位需要的符号。
   local strip_flags=(-S -x)
   if [[ "$configuration" == "release" ]]; then
     strip_flags=(-u -r)
@@ -613,19 +590,15 @@ rebuild_and_package() {
 
 case "${1:-}" in
   "")
-    # Daily default: release + open（体积小、-O 运行时性能，见头部注释）
     build_and_launch release
     ;;
   dev)
-    # 快速迭代兜底：debug 编译更快，完整符号留在 .build 产物里
     build_and_launch debug
     ;;
   build-dev)
-    # Debug package without open (local verification)
     build_and_package debug
     ;;
   build)
-    # Release package without open (local scripts)
     build_and_package release
     ;;
   release)

@@ -8,7 +8,6 @@ struct TokenCharacterSetTests {
     }
 
     @Test func usesTokenSpecificSymbolSet() {
-        // The token symbol set differs from the password generator's.
         let symbolsOnly = TokenGenerator.characterSet(lower: false, upper: false, numbers: false, symbols: true)
         #expect(symbolsOnly == "!@#$%^&*-_=+?")
     }
@@ -26,7 +25,6 @@ struct TokenCharacterSetTests {
     }
 
     @Test func doesNotExcludeAmbiguousCharacters() {
-        // Unlike PasswordComposition, the token pool keeps l/o/I/O/0/1.
         let set = TokenGenerator.characterSet(lower: true, upper: true, numbers: true, symbols: false)
         #expect(set.contains("l"))
         #expect(set.contains("o"))

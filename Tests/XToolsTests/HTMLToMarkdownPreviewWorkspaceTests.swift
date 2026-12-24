@@ -355,7 +355,6 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
         hostingRoot.addSubview(parent)
         parent.addSubview(child)
 
-        // 两个局部 frame 都满足旧断言，但子视图在根坐标的右边界是 800。
         #expect(parent.frame.maxX <= hostingRoot.bounds.maxX)
         #expect(child.frame.maxX <= hostingRoot.bounds.maxX)
         #expect(child.convert(child.bounds, to: hostingRoot).maxX == 800)
@@ -382,8 +381,6 @@ struct HTMLToMarkdownPreviewWorkspaceTests {
                 overflowing.append(view)
             }
             for child in view.subviews {
-                // Scroll documents may legitimately exceed their clip viewport; the
-                // clip view itself still has to fit inside the hosting root.
                 if let clipView = view as? NSClipView,
                    let documentView = clipView.documentView,
                    child === documentView {

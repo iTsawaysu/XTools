@@ -208,7 +208,6 @@ final class RegexPageController: ToolPageController {
     private func scheduleRefresh() {
         guard !refreshPending else { return }
         refreshPending = true
-        // 等预设的表达式、正文和标志全部写入后，只为这组输入启动一次匹配。
         Task { @MainActor [weak self] in
             guard let self, refreshPending else { return }
             refresh()
@@ -305,7 +304,6 @@ final class RegexPageController: ToolPageController {
         selectedMatchIndex = next
         panel.matches.select(next)
 
-        // 原地 O(1) 切换旧/新两项选中样式（保留 viewportIndex 零重排）并走局部差量重绘。
         _ = preparedHighlights(for: result, selectedMatchIndex: previous)
         if var cached = cachedHighlights {
             var previousRange: NSRange?
@@ -371,8 +369,6 @@ final class RegexPageController: ToolPageController {
     }
 
     private func stats(for report: RegexMatcher.Report) -> [(String, String)] {
-        // 匹配数已由状态行播报，这里只保留非零的捕获/命名组/覆盖字符，
-        // 避免零值统计在结果区占位。
         var entries: [(String, String)] = []
         if report.statistics.captureCount > 0 {
             entries.append(("捕获", "\(report.statistics.captureCount)"))
@@ -415,8 +411,6 @@ final class RegexPageController: ToolPageController {
     }
 }
 
-/// Keep each capture's group identity beside its exact native range. Nested
-/// captures may overlap; filtering ranges must never shift the palette index.
 enum RegexHighlightProjection {
     static func make(
         report: RegexMatcher.Report,
@@ -443,7 +437,6 @@ enum RegexHighlightProjection {
         if let exact {
             return exact.location != NSNotFound && exact.length > 0 ? exact : nil
         }
-        // Compatibility for reports built manually before exact ranges existed.
         return IndexTextAreaCharacterRangeProjection.utf16Ranges(
             in: text,
             characterRanges: [.init(start: start, end: end)]

@@ -35,7 +35,6 @@ public struct Base64FileEncodedWorkspaceState: Equatable, Sendable {
     }
 }
 
-/// Pure Base64 file workspace state (no AppKit). UI publishes mirrors of these fields.
 public struct Base64FileWorkspaceSessionState: Equatable, Sendable {
     public var direction: Base64FileWorkflowDirection
     public var outputMode: Base64Conversion.FileOutputMode
@@ -106,7 +105,6 @@ public struct Base64FileWorkspaceSessionState: Equatable, Sendable {
         fileError = nil
     }
 
-    /// Updates reverse draft text and invalidates any in-flight decode result.
     public mutating func updateReverseInput(_ newValue: String) {
         reverseInput = newValue
         decodeGeneration += 1
@@ -240,7 +238,6 @@ public struct Base64FileWorkspaceSessionState: Equatable, Sendable {
             isPreparingOutput = false
         }
     }
-
 
     public mutating func beginCopyAction() {
         outputAction = .copying

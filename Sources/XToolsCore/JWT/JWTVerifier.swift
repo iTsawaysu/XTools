@@ -53,8 +53,6 @@ public enum JWTVerifier {
         public let status: Status
         public let message: String
         public let category: Category
-        /// 签名检查的结构化归因。展示层按它派生标题，而不是反查 message
-        /// 字符串——那样文案一改标题映射就会静默失效。
         public let reason: Reason?
 
         public var passed: Bool {
@@ -106,8 +104,6 @@ public enum JWTVerifier {
         case duplicateJSONMember
         case unsupportedHeaderParameter(String)
 
-        /// 验证失败的文案以 core 为单一真相源；会话层直接透传，
-        /// 避免 core 更新文案时页面停留旧版。
         public var errorDescription: String? {
             switch self {
             case .missingAlgorithm:
@@ -318,7 +314,6 @@ public enum JWTVerifier {
         let now = Date().timeIntervalSince1970
 
         if let expValue = payload["exp"] {
-            // 非法 NumericDate 不提前返回：置失败后继续展示后续 claim（nbf/iat）。
             if let exp = JWTNumericDate.timestamp(expValue) {
                 let passed = now < exp
                 let message = passed
@@ -340,7 +335,6 @@ public enum JWTVerifier {
         }
 
         if let nbfValue = payload["nbf"] {
-            // 同 exp：非法值置失败后继续，不吞掉后续 iat。
             if let nbf = JWTNumericDate.timestamp(nbfValue) {
                 let passed = now >= nbf
                 let message = passed
@@ -402,8 +396,6 @@ public enum JWTVerifier {
         return difference == 0
     }
 
-    /// DateFormatter 构造昂贵（~ms 级），缓存复用。NSDateFormatter 在
-    /// macOS 10.9+ 并发调用 string(from:) 线程安全，只读共享无状态突变。
     private static let claimDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"

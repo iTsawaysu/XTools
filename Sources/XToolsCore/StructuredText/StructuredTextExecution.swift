@@ -1,7 +1,5 @@
 import Foundation
 
-/// A formatter run keeps the existing serial worker; its cancellation probe is
-/// supplied by that worker rather than by a second detached task.
 public enum StructuredTextExecution {
     public static let maximumInputBytes = 15_000_000
     public static let maximumOutputBytes = 60_000_000
@@ -26,8 +24,6 @@ public enum StructuredTextExecution {
 
     static func validateInput(_ input: String, format: String) throws {
         try checkCancellation()
-        // Match the existing file-import envelope for pasted and Core input too.
-        // Reject explicitly; never substitute a preview/truncated document.
         guard input.utf8.count <= maximumInputBytes else {
             throw StructuredTextResourceError(format: format, reason: "输入超过 15 MB 处理上限")
         }
@@ -53,8 +49,6 @@ struct StructuredTextResourceError: FormatDiagnosticProviding, Equatable {
     }
 }
 
-/// Checks the remaining byte budget before extending storage. Rejected output
-/// is never published, so copying/exporting can only see a complete result.
 struct StructuredTextOutput {
     private static let cachedSpaces: [String] = (0...128).map { String(repeating: " ", count: $0) }
 

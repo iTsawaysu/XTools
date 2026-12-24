@@ -2,12 +2,6 @@ import AppKit
 import Testing
 @testable import XTools
 
-/// `ToolWorkspaceRepository` 按注册表 ID 释放重型缓存，
-/// 因此每个 `ToolWorkspaceKey` 声明点的 toolID 必须能在
-/// `ToolRegistry.default` 中解析。槽位由各工具独立定义。
-///
-/// 新增工具页时，把它的 workspace key 加到下方对应的登记表，并核对总数
-/// （与 `rg "ToolWorkspaceKey<" Sources/XTools` 保持同步）。
 @MainActor
 @Suite(.serialized)
 struct ToolWorkspaceKeyRegistryAlignmentTests {
@@ -151,7 +145,6 @@ struct ToolWorkspaceKeyRegistryAlignmentTests {
         let persisted = defaults.persistentDomain(forName: suite) ?? [:]
         var expected: [String: Any] = [preferenceKey: initialSegment]
         if rawID == "generator" {
-            // Number fields persist their existing default lengths when mounted.
             expected["tools.tokenGenerator.length.v1"] = 32
             expected["tools.passwordGenerator.length.v1"] = 16
         }

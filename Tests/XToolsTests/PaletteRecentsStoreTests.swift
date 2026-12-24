@@ -2,8 +2,6 @@ import Foundation
 import Testing
 @testable import XTools
 
-/// Palette frecency: decay scoring, recents ordering, ring cap, persistence
-/// round-trip, and the landing-page/boost composition built on top of it.
 @MainActor
 struct PaletteRecentsStoreTests {
     private static func makeDefaults() -> UserDefaults {
@@ -17,8 +15,6 @@ struct PaletteRecentsStoreTests {
     private static func daysAgo(_ days: Double, from now: Date) -> Date {
         now.addingTimeInterval(-days * 24 * 3600)
     }
-
-    // MARK: - Scoring
 
     @Test func frecencyScoreDecaysWithAge() {
         let store = Self.store()
@@ -95,12 +91,9 @@ struct PaletteRecentsStoreTests {
             )
         }
 
-        // The oldest tools dropped out of the ring; the newest survive.
         #expect(store.recentToolIDs(limit: 200, now: now).count == 96)
         #expect(store.recentToolIDs(limit: 1, now: now) == [ToolID(rawValue: "tool-105")])
     }
-
-    // MARK: - Persistence
 
     @Test func launchesPersistAcrossStoreInstances() throws {
         let defaults = Self.makeDefaults()
@@ -132,8 +125,6 @@ struct PaletteRecentsStoreTests {
         #expect(store.recentToolIDs(limit: 5, now: Date()) == [.json])
     }
 
-    // MARK: - Landing page composition
-
     @Test func blankQueryLandsOnRecentsActionsThenCategories() {
         let usage = FixedUsage(
             recents: [.jwt, .json],
@@ -163,7 +154,6 @@ struct PaletteRecentsStoreTests {
         #expect(titles.dropFirst().first == "动作")
         #expect(titles.count == 2 + ToolRegistry.default.categoryGroups().count)
 
-        // Recents lead the selectable list: ⌘K ↩ opens the most-recent tool.
         #expect(model.navigationState.activeRowID(in: model.snapshot) == "tool.jwt-parser")
         #expect(model.snapshot.sectionCountsByTitle["最近使用"] == 2)
         #expect(model.snapshot.sectionCountsByTitle["动作"] == 1)
@@ -196,10 +186,6 @@ struct PaletteRecentsStoreTests {
     }
 
     #if DEBUG
-    /// Warm ⌘K sessions present the same stable action list (including the
-    /// static UUID command row). The landing cache keys on the full action
-    /// list plus recents, so identical actions across sessions are served
-    /// from cache while an action change recomposes.
     @Test func landingCacheServesWarmSessionsWithStableActions() {
         let usage = FixedUsage(recents: [.jwt, .json], scores: [:])
         let actions: [CommandActionEntry] = [
@@ -223,7 +209,6 @@ struct PaletteRecentsStoreTests {
             session: 1,
             usage: usage
         )
-        // The first composition is a cold build: no cache hit yet.
         #expect(model.landingCacheHitCount == 0)
         #expect(Self.uuidCommandSubtitle(in: model.snapshot) == "随机唯一标识符")
 
@@ -234,8 +219,6 @@ struct PaletteRecentsStoreTests {
         model.beginSession(3, actions: actions)
         #expect(model.landingCacheHitCount == 2)
 
-        // An action change invalidates the cache (miss); the refreshed key
-        // serves later sessions again (hit).
         var changedActions = actions
         changedActions[0] = CommandActionEntry(
             id: .toggleAppearance,
@@ -274,9 +257,6 @@ struct PaletteRecentsStoreTests {
     }
 
     @Test func frecencyBoostRefinesWithinTiersOnly() {
-        // "generate" is an exact keyword of both 生成器 and JWT (identical
-        // keyword-tier base scores, registration order breaks the tie), so a
-        // frecency boost on JWT must flip them inside the tier.
         let usage = FixedUsage(
             recents: [],
             scores: [.jwt: 100]
@@ -292,7 +272,6 @@ struct PaletteRecentsStoreTests {
         #expect(ids.first == .jwt)
         #expect(ids.contains(.generator))
 
-        // Without usage data the same query keeps registration order.
         let bare = CommandPaletteSessionModel(registry: .default, actions: [])
         #expect(bare.setQuery("generate"))
         let bareIDs = bare.snapshot.rows.compactMap { row -> ToolID? in
@@ -302,7 +281,6 @@ struct PaletteRecentsStoreTests {
         #expect(bareIDs.first == .generator)
     }
 
-    /// Deterministic scoring double: fixed recents and score table.
     private struct FixedUsage: PaletteUsageScoring {
         let recents: [ToolID]
         let scores: [ToolID: Double]

@@ -26,8 +26,6 @@ struct UndoAppKitBehaviorTests {
         #expect(AppKitUndoCommandRouter.perform(.undo, in: window))
         #expect(textView.string != "abcde")
 
-        // Repeated menu actions must remain harmless at the bottom/top of the
-        // native stack, matching the user's continuous shortcut sequence.
         for _ in 0..<12 {
             _ = AppKitUndoCommandRouter.perform(.undo, in: window)
         }
@@ -147,8 +145,6 @@ struct UndoAppKitBehaviorTests {
         #expect(firstManager !== secondManager)
         #expect(!secondManager.canUndo)
 
-        // Simulate an external Binding update while field A is unfocused. Its
-        // old action includes a redo range in the previous secure buffer.
         first.setStringFromExternalBinding("x")
         #expect(first.stringValue == "x")
         #expect(!firstManager.canUndo)
@@ -397,8 +393,6 @@ struct UndoAppKitBehaviorTests {
         let manager = try #require(rightEditor.undoManager)
         try #require(manager.canUndo)
         try #require(state.right == "latest draft")
-        // A legal focus change can precede the next workspace refresh.
-        // Do not flush/yield between the native edit and its end-editing event.
         #expect(window.makeFirstResponder(nil))
         #expect(rightEditor.string == "latest draft")
         for _ in 0..<5 {

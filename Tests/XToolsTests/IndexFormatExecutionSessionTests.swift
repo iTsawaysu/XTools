@@ -122,8 +122,6 @@ struct IndexFormatExecutionSessionTests {
             probe.begin(snapshot)
             defer { probe.finish() }
             if snapshot == "first" {
-                // Keep the active worker deterministic while the obsolete request
-                // is queued and the latest debounce is scheduled.
                 #expect(releaseFirst.wait(timeout: .now() + 20) == .success)
             }
             return FormatBinding(output: snapshot)
@@ -242,9 +240,6 @@ struct IndexFormatExecutionSessionTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         try #require(entered.withLock { $0 })
-        // This continuation resumes on MainActor only after the worker entered.
-        // A worker accidentally run on MainActor expires its safety latch first
-        // and cannot satisfy the unfinished-operation assertion.
         await Task.yield()
         #expect(isRunningOnMainThread())
         #expect(!finished.withLock { $0 })
@@ -324,9 +319,6 @@ private final class FormatOperationProbe: @unchecked Sendable {
     }
 }
 
-// The run signals its first parser checkpoint, then stays in real Core work
-// until the owning session invalidates it. A late completion is observed rather
-// than guessed using a sleep deadline.
 extension IndexFormatExecutionSessionTests {
     @Test func cooperativeParserCancellationRetainsPreviousCompleteOutput() async throws {
         let session = IndexFormatExecutionSession(binding: FormatBinding(output: "previous complete output"))

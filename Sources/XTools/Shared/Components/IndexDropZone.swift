@@ -1,6 +1,5 @@
 import AppKit
 
-/// 文件和图片工具共用原生拖放目的地。只有格式转换接受多文件。
 class IndexDropZone: ToolDiagnosticPanelContent {
     var onFiles: (([URL]) -> Bool)?
     var acceptsDrops = true {

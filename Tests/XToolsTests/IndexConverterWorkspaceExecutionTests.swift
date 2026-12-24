@@ -278,7 +278,6 @@ struct IndexConverterWorkspaceExecutionTests {
 
         model.changeMode(to: "dec", backfillModeTransition: { _, _ in true })
 
-        // 出错后切方向保留用户文本，并立即按新方向重试。
         #expect(model.mode == "dec")
         #expect(model.input == "invalid")
         #expect(model.output == "decoded:invalid")
@@ -441,4 +440,3 @@ private final class LockedConverterCallRecorder: @unchecked Sendable {
 }
 
 private typealias IndexConverterExecutionGate = TestKeyedAsyncGate<IndexConverterRequest, IndexConverterExecutionResult>
-

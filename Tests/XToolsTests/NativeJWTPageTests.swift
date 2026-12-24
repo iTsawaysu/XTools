@@ -102,7 +102,6 @@ struct NativeJWTPageTests {
         defer { page.setEntryGeneration(0); window.close() }
         for mode in [JWTWorkspaceSession.Mode.parse, .generate] {
             model.session.mode = mode
-            // 中间宽度足以并排放两个生成面板，但解码面板内还要扣除两侧内边距。
             for width: CGFloat in [740, 944, 980, 740] {
                 window.setContentSize(NSSize(width: width, height: 588))
                 window.layoutIfNeeded()

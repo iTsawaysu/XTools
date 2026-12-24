@@ -9,7 +9,6 @@ guard let outputPath = arguments.first else {
 }
 let binaryOutputPath = arguments.dropFirst().first
 
-// 更新原文时用 xz -6 --check=crc32 -c 压缩，Foundation 在编译目录时解压。
 func source(_ name: String) throws -> String {
     guard let url = Bundle.module.url(forResource: name, withExtension: "xz") else {
         FileHandle.standardError.write(Data("缺少编译输入 \(name).xz。\n".utf8))

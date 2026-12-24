@@ -183,9 +183,7 @@ extension DiffAlignedRow {
         let rCount = removed.count
         let aCount = added.count
         let strideCols = aCount + 1
-        // 扁平化一维连续数组，消除锯齿二维数组的堆分配与指针追踪开销。
         var costs = [Double](repeating: 0.0, count: (rCount + 1) * strideCols)
-        // 0 = removed, 1 = added, 2 = changed
         var decisions = [UInt8](repeating: 0, count: (rCount + 1) * strideCols)
 
         for removedIndex in stride(from: rCount - 1, through: 0, by: -1) {
@@ -202,7 +200,6 @@ extension DiffAlignedRow {
             decisions[idx] = 1
         }
 
-        // 复用单个滚动行缓冲，避免回退 LCS 探针产生任何堆分配。
         var lcsScratch = [Int32]()
 
         for removedIndex in stride(from: rCount - 1, through: 0, by: -1) {
@@ -312,7 +309,6 @@ extension DiffAlignedRow {
         let asciiBytes: [UInt8]? = isASCII ? Array(normalized.utf8) : nil
         let characters: [Character] = (isASCII && !populatePublicSets) ? [] : Array(normalized)
 
-        // 若为 ≤128 字节的纯 ASCII 行，预构 128×words 位掩码表供 Myers/CIPR 位并行 LCS O(L) 复用。
         let asciiBitMasks: [UInt64]?
         if let bytes = asciiBytes, !bytes.isEmpty, bytes.count <= 128 {
             let wordCount = (bytes.count + 63) >> 6
@@ -479,8 +475,6 @@ extension DiffAlignedRow {
         return (2.0 * Double(shared)) / Double(left.count + right.count)
     }
 
-    /// Allison-Dix / CIPR 64-bit 位并行 LCS（支持 1...128 长度 ASCII，零堆分配、每字节 4 条位指令），
-    /// 超长或非 ASCII 行退回零堆分配一维滚动缓冲 DP，数学结果与朴素二维 LCS 100% 逐例等价。
     private static func fastBoundedLCSLineSimilarity(
         left: LinePairingProfile,
         right: LinePairingProfile,
@@ -534,7 +528,6 @@ extension DiffAlignedRow {
             let validMask: UInt64 = targetLength == 64 ? ~0 : ((1 as UInt64) << targetLength) &- 1
             return (~v & validMask).nonzeroBitCount
         } else {
-            // 65...128 长度：2 个 UInt64 寄存器，仅加法传递 1-bit 进位（v ^ u 零借位）。
             var v0: UInt64 = ~0
             var v1: UInt64 = ~0
             query.withUnsafeBufferPointer { qBuf in
@@ -644,35 +637,6 @@ extension DiffAlignedRow {
         let (smaller, larger) = left.count <= right.count ? (left, right) : (right, left)
         let sharedCount = smaller.count(where: larger.contains)
         return (2.0 * Double(sharedCount)) / Double(left.count + right.count)
-    }
-
-    static func linePairingTokens(from line: String) -> [String] {
-        line.split { character in
-            !character.isLetter && !character.isNumber
-        }.map(String.init)
-    }
-
-    static func boundedLCSLineSimilarity(
-        left: [Character],
-        right: [Character],
-        cancellation: CancellationChecker
-    ) throws -> Double? {
-        try cancellation.check()
-        guard !left.isEmpty || !right.isEmpty else {
-            return 1.0
-        }
-
-        guard !left.isEmpty, !right.isEmpty else {
-            return 0.0
-        }
-
-        guard left.count <= maximumLineSimilarityLCSCells / max(1, right.count) else {
-            return nil
-        }
-
-        var scratch = [Int32]()
-        let lcsLength = rollingLCSLength(left: left, right: right, scratch: &scratch)
-        return (2.0 * Double(lcsLength)) / Double(left.count + right.count)
     }
 
     enum Side {

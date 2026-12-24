@@ -1,14 +1,6 @@
 import Foundation
 import Testing
 
-/// v3 anti-regression contract: every user-facing CJK string literal in the
-/// app target must exist as a key in `Localizable.xcstrings`, so the catalog
-/// stays the complete translation surface. Interpolated literals are exempt
-/// until the translation phase defines a formatting convention for them.
-///
-/// The scanner mirrors the one-shot sweep generator: comment-stripping is
-/// string-aware, interpolation (`\(...)`) exempts the whole literal, and Swift
-/// escapes are unescaped before the catalog lookup.
 struct LocalizationSourceContractTests {
     private struct CatalogShapeError: Error {}
 
@@ -31,15 +23,7 @@ struct LocalizationSourceContractTests {
     }
 }
 
-// MARK: - Scanner
-
 private extension LocalizationSourceContractTests {
-    /// Only the directories that actually carry user-facing copy are scanned:
-    /// ToolPages/AppShell/Shared UI strings plus ToolRegistry display names
-    /// and the app entry point. Resources holds no Swift files; Tests/ and
-    /// any generated/checked-out tree were never part of this scan — the
-    /// explicit list keeps future non-UI additions under Sources/XTools out
-    /// of the sweep without changing what the contract asserts today.
     static let localizedCopyDirectories = [
         "Sources/XTools/ToolPages",
         "Sources/XTools/AppShell",
@@ -93,8 +77,6 @@ private extension LocalizationSourceContractTests {
         return literals
     }
 
-    /// Removes // and /* */ comments without touching comment markers that
-    /// appear inside string literals.
     static func stripComments(_ text: String) -> String {
         var out = ""
         out.reserveCapacity(text.count)
@@ -177,7 +159,6 @@ private extension LocalizationSourceContractTests {
                     let next = source.index(after: i)
                     if next < source.endIndex {
                         if source[next] == "(" {
-                            // Whole literal is exempt once interpolation appears.
                             isInterpolated = true
                         }
                         current.append(c)
@@ -209,7 +190,6 @@ private extension LocalizationSourceContractTests {
         return literals
     }
 
-    /// Unescapes the Swift escape forms the UI copy actually uses.
     static func unescapeSwiftLiteral(_ body: String) -> String {
         var result = ""
         result.reserveCapacity(body.count)
@@ -255,7 +235,6 @@ private extension LocalizationSourceContractTests {
                     i = body.index(after: i)
                 }
             default:
-                // Unknown escapes stay verbatim so the catalog lookup matches.
                 result.append(c)
                 result.append(next)
                 i = body.index(i, offsetBy: 2)
@@ -266,7 +245,6 @@ private extension LocalizationSourceContractTests {
 }
 
 private extension Character {
-    /// Same Han range the sweep generator used (U+4E00...U+9FFF).
     var isCJKHan: Bool {
         guard let scalar = unicodeScalars.first, unicodeScalars.count == 1 else {
             return false

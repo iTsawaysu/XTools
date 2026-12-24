@@ -1,11 +1,6 @@
 import AppKit
 import QuartzCore
 
-/// One-shot locating wash for AppKit-hosted surfaces: an accent fill that
-/// rides the GitHub-style line-fade arc (quick attack, long decay) when a
-/// navigation jump lands. Keyed by a caller-supplied generation so repeated
-/// identical triggers and re-renders never replay the arc. Reduce Motion
-/// plays nothing — the jump itself still scrolls and selects.
 @MainActor
 final class ToolLocatingWashView: NSView {
     private var playedGeneration = 0
@@ -40,10 +35,6 @@ final class ToolLocatingWashView: NSView {
         updateLayer()
     }
 
-    /// Repositions the wash to cover `rect` (host-view coordinates) without
-    /// an implicit layer animation, then plays the one-shot arc once per
-    /// generation change. Reduce Motion keeps the repositioning silent — the
-    /// jump's scroll/selection behavior is owned by the caller and untouched.
     func play(generation: Int, frame: NSRect) {
         guard generation != playedGeneration else { return }
         playedGeneration = generation

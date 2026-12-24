@@ -9,8 +9,6 @@ struct IndexEmojiCollectionSnapshot: Equatable {
         private let entry: EmojiEntry?
         private let explicitHelpText: String?
 
-        /// 仅在可见格渲染或悬停展示 tooltip 时按需格式化，避免切分类/肤色时
-        /// 为全部上千个不可见项预先拼接 `U+%04X` 与争用缓存锁。
         var helpText: String {
             explicitHelpText ?? entry?.helpText(for: glyph) ?? ""
         }
@@ -133,9 +131,6 @@ final class IndexEmojiCollectionView: NSScrollView {
         private var reduceMotion = false
         private var isLive = true
         private var onCopy: @MainActor (String) -> Void
-        // Collection layout is coordinated by the scroll view's layout pass. Keep
-        // the invalidation state here so repeated snapshot updates and clip-view
-        // callbacks do not synchronously re-enter the same layout tree.
         private var needsLayoutRefresh = true
         private var lastViewportWidth: CGFloat = 0
         private var lastViewportHeight: CGFloat = 0
@@ -255,14 +250,9 @@ final class IndexEmojiCollectionView: NSScrollView {
             configureLayout(for: snapshot)
 
             if liveChanged && !isLive {
-                // 惯性滚动中途切走页面可能收不到 didEndLiveScrollNotification，停靠时一并复位。
                 isLiveScrolling = false
-                // reloadData 可能让正在退场的按钮留到下一帧，停靠时同步停用它们。
                 for button in buttons.allObjects { button.park() }
             }
-            // 仅在快照内容真正变化时全量 reloadData；切回停靠页或切换 reduceMotion
-            // 时同步恢复全部已挂载项（涵盖可见项与 preparedContentRect 屏幕外预渲染项），
-            // 避免屏幕外预渲染按钮在滑入视口后残留 park() 停用状态。
             if changed {
                 collectionView.reloadData()
                 collectionView.collectionViewLayout?.invalidateLayout()
@@ -327,9 +317,6 @@ final class IndexEmojiCollectionView: NSScrollView {
                 layout.invalidateLayout()
             }
 
-            // Reading the flow layout's content size is sufficient to update the
-            // document frame after invalidation. Synchronously forcing a subtree
-            // layout here would re-enter NSScrollView.layout().
             let contentHeight = layout.collectionViewContentSize.height
             let targetHeight = max(viewportSize.height, contentHeight)
             if abs(collectionView.frame.height - targetHeight) > 0.5 {

@@ -2,8 +2,6 @@ import Foundation
 import Testing
 @testable import XTools
 
-/// Unified search-engine behavior: tier ordering, multi-token AND queries,
-/// fuzzy tiers, pinyin projection, and title highlight ranges.
 struct ToolSearchEngineTests {
     private static func registry(
         _ entries: [(ToolID, String, [String])]
@@ -23,8 +21,6 @@ struct ToolSearchEngineTests {
             }
         )
     }
-
-    // MARK: - Tier contract
 
     @Test func tierOrderPreservesPrefixContainsKeywordContract() {
         let registry = Self.registry([
@@ -62,9 +58,6 @@ struct ToolSearchEngineTests {
             (.equalKeywordSecond, "Second Alias", ["json"])
         ])
 
-        // "A Token" (match after whitespace) outranks "Btoken" (mid-word)
-        // inside the title-contains tier; equal keyword scores keep
-        // registration order.
         #expect(registry.matchingTools(query: "token").map(\.id) == [
             .boundary,
             .midWord
@@ -97,8 +90,6 @@ struct ToolSearchEngineTests {
         #expect(registry.matchingTools(query: "point").prefix(2).map(\.id) == ["camel-keyword", "midword-keyword"])
     }
 
-    // MARK: - Multi-token AND queries
-
     @Test func multiTokenQueriesRequireEveryTokenToMatch() {
         let registry = Self.registry([
             (.formatter, "格式化", ["json"]),
@@ -128,8 +119,6 @@ struct ToolSearchEngineTests {
         #expect(repeated.deepLinkSegment == "yaml")
     }
 
-    // MARK: - Fuzzy + pinyin recall (default registry)
-
     @Test func titleSubsequenceMatchesScatteredLatinQueries() {
         let matches = ToolRegistry.default.matchingTools(query: "dkr")
 
@@ -155,7 +144,6 @@ struct ToolSearchEngineTests {
     @Test func pinyinInitialsAndSyllablesMatchChineseTitles() {
         let defaultRegistry = ToolRegistry.default
 
-        // 时间戳转换 → "shijianchuozhuanhuan" / initials "sjczh".
         for query in ["sjc", "sjz", "shijian"] {
             #expect(
                 defaultRegistry.matchingTools(query: query)
@@ -165,7 +153,6 @@ struct ToolSearchEngineTests {
             )
         }
 
-        // Hash 文本 → initials "hwb".
         #expect(
             defaultRegistry.matchingTools(query: "hwb").map(\.id).contains("hash-text")
         )
@@ -185,8 +172,6 @@ struct ToolSearchEngineTests {
         #expect(ToolSearchEngine.match(record: record, query: "jwt") == nil)
     }
 
-    // MARK: - Title highlight ranges
-
     @Test func highlightRangesMapBackToOriginalTitleIndices() {
         let title = "JSON Formatter"
         let record = ToolSearchRecord(title: title, keywords: [])
@@ -197,31 +182,20 @@ struct ToolSearchEngineTests {
         #expect(match?.titleRanges == [expected])
     }
 
-    /// Length-changing folds (ß → ss) expand the folded text past the original
-    /// grapheme count; bonuses and matching must stay aligned to folded space
-    /// or the last folded positions read out of bounds.
     @Test func variableLengthFoldTitlesDoNotTrapAndStillMatch() {
         let title = "Straße Format"
         let record = ToolSearchRecord(title: title, keywords: [])
 
-        // Plain prefix on the un-expanded head keeps the fast-path contract.
         let prefix = ToolSearchEngine.match(record: record, query: "stra")
         #expect(prefix?.tier == .titlePrefix)
 
-        // "ss" lands on the ß expansion (folded positions 4-5) and must match
-        // without trapping on the shortened bonus array.
         let expanded = ToolSearchEngine.match(record: record, query: "ss")
         #expect(expanded != nil)
 
-        // The trailing "Format" sits beyond the original grapheme count in
-        // folded space; its highlight range must map back to original text.
         let tail = ToolSearchEngine.match(record: record, query: "format")
         #expect(tail?.titleRanges.count == 1)
         #expect(tail.map { String(title[$0.titleRanges[0]]) } == "Format")
 
-        // "t" scores BOTH folded occurrences (indices 1 and 13); the tail
-        // occurrence indexes the last bonus — the exact read that trapped
-        // (and silently mis-scored) before bonuses were fold-aligned.
         let lastPosition = ToolSearchEngine.match(record: record, query: "t")
         #expect(lastPosition != nil)
         #expect(lastPosition?.tier == .titleContains)
@@ -234,8 +208,6 @@ struct ToolSearchEngineTests {
 
         #expect(match != nil)
         guard let match else { return }
-        // "js" is contiguous (one range); "fmt" is a fuzzy token (one range
-        // per matched character).
         #expect(match.titleRanges.count == 4)
         #expect(String(title[match.titleRanges[0]]) == "JS")
         #expect(String(title[match.titleRanges[3]]) == "t")
@@ -258,7 +230,6 @@ struct ToolSearchEngineTests {
     @Test func highlightRangesMergeWhenTokensPaintTheSameGraphemes() {
         let title = "Hash 文本"
         let record = ToolSearchRecord(title: title, keywords: [])
-        // "hash" (title contains) and "h" (inside the same prefix) overlap.
         let match = ToolSearchEngine.match(record: record, query: "hash h")
 
         #expect(match != nil)
@@ -266,8 +237,6 @@ struct ToolSearchEngineTests {
         guard let merged = match?.titleRanges.first else { return }
         #expect(String(title[merged]) == "Hash")
     }
-
-    // MARK: - Scoring sanity
 
     @Test func strongestContiguousAliasControlsTheDeepLink() {
         let record = ToolSearchRecord(title: "Zed", keywords: [], aliases: [
@@ -314,12 +283,6 @@ struct ToolSearchEngineTests {
         #expect(registry.matchingTools(query: "zzzqqq").isEmpty)
     }
 
-    // MARK: - Opt-in microbenchmark
-
-    /// Run with TOOLS_COMMAND_PALETTE_BENCHMARK=1. Measures registry init
-    /// (folding + pinyin projection) and per-query engine cost on the real
-    /// default registry. Percentages here do not establish end-to-end
-    /// latency.
     @Test func searchEngineBenchmark() {
         guard ProcessInfo.processInfo.environment["TOOLS_COMMAND_PALETTE_BENCHMARK"] == "1" else {
             return

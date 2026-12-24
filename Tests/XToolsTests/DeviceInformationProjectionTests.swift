@@ -111,7 +111,6 @@ struct DeviceInformationProjectionTests {
         ))
     }
 
-
     @Test func primaryDisplaySummaryUsesFirstCapturedDisplay() {
         let snapshot = DeviceInformationSnapshot(
             operatingSystemVersion: "macOS",

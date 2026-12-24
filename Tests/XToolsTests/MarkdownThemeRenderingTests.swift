@@ -4,9 +4,6 @@ import Testing
 @testable import XTools
 @testable import XToolsCore
 
-/// 预览渲染回归：indexClay 令牌下的代表文档必须产出有限且非零的布局，
-/// 块级/行内图片必须各自路由到对应出口（这正是原 vendored 主题测试锁定的
-/// app 侧行为；库自带主题随 MarkdownUI 移除而不再适用）。
 @MainActor
 struct MarkdownThemeRenderingTests {
     @Test func indexClayPreviewRendersRepresentativeDocumentAndRoutesImages() async {

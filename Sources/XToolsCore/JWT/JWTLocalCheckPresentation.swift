@@ -90,8 +90,6 @@ extension JWTWorkspaceSession {
         }
     }
 
-    /// 按 `VerificationItem.reason` 派生标题。此前用消息字符串相等反查，
-    /// 文案一改标题映射就会静默失效；reason 是结构化契约，不受文案演进影响。
     private static func failedSignatureTitle(for detail: JWTVerifier.VerificationItem?) -> String {
         guard let reason = detail?.reason ?? nil else {
             return "签名检查失败"

@@ -7,12 +7,6 @@ extension NSEvent {
     }
 }
 
-/// Global keyboard shortcuts that must work even while a text field owns the
-/// field editor. `NSTextView` consumes some command-key combinations (⌘K is
-/// "delete to end of paragraph" in the standard key bindings), so a menu key
-/// equivalent alone can silently lose the shortcut while the user is typing.
-/// A local monitor sees the event before AppKit dispatches it and keeps the
-/// editor's own find bar reachable for ⌘F.
 @MainActor
 final class AppShortcutRouter {
     private weak var viewModel: RootViewModel?
@@ -49,13 +43,11 @@ final class AppShortcutRouter {
               NSApp.modalWindow == nil else { return false }
         let editor = window.firstResponder as? NSTextView
         if event.isPlainEscape {
-            // 组合输入与编辑器自己的查找栏优先使用 Escape。
             if editor?.hasMarkedText() == true { return false }
             if viewModel.showsCommandPalette {
                 viewModel.toggleCommandPalette()
                 return true
             }
-            // 键盘事件工具需要记录首次 Escape 并停止监听。
             guard !viewModel.searchText.isEmpty, !(window.firstResponder is KeyCaptureNSView) else { return false }
             if let editor, !AppKitSearchFieldCoordinator.isEditingSidebarSearch(editor) { return false }
             viewModel.searchText = ""
@@ -71,8 +63,6 @@ final class AppShortcutRouter {
         case "k":
             viewModel.toggleCommandPalette()
         case "f":
-            // An editor with its native find bar keeps ⌘F for incremental
-            // search; the Edit menu routes it there.
             if !viewModel.showsCommandPalette, editor?.usesFindBar == true {
                 return false
             }

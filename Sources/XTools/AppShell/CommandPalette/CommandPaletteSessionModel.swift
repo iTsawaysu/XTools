@@ -1,22 +1,6 @@
 import Combine
 import Foundation
 
-/// One mounted palette session owns query, active-row state, and the current
-/// row snapshot. Native editing updates this reference synchronously, so Return
-/// immediately after an edit cannot activate a snapshot for the previous query.
-///
-/// Command engine records (`actionRecords`) are rebuilt only when the action
-/// list changes, not per keystroke — tool records live prebuilt inside the
-/// registry, so every query replacement runs comparisons only.
-///
-/// The blank-query landing page composes sections instead of one flat tool
-/// list: 最近使用 (frecency, capped) → 动作 → one section per tool category,
-/// mirroring the sidebar's mental model. A typed query keeps the ranked
-/// 动作 + 工具 structure with frecency refinement inside tiers.
-///
-/// The landing sections are cached under `(actions, recentToolIDs)` so a
-/// warm ⌘K reopen reuses them without a registry traversal (see
-/// `makeLandingSnapshot`).
 @MainActor
 final class CommandPaletteSessionModel: ObservableObject {
     private enum LandingMetrics {
@@ -24,9 +8,6 @@ final class CommandPaletteSessionModel: ObservableObject {
     }
 
     private enum FrecencyBoost {
-        /// One launch today adds one rank point; the cap keeps heavy usage
-        /// worth roughly two matched characters, so frecency refines
-        /// within-tier order instead of overriding relevance.
         static let perScorePoint = 1.0
         static let cap = 40
     }
@@ -40,15 +21,6 @@ final class CommandPaletteSessionModel: ObservableObject {
         var actionRecords: [ToolSearchRecord]
     }
 
-    /// Landing-page cache. The cache KEY is `(actions, recentToolIDs)` and
-    /// the cached CONTENT is the composed `[CommandPaletteSection]`
-    /// (最近使用 + 动作 + categories).
-    ///
-    /// A cache hit therefore requires only that the action list and the
-    /// frecency recents are unchanged; the final snapshot is assembled from
-    /// value-type sections — cheap, with no registry traversal. A real
-    /// rebuild inside the visible open arc quantizes the palette's fade-in
-    /// into a brightness step, which is what this cache removes.
     private struct LandingCacheKey: Equatable {
         let actions: [CommandActionEntry]
         let recentToolIDs: [ToolID]
@@ -62,8 +34,6 @@ final class CommandPaletteSessionModel: ObservableObject {
     private var landingCache: LandingCacheEntry?
 
     #if DEBUG
-    /// Blank-query snapshot requests served from the landing cache without
-    /// recomposing sections (test hook).
     private(set) var landingCacheHitCount = 0
     #endif
 
@@ -92,14 +62,8 @@ final class CommandPaletteSessionModel: ObservableObject {
     ) {
         self.registry = registry
         self.usage = usage
-        // One `now` for the whole cold composition: the sections and their
-        // cache key must read the same recents snapshot, or a snapshot taken
-        // across an instant boundary could cache sections that disagree with
-        // their own key.
         let now = Date()
         let actionRecords = CommandActionEntry.searchRecords(for: actions)
-        // Cold landing composition: no cache exists before phase-one init
-        // completes, so the sections are built here and seed the cache.
         let sections = Self.landingSections(
             registry: registry,
             actions: actions,
@@ -134,7 +98,6 @@ final class CommandPaletteSessionModel: ObservableObject {
             replaceActions(actions)
             return
         }
-        // 动作列表未变化时复用已有 SearchRecord（连带保留其已懒构建的拼音缓存）。
         let actionRecords = (state.actions == actions)
             ? state.actionRecords
             : CommandActionEntry.searchRecords(for: actions)
@@ -188,10 +151,6 @@ final class CommandPaletteSessionModel: ObservableObject {
         state = next
     }
 
-    // MARK: - Snapshot composition
-
-    /// Frecency refinement inside an engine tier (never across tiers): with
-    /// no usage data this returns the projection's order unchanged.
     private static func applyFrecencyBoost(
         _ projection: ToolNavigationCommandProjection,
         usage: any PaletteUsageScoring,
@@ -249,8 +208,6 @@ final class CommandPaletteSessionModel: ObservableObject {
         )
     }
 
-    /// The landing sections: usage-ranked recents first, then the shell
-    /// commands, then every category with its tools in registry order.
     private static func landingSections(
         registry: ToolRegistry,
         actions: [CommandActionEntry],
@@ -282,10 +239,6 @@ final class CommandPaletteSessionModel: ObservableObject {
             ))
         }
 
-        // Tools surfaced by the recents section must not repeat in their
-        // category section: duplicate row ids would break ForEach identity and
-        // anchor hover/reveal at the wrong instance. Empty
-        // categories are dropped by the snapshot builder.
         let recentToolIDs = Set(recentTools.map(\.id))
         for group in registry.categoryGroups() {
             sections.append(CommandPaletteSection(
@@ -306,16 +259,11 @@ final class CommandPaletteSessionModel: ObservableObject {
         return sections
     }
 
-    /// Builds the row snapshot for `query`. A blank query composes the
-    /// landing page through the `(actions, recentToolIDs)` cache: a hit
-    /// reuses the cached sections; an actions or recents change recomposes
-    /// and refreshes the cache.
     private func makeSnapshot(
         query: String,
         actions: [CommandActionEntry],
         actionRecords: [ToolSearchRecord]
     ) -> CommandPaletteRowSnapshot {
-        // A blank query composes the landing page instead of a flat list.
         let query = ToolSearchEngine.Query(query)
         if query.isBlank {
             return makeLandingSnapshot(actions: actions)
@@ -370,16 +318,10 @@ final class CommandPaletteSessionModel: ObservableObject {
         )
     }
 
-    /// Composes a keyword-tier match-reason subtitle: the category title
-    /// plus each matched alias label, with label-local highlight ranges
-    /// offset into the composed string so rendering paints the matched
-    /// fragments in the shared accent.
     private static func composedSubtitle(
         categoryTitle: String?,
         aliasMatches: [ToolSearchEngine.AliasMatch]
     ) -> CommandPaletteSubtitleAnnotation {
-        // Segments assembled left to right; ranges recorded as character
-        // offsets so each label's ranges survive the offset shift.
         var text = ""
         var ranges: [Range<Int>] = []
 
@@ -418,9 +360,6 @@ final class CommandPaletteSessionModel: ObservableObject {
         )
     }
 
-    /// The blank-query landing snapshot for `actions`: sections come from the
-    /// `(actions, recentToolIDs)` cache and are assembled into the final
-    /// snapshot directly.
     private func makeLandingSnapshot(actions: [CommandActionEntry]) -> CommandPaletteRowSnapshot {
         let key = LandingCacheKey(
             actions: actions,

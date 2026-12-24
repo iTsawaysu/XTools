@@ -59,7 +59,6 @@ final class HashTextPageController: ToolPageController {
             editor?.display(text)
             clear?.isEnabled = !text.isEmpty
         }.store(in: &observations)
-        // 仅重新编码已有字节，不因切换输出格式重跑摘要。
         workspace.$digests.combineLatest(workspace.$encoding).sink { [weak self, weak page] digests, encoding in
             guard let self else { return }
             formats.select(encoding.rawValue, reduceMotion: self.reduceMotion || self.entryGeneration == 0)
@@ -89,7 +88,6 @@ final class HashTextPageController: ToolPageController {
     }
 }
 
-/// 短文本在结果区反馈计算进度。超长输入只在手动按钮旁显示进度。
 private final class HashPanelActions: ToolSurface {
     private let trailing: ToolActionButton
     private let compute: ToolActionButton?

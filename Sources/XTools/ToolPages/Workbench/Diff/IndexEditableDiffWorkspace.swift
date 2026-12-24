@@ -41,7 +41,6 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
     private var error: String? { workspace.error }
     private var warning: String? { workspace.execution.binding.warning }
 
-    /// 只在输入或结果变化时扫描，按钮状态和诊断信息共用该结果。
     struct DiffSummary {
         let leftNonEmpty: Bool
         let rightNonEmpty: Bool
@@ -128,7 +127,6 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
     private func scheduleRefresh() {
         guard editor.isPageActive, !refreshPending else { return }
         refreshPending = true
-        // 同一轮的草稿、任务状态和结果由多个 Published 属性依次发布。
         Task { @MainActor [weak self] in
             guard let self, refreshPending, editor.isPageActive else { return }
             refresh()
@@ -228,9 +226,6 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
         editor.frame = NSRect(x: inset, y: top, width: contentWidth, height: max(0, bounds.height - top - inset))
     }
 
-    /// 「非空」用 contains(where:) 首个非空白字符即返回（零拷贝、早退），
-    /// 取代 trimmingCharacters 的全文分配；Character.isWhitespace 与
-    /// .whitespacesAndNewlines 覆盖同一 Unicode 空白集合，语义等价。
     static func computeDiffSummary(
         left: String,
         right: String,
@@ -278,8 +273,6 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
         resultState == .current && diffCount > 0
     }
 
-    /// A consecutive replacement, insertion, or removal is one navigation
-    /// destination. Inline segments remain a rendering detail of that block.
     static func differenceBlockCount(in rows: [DiffAlignedRow]) -> Int {
         var previousWasDifference = false
         var count = 0
@@ -294,8 +287,6 @@ final class IndexEditableDiffWorkspace: ToolHubContent {
 
     private var diagnosticText: String? {
         if let droppedFileDiagnostic { return droppedFileDiagnostic }
-        // Running/stale notes only make sense once there is something to
-        // compare; toggling options on empty panes must stay visually quiet.
         let hasInput = diffSummary.leftNonEmpty || diffSummary.rightNonEmpty
         if resultState == .running {
             return hasInput ? "正在对比…" : nil

@@ -1,5 +1,4 @@
 // swift-tools-version: 6.0
-
 import PackageDescription
 
 let package = Package(
@@ -11,10 +10,7 @@ let package = Package(
         .executable(name: "XTools", targets: ["XTools"])
     ],
     dependencies: [
-        .package(url: "https://github.com/scinfu/SwiftSoup.git", from: "2.13.6"),
         .package(url: "https://github.com/jpsim/Yams.git", from: "5.1.3"),
-        // Markdown 预览的解析内核：AppKit 渲染层是 XTools 自有的
-        // MarkdownDocument/IndexMarkdownPreviewContent（ToolPages/Workbench/Text）。
         .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0")
     ],
     targets: [
@@ -23,7 +19,6 @@ let package = Package(
             name: "XToolsCore",
             dependencies: [
                 "EmojiModel",
-                .product(name: "SwiftSoup", package: "SwiftSoup"),
                 .product(name: "Yams", package: "Yams")
             ],
             resources: [
@@ -50,7 +45,6 @@ let package = Package(
             dependencies: ["EmojiModel"],
             path: "tools/EmojiCatalogCompiler",
             resources: [
-                // Unicode 和 CLDR 原文仅随离线编译器提供，应用仍读取预编译目录。
                 .copy("emoji-test.txt.xz"),
                 .copy("zh-annotations.xml.xz")
             ]

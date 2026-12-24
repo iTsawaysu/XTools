@@ -22,7 +22,6 @@ struct PageScrollViewportTests {
                 let repository = ToolWorkspaceRepository(defaults: defaults)
                 repository.model(for: ImageHubWorkspaceModel.key).segment = segment
                 let page = ImageHubPageController(repository: repository)
-                // 图片空态原本铺满视口，上传动作在剩余工作区居中。
                 try await assertFillsViewport(page, size: size, context: segment.rawValue)
             }
         }
@@ -39,7 +38,6 @@ struct PageScrollViewportTests {
                 state.pause(at: 10 + Double(lapCount))
             }
             repository.model(for: ChronometerToolWorkspaceModel.key).chronometer = state
-            // 计次列表在空态和少量记录时也必须保留原有的剩余工作区高度。
             let controller = ChronometerPageController(workspace: repository.model(for: ChronometerToolWorkspaceModel.key))
             let size = NSSize(width: 1000, height: 1000)
             controller.view.frame = NSRect(origin: .zero, size: size)

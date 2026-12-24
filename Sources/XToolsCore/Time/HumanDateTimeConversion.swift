@@ -20,12 +20,8 @@ public struct HumanDateTimeComponents: Equatable, Hashable, Sendable {
 }
 
 public enum HumanDateTimeConversion {
-    // Use a cutover before year 0000, which can occur in a local UTC projection.
     package static let gregorianStartDate = Date.distantPast.addingTimeInterval(-366 * 86_400)
 
-    /// 文本/分量解析失败原因。`.nonexistentLocalTime` 表示格式与数值合法，
-    /// 但该本地墙钟时间因夏令时切换被跳过（spring-forward 空洞）；回退式
-    /// 歧义时间（一个本地时间出现两次）由系统的双遍历 Calendar 解析，不属失败。
     public enum ParseFailure: Equatable, Sendable {
         case unrecognizedFormat
         case invalidComponents
@@ -55,7 +51,6 @@ public enum HumanDateTimeConversion {
         case .failure(.nonexistentLocalTime):
             return .failure(.nonexistentLocalTime)
         case .failure:
-            // 数值非法（如 2 月 30 日）对文本粘贴而言等同格式不识别。
             return .failure(.unrecognizedFormat)
         }
     }
@@ -71,8 +66,6 @@ public enum HumanDateTimeConversion {
         from components: HumanDateTimeComponents,
         timeZone: TimeZone
     ) -> ParseResult {
-        // Time-zone projection of the supported UTC endpoints can reach
-        // the previous or next local calendar year.
         guard (0...10000).contains(components.year),
               (1...12).contains(components.month),
               (1...31).contains(components.day),
@@ -82,8 +75,6 @@ public enum HumanDateTimeConversion {
             return .failure(.invalidComponents)
         }
 
-        // Use the same proleptic Gregorian calendar as the epoch bounds.
-        // Foundation's Calendar applies a historical Julian cutover.
         if components.year <= 1582 {
             let text = String(
                 format: "%04d-%02d-%02d %02d:%02d:%02d",
@@ -105,8 +96,6 @@ public enum HumanDateTimeConversion {
         dateComponents.month = components.month
         dateComponents.day = 1
 
-        // 日历日合法性（2 月 30 日等）与“本地时间不存在”是两类失败：
-        // 前者归入 invalidComponents，后者才是夏令时空洞。
         guard let firstOfMonth = calendar.date(from: dateComponents),
               let dayRange = calendar.range(of: .day, in: .month, for: firstOfMonth),
               dayRange.contains(components.day) else {
@@ -180,10 +169,6 @@ public enum HumanDateTimeConversion {
         return formatter
     }
 
-    /// 解析受支持的本地固定格式：`yyyy-MM-dd`（时间视为当地 00:00:00）、
-    /// `yyyy-MM-dd HH:mm:ss` 与无时区 ISO `yyyy-MM-ddTHH:mm:ss`（按所选时区）。
-    /// 带时区的 ISO 由 isoDate(from:) 先行处理。仅做形状校验，数值合法性
-    /// （含夏令时空洞）交给 parseResult(from:timeZone:)。
     private static func fixedFormatComponents(from value: String) -> HumanDateTimeComponents? {
         let datePart: String
         var timePart: String?
@@ -257,8 +242,6 @@ public enum HumanDateTimeConversion {
         let date = parseCompleteISODate(source, options: .withInternetDateTime)
             ?? parseCompleteISODate(source, options: [.withInternetDateTime, .withFractionalSeconds])
 
-        // The ISO formatter normalizes impossible day/month combinations.
-        // Validate the written day independently of its explicit offset.
         guard let date, isoCalendarDayFormatter.date(from: String(value[..<separator])) != nil else { return nil }
         return date
     }
@@ -267,7 +250,6 @@ public enum HumanDateTimeConversion {
         guard let colon = clock.firstIndex(of: ":"),
               clock[..<colon].lazy.compactMap(\.wholeNumberValue).drop(while: { $0 == 0 }).elementsEqual([2, 4])
         else { return true }
-        // ISO 8601 reserves hour 24 for the exact end of day.
         let remainder = clock[clock.index(after: colon)...].prefix {
             $0.isNumber || $0.isWhitespace || ":.,".contains($0)
         }

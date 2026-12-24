@@ -27,7 +27,6 @@ final class EmojiToolWorkspaceModel: ObservableObject {
     }
 }
 
-/// 保留分类快照和正在显示的查询。复制提示、焦点等界面变化无需重新搜索和构造字形。
 @MainActor
 final class EmojiDisplayCache {
     struct Display {

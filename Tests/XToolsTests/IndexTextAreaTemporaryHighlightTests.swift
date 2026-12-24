@@ -124,9 +124,7 @@ struct IndexTextAreaTemporaryHighlightRendererTests {
         func background(at location: Int) -> NSColor? {
             layoutManager.temporaryAttribute(.backgroundColor, atCharacterIndex: location, effectiveRange: nil) as? NSColor
         }
-        // 捕获组按调色板循环取色，两个相邻组颜色不同。
         #expect(background(at: 2) != background(at: 4))
-        // 活动匹配带下划线。
         #expect(
             layoutManager.temporaryAttribute(.underlineStyle, atCharacterIndex: 0, effectiveRange: nil) != nil
         )
@@ -139,22 +137,18 @@ struct IndexTextAreaTemporaryHighlightRendererTests {
         let textView = HighlightTestTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 160))
         textView.string = "abcdef"
 
-        // nil 目标 = 已清空，必然达成。
         #expect(IndexTextAreaTemporaryHighlightRenderer.apply(nil, to: textView))
 
-        // 命中当前文本：着色完成。
         #expect(IndexTextAreaTemporaryHighlightRenderer.apply(
             .init(sourceText: textView.string, styledRanges: [IndexTextAreaStyledRange(range: NSRange(location: 0, length: 2), style: .match)]),
             to: textView
         ))
 
-        // sourceText 漂移：已清空但未着色，未达成。
         #expect(!IndexTextAreaTemporaryHighlightRenderer.apply(
             .init(sourceText: "stale", styledRanges: [IndexTextAreaStyledRange(range: NSRange(location: 0, length: 2), style: .match)]),
             to: textView
         ))
 
-        // 输入法 marked-text 期间：未达成，调用方需要重试。
         textView.reportsMarkedText = true
         #expect(!IndexTextAreaTemporaryHighlightRenderer.apply(
             .init(sourceText: textView.string, styledRanges: [IndexTextAreaStyledRange(range: NSRange(location: 0, length: 2), style: .match)]),

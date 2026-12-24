@@ -315,8 +315,6 @@ struct DockerRunToDockerComposeServiceTests {
         }
     }
 
-    /// 裸「docker run」没有镜像参数，必须报缺镜像而不是「无法识别命令」——
-    /// 它本来就是一条 docker run 命令。
     @Test func bareDockerRunReportsMissingImage() throws {
         #expect {
             _ = try DockerRunToDockerComposeService.convert("docker run")
@@ -345,7 +343,6 @@ struct DockerRunToDockerComposeServiceTests {
     }
 
     @Test func splicedCommandsThrow() throws {
-        // Two complete commands pasted with a separating space.
         #expect {
             _ = try DockerRunToDockerComposeService.convert(
                 "docker run --rm -it alpine sh docker run --rm -it alpine sh"
@@ -406,8 +403,6 @@ struct DockerRunToDockerComposeServiceTests {
     }
 
     @Test func dockerRunInQuotedArgumentIsAllowed() throws {
-        // A literal `docker run` inside a quoted command argument must NOT be
-        // counted as a second command.
         let result = try DockerRunToDockerComposeService.convert(
             "docker run alpine echo \"docker run inside a string\""
         )
@@ -432,15 +427,11 @@ struct DockerRunToDockerComposeServiceTests {
     }
 
     @Test func dockerRunScannerMatchesTokenizerQuoteAndBackslashBoundaries() throws {
-        // In single quotes a backslash is literal, so the next apostrophe closes
-        // the argument and exposes the second command.
         let quotedSingleBackslash = #"docker run alpine echo 'say \ docker run'"#
         let singleQuoted = #"docker run alpine echo 'literal\' docker run --rm alpine"#
         #expect(DockerRunToDockerComposeService.dockerRunOccurrences(in: quotedSingleBackslash) == 1)
         #expect(DockerRunToDockerComposeService.dockerRunOccurrences(in: singleQuoted) == 2)
 
-        // An odd number of backslashes escapes a double quote; an even number
-        // leaves it structural. The same distinction applies outside quotes.
         let oddBackslashes = #"docker run alpine echo "say \\\"docker run\"""#
         let evenBackslashes = #"docker run alpine echo "say \\" docker run --rm alpine"#
         let bareEscapedQuote = #"docker run alpine echo \" docker run --rm alpine"#
@@ -621,11 +612,6 @@ struct DockerRunToDockerComposeServiceTests {
         #expect(invalidPair["hard"] as? String == "invalid")
     }
 
-    // MARK: - Unknown / boolean flags
-
-    /// 布尔标志不接收值，不能把紧随其后的镜像名吞掉。
-    /// 此前 `-P` / `--disable-content-trust` / `--no-healthcheck` 未列入布尔标志，
-    /// 解析器按「未知标志可能有值」处理，把镜像名当成了它的参数。
     @Test func booleanFlagsDoNotSwallowTheImageName() throws {
         let commands = [
             "docker run -P nginx",
@@ -645,8 +631,6 @@ struct DockerRunToDockerComposeServiceTests {
         }
     }
 
-    /// 未知标志后面只剩一个 token 时不能吞掉它，否则整条命令找不到镜像。
-    /// 同时保留「未知标志确实带值」的常见形态（值后面还有 token）。
     @Test func unknownFlagsKeepTheImageRecoverable() throws {
         let trailingImage = try DockerRunToDockerComposeService.convert("docker run -Z alpine")
         #expect(trailingImage.yaml.contains("image: alpine"), Comment(rawValue: trailingImage.yaml))
@@ -657,7 +641,6 @@ struct DockerRunToDockerComposeServiceTests {
         #expect(flagWithValue.unknownFlags == ["--tlsverify"])
     }
 
-    /// `--` 终止选项解析：其后第一个 token 是镜像，而不是命令的一部分。
     @Test func doubleDashTreatsTheNextTokenAsTheImage() throws {
         let result = try DockerRunToDockerComposeService.convert("docker run -- alpine echo hi")
         #expect(result.yaml.contains("image: alpine"), Comment(rawValue: result.yaml))
@@ -669,10 +652,6 @@ struct DockerRunToDockerComposeServiceTests {
         #expect(withOptions.yaml.contains("command:"), Comment(rawValue: withOptions.yaml))
     }
 
-    // MARK: - Network mode
-
-    /// `--network` 的 none / bridge / container: 不是外部网络名，必须走
-    /// network_mode；否则会凭空生成同名外部网络，语义与 docker 完全相反。
     @Test func networkModesDoNotBecomeExternalNetworks() throws {
         let expectations = [
             ("docker run --network none alpine", "network_mode: none"),
@@ -687,14 +666,11 @@ struct DockerRunToDockerComposeServiceTests {
             #expect(!result.yaml.contains("external: true"), Comment(rawValue: result.yaml))
         }
 
-        // 自定义网络名仍然走外部网络。
         let custom = try DockerRunToDockerComposeService.convert("docker run --network mynet alpine")
         #expect(custom.yaml.contains("      - mynet"), Comment(rawValue: custom.yaml))
         #expect(custom.yaml.contains("external: true"), Comment(rawValue: custom.yaml))
     }
 
-    /// 宿主路径里的 Windows 盘符不能被凭空生成成具名卷。
-    /// （本工具跑在 macOS，但输入是粘贴来的 docker 命令文本，可能来自 Windows 上写的命令。）
     @Test func windowsDriveVolumeStaysABindMount() throws {
         for command in ["docker run -v C:\\data:/data nginx", "docker run -v c:/data:/data nginx"] {
             let result = try DockerRunToDockerComposeService.convert(command)
@@ -705,22 +681,15 @@ struct DockerRunToDockerComposeServiceTests {
             #expect(result.yaml.contains("image: nginx"), Comment(rawValue: result.yaml))
         }
 
-        // 单字母具名卷必须仍然被声明，不能被盘符判定误伤。
         let singleLetter = try DockerRunToDockerComposeService.convert("docker run -v x:/data nginx")
         #expect(singleLetter.yaml.contains("\nvolumes:"), Comment(rawValue: singleLetter.yaml))
         #expect(singleLetter.yaml.contains("  x:"), Comment(rawValue: singleLetter.yaml))
 
-        // 具名卷仍然要被声明。
         let named = try DockerRunToDockerComposeService.convert("docker run -v vol:/data nginx")
         #expect(named.yaml.contains("\nvolumes:"), Comment(rawValue: named.yaml))
         #expect(named.yaml.contains("  vol:"), Comment(rawValue: named.yaml))
     }
 
-    // MARK: - YAML scalar quoting
-
-    /// 以 YAML 节点指示符开头的参数值必须加引号：`*` 会被读成别名、`&` 锚点、
-    /// `!` 标签、`|`/`>` 块标量、`%`/`@` 保留指示符。早先只检查「是否包含」常见
-    /// 标点，于是 `echo '*'` 生成 `- *`（空别名），整份 Compose 直接解析失败。
     @Test func argumentsStartingWithYAMLIndicatorsStayParseable() throws {
         let commands = [
             "docker run alpine echo '*'",
@@ -743,7 +712,6 @@ struct DockerRunToDockerComposeServiceTests {
 
         for command in commands {
             let generated = try DockerRunToDockerComposeService.convert(command)
-            // 生成物必须能被 Compose 解析器吃回去，否则用户拿到的是坏 YAML。
             let reparsed = try DockerComposeToRunService.convert(generated.yaml)
             let rerun = try #require(
                 reparsed.commands.first,
@@ -756,7 +724,6 @@ struct DockerRunToDockerComposeServiceTests {
         }
     }
 
-    /// `-m` / `-c` 是 `--memory` / `--cpu-shares` 的短写，此前被当成未知标志静默丢弃。
     @Test func shortResourceFlagsAreMappedInsteadOfDropped() throws {
         let memory = try DockerRunToDockerComposeService.convert("docker run -m 512m nginx")
         #expect(memory.yaml.contains("memory: 512m"), Comment(rawValue: memory.yaml))
@@ -766,17 +733,14 @@ struct DockerRunToDockerComposeServiceTests {
         #expect(shares.yaml.contains("cpu_shares: \"2\""), Comment(rawValue: shares.yaml))
         #expect(shares.unknownFlags.isEmpty, Comment(rawValue: "\(shares.unknownFlags)"))
 
-        // 同样支持短写紧贴取值：`-m512m` / `-c2`
         let tight = try DockerRunToDockerComposeService.convert("docker run -m512m -c2 nginx")
         #expect(tight.yaml.contains("memory: 512m"), Comment(rawValue: tight.yaml))
         #expect(tight.yaml.contains("cpu_shares: \"2\""), Comment(rawValue: tight.yaml))
     }
 
-    /// Compose→Run 方向生成的正是 `-m`，两个方向必须对称，否则往返还原会丢字段。
     @Test func resourceLimitRoundTripReachesAFixedPoint() throws {
         let command = "docker run -d --cpus 1.5 -m 512m nginx"
         let first = try DockerRunToDockerComposeService.convert(command)
-        // 第一轮就必须完整保留两项限制，否则「固定点」只是丢字段后的假稳定。
         #expect(first.yaml.contains("cpus: \"1.5\""), Comment(rawValue: first.yaml))
         #expect(first.yaml.contains("memory: 512m"), Comment(rawValue: first.yaml))
 

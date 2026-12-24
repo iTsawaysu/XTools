@@ -27,7 +27,6 @@ public enum BasicAuthCodec {
         case missingSeparator
         case credentialsContainControlCharacter
 
-        /// 解析侧错误文案；调用方经 error.localizedDescription 读取。
         public var errorDescription: String? {
             switch self {
             case .emptyInput:
@@ -131,7 +130,6 @@ public enum BasicAuthCodec {
             return try tokenFromHeaderValue(input)
         }
 
-        // 只有方案名而没有凭据（用户粘贴了 `Basic`）：这既不是 Base64 也不该报格式无效。
         if asciiCaseInsensitiveEqual(input, "Basic") {
             throw ParseError.missingCredentials
         }

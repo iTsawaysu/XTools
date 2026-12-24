@@ -28,7 +28,6 @@ final class StringObfuscatorToolWorkspaceModel: ObservableObject {
     nonisolated static let toolID: ToolID = "string-obfuscator"
 
     static let synchronousInputByteLimit = 64 * 1_024
-    // 档位收口：键盘输入类防抖统一走 IndexDebouncer.keystrokeDebounce（200ms）。
     static let backgroundDebounce: Duration = IndexDebouncer.keystrokeDebounce
 
     static let key = ToolWorkspaceKey<StringObfuscatorToolWorkspaceModel>(toolID: toolID) { preferences in

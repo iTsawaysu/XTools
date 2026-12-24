@@ -14,8 +14,6 @@ final class EncodingHubWorkspaceModel: ObservableObject {
         default: .base64
     )
 
-    /// Hub 分段：rawValue 同时用作模式栏及工作区槽位标识，
-    /// 顺序 Base64 | URL | ASCII/二进制 | Unicode（合并前注册表顺序）。
     enum Segment: String, CaseIterable, Sendable, HubSegmentIdentifier {
         case base64
         case url
@@ -31,7 +29,6 @@ final class EncodingHubWorkspaceModel: ObservableObject {
             }
         }
 
-        /// 页面副标题沿用合并前四工具的文案，随分段切换。
         var subtitle: String {
             switch self {
             case .base64: return "在纯文本与 Base64 之间互转，支持 UTF-8。"
@@ -42,7 +39,6 @@ final class EncodingHubWorkspaceModel: ObservableObject {
         }
     }
 
-    /// 当前分段；切换即写入偏好，重启后回到上次使用的分段（全新用户默认 Base64）。
     @Published var segment: Segment {
         didSet {
             guard segment != oldValue else { return }

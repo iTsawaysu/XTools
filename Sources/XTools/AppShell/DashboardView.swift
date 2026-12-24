@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// 工作台的滚动位置、最近和收藏展开状态跟随页面实例，停靠时暂停刷新和交互。
 final class DashboardContentView: ToolSurface {
     private typealias Metrics = ToolMetrics.Workbench
     private let store: ToolLaunchHistoryStore
@@ -69,7 +68,6 @@ final class DashboardContentView: ToolSurface {
             button.onPress = { [weak self] button in self?.showCategory(group, from: button) }
             document.addSubview(button)
         }
-        // objectWillChange 先于属性写入发出，等主循环收到最终值再投影。
         observation = store.objectWillChange.merge(with: favorites.objectWillChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.reloadLists() }
@@ -152,7 +150,6 @@ final class DashboardContentView: ToolSurface {
         super.layout()
         scroll.frame = bounds
         guard bounds.width > 0 else { return }
-        // 常驻系统滚动条会占用内容宽度。以实际的 clip 宽度计算网格列数。
         layoutDocument(width: scroll.contentSize.width)
         if document.frame.width != scroll.contentSize.width {
             layoutDocument(width: scroll.contentSize.width)

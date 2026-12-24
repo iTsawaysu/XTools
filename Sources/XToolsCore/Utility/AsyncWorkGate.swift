@@ -53,16 +53,11 @@ public final class AsyncWorkGate {
                     self.task = nil
                 }
             } catch is CancellationError {
-                // A newer invalidate/schedule owns replacement state.
             } catch {
-                // Task.sleep only fails via cancellation.
             }
         }
     }
 
-    /// Runs `operation` on a detached task, then publishes on the main actor only
-    /// if `token` is still current. Returns the driving task so callers that need
-    /// to await full completion (operation + publish) can join it.
     @discardableResult
     public func runDetached<Output: Sendable>(
         operation: @escaping @Sendable () async -> Output,

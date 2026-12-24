@@ -1,8 +1,6 @@
 import CryptoKit
 
-/// FIPS 202 SHA3-512，兼容 macOS 14 及 Xcode 16。
 public enum SHA3_512 {
-    /// rate = 1600 - 2*512 = 576 位 = 72 字节；输出 64 字节。
     private static let rateBytes = 72
     private static let digestLength = 64
 
@@ -16,7 +14,6 @@ public enum SHA3_512 {
     }
 
     static func hashInSwift(_ bytes: [UInt8]) -> [UInt8] {
-        // 25-lane 寄存器标量展开（a00..a24 对应 state[x + 5*y]），消除 24 轮数组越界检查与 % 5 除法。
         var a00: UInt64 = 0, a01: UInt64 = 0, a02: UInt64 = 0, a03: UInt64 = 0, a04: UInt64 = 0
         var a05: UInt64 = 0, a06: UInt64 = 0, a07: UInt64 = 0, a08: UInt64 = 0, a09: UInt64 = 0
         var a10: UInt64 = 0, a11: UInt64 = 0, a12: UInt64 = 0, a13: UInt64 = 0, a14: UInt64 = 0
@@ -26,7 +23,6 @@ public enum SHA3_512 {
         @inline(__always)
         func permute() {
             for round in 0..<24 {
-                // θ
                 let c0 = a00 ^ a05 ^ a10 ^ a15 ^ a20
                 let c1 = a01 ^ a06 ^ a11 ^ a16 ^ a21
                 let c2 = a02 ^ a07 ^ a12 ^ a17 ^ a22
@@ -45,7 +41,6 @@ public enum SHA3_512 {
                 a03 ^= d3; a08 ^= d3; a13 ^= d3; a18 ^= d3; a23 ^= d3
                 a04 ^= d4; a09 ^= d4; a14 ^= d4; a19 ^= d4; a24 ^= d4
 
-                // ρ + π：B[y + 5 * ((2x + 3y) % 5)] = rotl(A[x + 5y], r[x + 5y])
                 let b00 = a00
                 let b10 = (a01 &<< 1) | (a01 &>> 63)
                 let b20 = (a02 &<< 62) | (a02 &>> 2)
@@ -76,7 +71,6 @@ public enum SHA3_512 {
                 let b19 = (a23 &<< 56) | (a23 &>> 8)
                 let b04 = (a24 &<< 14) | (a24 &>> 50)
 
-                // χ + ι
                 a00 = b00 ^ (~b01 & b02) ^ roundConstants[round]
                 a01 = b01 ^ (~b02 & b03)
                 a02 = b02 ^ (~b03 & b04)
@@ -127,7 +121,6 @@ public enum SHA3_512 {
             }
         }
 
-        // 最后一个不满块补 pad10*1：消息后跟 0x06，末字节再按位或 0x80。
         let remainder = total - offset
         var finalBlock = [UInt8](repeating: 0, count: rateBytes)
         if remainder > 0 {
@@ -148,7 +141,6 @@ public enum SHA3_512 {
         }
         permute()
 
-        // 64 字节 ≤ rate，一次挤出前 8 个 lane（little-endian）。
         return [UInt8](unsafeUninitializedCapacity: digestLength) { out, initialized in
             let vals = [a00, a01, a02, a03, a04, a05, a06, a07]
             for i in 0..<8 {

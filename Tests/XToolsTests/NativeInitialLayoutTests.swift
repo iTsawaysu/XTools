@@ -98,7 +98,6 @@ struct NativeInitialLayoutTests {
             #expect(plan.previewCharacterCount != nil)
             #expect((plan.displayedText as NSString).length < limit)
             #expect(text.utf8.starts(with: plan.displayedText.utf8))
-            // A prefix of whole source Characters must agree byte for byte.
             #expect(String(text.prefix(plan.displayedText.count)).utf8.elementsEqual(plan.displayedText.utf8))
             let full = IndexCodePreviewPlan.make(text: text, permitsFullText: true)
             #expect(full.previewCharacterCount == nil)
@@ -190,13 +189,8 @@ struct NativeInitialLayoutTests {
         let viewport = window.convertToScreen(scrollView.convert(scrollView.bounds, to: nil))
         let textOrigin = window.convertPoint(toScreen: editor.convert(editor.textContainerOrigin, to: nil))
         let surface = window.convertToScreen(host.convert(host.bounds, to: nil))
-        // 1.5pt tolerance: the icon-bearing combined row rasterizes on the
-        // half-point; the column edge itself is unchanged.
         #expect(abs(notice.frame.minX - textOrigin.x) <= 1.5,
                 "The footer notice must share the real native code origin, including the optional gutter")
-        // The G1 glass footer floats over the viewport's bottom edge as chrome;
-        // scrolling content passes under it instead of the viewport ending above.
-        // (Screen coordinates are bottom-left origin: the viewport's bottom is minY.)
         #expect(notice.frame.maxY <= viewport.maxY + 0.5,
                 "The glass footer must stay inside the field's top edge")
         #expect(notice.frame.minY >= viewport.minY - 0.5 && notice.frame.minY <= viewport.minY + 140,
@@ -211,8 +205,6 @@ struct NativeInitialLayoutTests {
             #expect(button.frame.minY >= surface.minY + 6,
                     "The footer actions must not crowd the field's bottom border")
         }
-        // The scroll document grows a tail equal to the band, so the end of the
-        // preview rests fully above the glass instead of hiding beneath it.
         editor.scrollToEndOfDocument(nil)
         host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
@@ -288,8 +280,6 @@ struct NativeInitialLayoutTests {
         #expect(scroll.contentView.bounds.origin == initialOrigin)
         #expect(view.selectedRange() == target)
         #expect(view.string.utf8.elementsEqual(text.utf8))
-        // A far Diff target deliberately completes the preceding layout so
-        // both panes retain exact source-line Y positions.
         #expect(!manager.allowsNonContiguousLayout)
         let end = (text as NSString).length
         view.setSelectedRange(NSRange(location: end, length: 0))
@@ -311,7 +301,6 @@ struct NativeInitialLayoutTests {
             if ["\r\n", "\r", "\n"].contains(separator) {
                 #expect(lines == ["👩🏽‍💻", "e\u{301}", ""])
             } else {
-                // Native decoration ranges share LineDiffer's CR/LF boundary contract.
                 #expect(lines == [text])
             }
         }
@@ -386,7 +375,6 @@ struct NativeInitialLayoutTests {
         #expect(outer.contentView.bounds.origin == origin)
         #expect(editors[0].string.utf8.elementsEqual(left.utf8))
         #expect(editors[1].string.utf8.elementsEqual(right.utf8))
-        // A resize must preserve the actual native editors and full sources.
         window.setContentSize(NSSize(width: 760, height: 500))
         host.layoutSubtreeIfNeeded()
         let resized = descendants(in: host, type: IndexDiffTextView.self)
@@ -418,8 +406,6 @@ struct NativeInitialLayoutTests {
     }
 }
 
-/// Native accessibility nodes expose public AX selectors without consistently
-/// declaring NSAccessibilityProtocol; preserve their actual runtime types.
 @MainActor
 private struct PreviewAccessibilityElement {
     let object: NSObject

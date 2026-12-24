@@ -64,8 +64,6 @@ struct ImageWorkflowClient {
         )
     }
 
-    /// 批量与单张转换共用导入变体：保持 1024px 预览清晰度（配合快速无过滤 PNG），
-    /// 返回边界处即丢弃原图 data，只留元数据与预览字节。
     nonisolated func prepareImportOverview(
         from url: URL,
         allowedContentTypes: [UTType]
@@ -74,7 +72,6 @@ struct ImageWorkflowClient {
         return ImageImportOverview(metadata: selection.metadata, previewData: selection.previewData)
     }
 
-    /// 直出 `CGImage` 的单遍导入入口：免去二次 `CGImageSource` 构造以及 PNG 编解码往返。
     nonisolated func prepareDirectImportOverview(
         from url: URL,
         allowedContentTypes: [UTType],
@@ -205,8 +202,6 @@ struct ImageWorkflowClient {
         }
     }
 
-    /// 单张转换结果保存：conversion 没有"不得大于原图"的闸（canSave 恒真），
-    /// 直接走保存面板与写入，不做 assessment 拦截。
     func saveConvertedImage(
         data: Data,
         format: ImageFileFormat,
@@ -224,8 +219,6 @@ struct ImageWorkflowClient {
         format: ImageFileFormat,
         defaultBasename: String
     ) async throws -> Bool {
-        // Capture the accepted single-file result before showing the panel,
-        // preserving save even if the workspace is reset while it is open.
         guard !Task.isCancelled else { return false }
         let snapshot = ConvertedImageSaveSnapshot(.init(
             basename: defaultBasename, tempURL: tempURL, format: format
@@ -264,15 +257,8 @@ struct ImageWorkflowClient {
         }
     }
 
-    /// 批量保存转换结果：先固定临时文件，再选目录逐张克隆或写入
-    /// `原名(去扩展).目标扩展`，目录内同名冲突自动追加 " 2"、" 3"…（含本批
-    /// 已写入的文件），不覆盖；读取与写入失败均按该张失败计，沿用
-    /// partialSaveFailed 语义。同卷默认文件系统优先走 APFS `fclonefileat` 零拷贝克隆。
     func saveConvertedImages(_ candidates: [BatchConversionSaveCandidate]) async throws -> Bool {
         guard !Task.isCancelled else { return false }
-        // Pin session-owned local spool inodes before the first suspension:
-        // reset/re-conversion may unlink paths as soon as MainActor yields.
-        // Only descriptor opens happen here; image bytes stay on the worker.
         let snapshots = candidates.map(ConvertedImageSaveSnapshot.init)
 
         let result: Result<Bool, Error>
@@ -281,8 +267,6 @@ struct ImageWorkflowClient {
         } catch {
             result = .failure(error)
         }
-        // Await cleanup even on panel cancellation or partial failure. Reads,
-        // writes and closes never overlap, and no output bytes remain resident.
         await Task.detached { snapshots.forEach { $0.close() } }.value
         return try result.get()
     }
@@ -374,8 +358,6 @@ struct ImageWorkflowClient {
         )
     }
 
-    /// 查重含目录内既有文件与本批已占用的名字（写入可能经缓冲 seam，
-    /// 不能假设上一张已落盘），冲突时追加 " 2"、" 3"…，不覆盖。
     nonisolated private static func writeUniqueConvertedImage(
         _ data: Data,
         filename: String,
@@ -421,8 +403,6 @@ struct ImageWorkflowClient {
         formats.compactMap { UTType($0.utTypeIdentifier) }
     }
 
-    /// 单文件保存的共享骨架：保存面板取消返回 false（静默取消），写入失败
-    /// 统一抛 saveFailed。
     private func save(
         data: @escaping @Sendable () throws -> Data,
         defaultFilename: String,
@@ -457,8 +437,6 @@ struct ImageWorkflowClient {
         }
     }
 
-    /// One serial background operation owns reads, collision names and writes;
-    /// partial failure reports the files actually written before it stopped.
     private func saveAll<Item: Sendable>(
         _ items: [Item],
         prompt: String,
@@ -529,10 +507,6 @@ struct ImageWorkflowClient {
     }
 }
 
-/// A read-only descriptor pins the accepted inode across atomic re-conversion
-/// and reset. At most one descriptor per candidate is held; bytes are read one
-/// image at a time. MainActor opens descriptors before suspension; ownership
-/// then moves to the serial worker and awaited cleanup, never concurrently.
 private final class ConvertedImageSaveSnapshot: @unchecked Sendable {
     let candidate: BatchConversionSaveCandidate
     private var handle: FileHandle?
@@ -541,8 +515,6 @@ private final class ConvertedImageSaveSnapshot: @unchecked Sendable {
 
     init(_ candidate: BatchConversionSaveCandidate) {
         self.candidate = candidate
-        // Keep a failed open in its original position: preceding valid images
-        // still save, then the existing partial-success contract reports it.
         handle = try? FileHandle(forReadingFrom: candidate.tempURL)
     }
 

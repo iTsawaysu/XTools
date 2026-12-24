@@ -106,7 +106,6 @@ final class IndexConverterToolWorkspaceModel: ObservableObject {
     }
 
     deinit {
-        // AsyncWorkGate cancels its task when deallocated with the model.
     }
 
     func clear() {
@@ -124,9 +123,6 @@ final class IndexConverterToolWorkspaceModel: ObservableObject {
     ) {
         guard newMode != mode else { return }
 
-        // 只有 backfill 语义会替换输入（output → input）；其余情形一律保留
-        // 用户文本——出错后切方向是为了换方向重试，清空输入反而丢上下文。
-        // 出错态 output 为空、completedRequest 为 nil，backfill 守卫自然拦下。
         let nextInput: String?
         if backfillModeTransition(mode, newMode),
            !isProcessing,
@@ -281,7 +277,6 @@ struct IndexConverterPage {
     }
 }
 
-/// 工作区按分段保留，撤销、选区和文件拖入的有效期只属于当前挂载的编辑器。
 final class EncodingSegmentContent: ToolHubContent {
     private let workbench: ToolTextConversionView
     private let droppedFile = IndexDroppedTextFile()

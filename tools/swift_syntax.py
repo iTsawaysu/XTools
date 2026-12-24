@@ -8,7 +8,6 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-
 @dataclass(frozen=True)
 class SyntaxFact:
     kind: str
@@ -25,7 +24,6 @@ class SyntaxFact:
             if value is not None and not isinstance(value, expected):
                 raise ValueError(f"syntax fact {name} must be {expected.__name__} or null")
 
-
 def run(command: list[str]) -> str:
     result = subprocess.run(command, text=True, capture_output=True)
     if result.returncode != 0:
@@ -33,14 +31,12 @@ def run(command: list[str]) -> str:
         raise OSError(f"Swift syntax command failed: {detail}")
     return result.stdout
 
-
 def scan(paths: list[Path]) -> list[SyntaxFact]:
     if not paths:
         return []
     swift = Path(run(["xcrun", "--find", "swift"]).strip())
     host = swift.parent.parent / "lib/swift/host"
     sdk = run(["xcrun", "--sdk", "macosx", "--show-sdk-path"]).strip()
-    # Host module caches stay outside the repository and SwiftPM's build cache.
     cache = Path(tempfile.gettempdir()) / "XTools-SwiftSyntax"
     command = [
         str(swift), "-sdk", sdk, "-I", str(host), "-L", str(host),

@@ -7,9 +7,6 @@ protocol CommandPalettePresentationLifecycle: AnyObject {
     func commandPaletteDidClose(session: Int)
 }
 
-/// Lightweight presentation state observed only by the palette overlay host.
-/// RootViewModel deliberately does not forward this object's notifications, so
-/// opening or focusing the palette does not invalidate the full app shell.
 @MainActor
 final class CommandPalettePresentationModel: ObservableObject {
     private struct State {
@@ -76,13 +73,9 @@ final class CommandPalettePresentationModel: ObservableObject {
         next.shows = false
         next.session += 1
         state = next
-        // MainActor serialization makes the new invalid session visible before
-        // native callbacks are synchronously suspended.
         lifecycle?.commandPaletteDidClose(session: closingSession)
     }
 
-    // The overlay updates the search field after the open request, even when
-    // the retained field can become first responder on that request's turn.
     func bufferOpeningKey(_ event: NSEvent) -> Bool {
         guard shows, let deadline = openingKeyDeadline else { return false }
         guard ProcessInfo.processInfo.systemUptime <= deadline else {

@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 注册声明和本地检查各自保留自己的视图，外层面板按换行后的高度参与页面滚动。
 final class JWTResultDetails: ToolSurface {
     private let empty = ToolResultStatus()
     private let table = ToolSurface()
@@ -30,7 +29,6 @@ final class JWTResultDetails: ToolSurface {
     required init?(coder: NSCoder) { fatalError() }
 
     func displayClaims(_ insights: [JWTRegisteredClaimInsight], waiting: Bool) {
-        // 同一份解析结果在其他控件变化时保留文本选区。规范等价的 Unicode 仍需按原字节更新。
         if let claims, waitingForPayload == waiting, claims == insights,
            zip(claims, insights).allSatisfy({ ExactUTF8Identity.isExactlyEqual($0.0.displayValue, $0.1.displayValue) }) {
             return

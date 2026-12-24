@@ -73,7 +73,6 @@ public enum CSSColorWorkspaceReducer {
 
         case let .hslChanged(hue, saturation, lightness):
             guard hue.isFinite, saturation.isFinite, lightness.isFinite else { return }
-            // Keep the inclusive 360-degree slider endpoint; CSS permits that hue.
             let components = SIMD3(
                 (0...360).contains(hue) ? hue : CSSColorMath.normalizedHue(hue),
                 min(max(saturation, 0), 100),

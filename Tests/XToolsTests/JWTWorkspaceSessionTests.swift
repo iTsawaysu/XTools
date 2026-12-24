@@ -361,7 +361,6 @@ struct JWTWorkspaceSessionTests {
         #expect(session.generationPayloadError == nil)
         #expect(session.generationSecretError == nil)
         #expect(session.generatedToken.isEmpty)
-        // Header preview can still succeed with default algorithm.
         #expect(session.generationHeaderError == nil)
     }
 

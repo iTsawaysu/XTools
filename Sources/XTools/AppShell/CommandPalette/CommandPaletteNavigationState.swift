@@ -43,27 +43,16 @@ enum CommandPaletteRowProjection: Identifiable, Hashable {
     }
 }
 
-/// One titled group of palette rows; the sectioned builder renders each
-/// group under a header carrying the group's row count.
 struct CommandPaletteSection: Equatable {
     let title: String
     let rows: [CommandPaletteRowProjection]
 }
 
-/// One tool row's composed match-reason subtitle: the category title plus
-/// the matched alias labels, with highlight ranges into `text` covering the
-/// matched label fragments (painted in the same accent as title ranges).
 struct CommandPaletteSubtitleAnnotation: Equatable {
     let text: String
     let highlightRanges: [Range<String.Index>]
 }
 
-/// The palette's one cached row list. Selectable navigation is precomputed,
-/// and `titleHighlightRangesByID` carries the engine's title-match ranges
-/// (keyed by row id) so row rendering never re-runs matching. Rows own no
-/// other derived per-row state — keyword-tier alias hits likewise arrive
-/// pre-composed as subtitle annotations (`subtitleAnnotationsByID`), and
-/// their deep-link segments (`deepLinkSegmentsByID`).
 struct CommandPaletteRowSnapshot: Equatable {
     let rows: [CommandPaletteRowProjection]
     private let selectableRows: [CommandPaletteRowProjection]
@@ -208,10 +197,6 @@ struct CommandPaletteKeyboardMovePolicy: Equatable {
 struct CommandPaletteNavigationState: Equatable {
     private(set) var activeIndex = 0
 
-    /// The primary builder: composes titled sections into one flat row list
-    /// with precomputed selection indices and per-section counts. Empty
-    /// sections are skipped; a fully empty composition still yields the
-    /// no-results row.
     static func snapshot(
         sections: [CommandPaletteSection],
         titleHighlightRangesByID: [String: [Range<String.Index>]] = [:],
@@ -239,11 +224,6 @@ struct CommandPaletteNavigationState: Equatable {
         )
     }
 
-    /// Ranked-results convenience under one shared 工具 section and one
-    /// shared 动作 section. A typed query with any tool hit keeps tools above
-    /// commands so an exact tool match can never be hijacked by a fuzzy shell
-    /// action; only an action-only result puts 动作 first. Blank-query landing
-    /// sections are composed by `CommandPaletteSessionModel`, not here.
     static func snapshot(
         for entries: [ToolNavigationCommandEntry],
         actions: [CommandActionEntry] = [],

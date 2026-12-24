@@ -2,8 +2,6 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-/// Declaration order is the product order: generally suitable digests appear
-/// before compatibility-only algorithms.
 public enum HashDigestAlgorithm: String, CaseIterable, Identifiable, Sendable {
     case sha256
     case sha512
@@ -61,8 +59,6 @@ public enum HashDigestPipeline {
         public var isCompatibilityOnly: Bool { algorithm.isCompatibilityOnly }
     }
 
-    /// Cancellation is checked before and after each synchronous algorithm so
-    /// an invalidated request stops at the next algorithm boundary.
     public static func compute(
         _ bytes: [UInt8],
         shouldCancel: () -> Bool = { Task.isCancelled }
@@ -80,10 +76,6 @@ public enum HashDigestPipeline {
         return items
     }
 
-    /// 供后台可发送取消探针使用的并发入口：大输入（≥ 64 KB）并行计算 8 个独立算法，
-    /// 同时在每个算法执行前后均检查 `shouldCancel`，保留边界取消与确定性输出顺序。
-    /// 注意：并发分支运行在 GCD 线程（不继承父 `Task` 上下文），需要中途中止时应显式传入
-    /// 跨线程安全的取消探针（如 `WorkerCancellationToken`）。
     public static func computeConcurrently(
         _ bytes: [UInt8],
         shouldCancel: @escaping @Sendable () -> Bool = { Task.isCancelled }

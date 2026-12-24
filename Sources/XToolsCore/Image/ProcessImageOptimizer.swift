@@ -1,15 +1,7 @@
 import Darwin
 import Foundation
 
-/// Runs bundled `pngquant` (lossy) and `oxipng` (lossless) as child processes to
-/// shrink PNG output beyond what ImageIO produces. Non-PNG formats and any
-/// failure path return `nil` so `ImageProcessor` keeps its ImageIO bytes.
-///
-/// License note: `pngquant`/`libimagequant` are GPL-3. Shipping this optimizer
-/// requires the app itself to be distributed under a GPL-3-compatible license.
-/// `oxipng` is MIT. See the task research doc for the full analysis.
 public struct ProcessImageOptimizer: ExternalImageOptimizing {
-    /// `ProcessImageOptimizer` 仅调用 `pngquant`/`oxipng` 处理无损 PNG，不介入有损格式。
     public var supportsLossyFormats: Bool { false }
 
     private let locator: any ImageOptimizerToolLocating
@@ -29,8 +21,6 @@ public struct ProcessImageOptimizer: ExternalImageOptimizing {
         guard format == .png else { return nil }
 
         if lossy, let pngquant = locator.pngquantPath {
-            // `--` ends options; read stdin, write stdout, keep going even if the
-            // gain is small (we compare sizes ourselves below).
             if let optimized = runProcess(pngquant, ["--quality=65-90", "--strip", "--", "-"], data),
                !optimized.isEmpty,
                optimized.count < data.count {

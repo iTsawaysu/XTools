@@ -15,9 +15,7 @@ import subprocess
 import tempfile
 import unittest
 
-
 REPOSITORY = Path(__file__).resolve().parents[2]
-
 
 class DeploymentVersionTests(unittest.TestCase):
     def test_metadata_uses_numeric_versions_and_rejects_ambiguous_commands(self):
@@ -80,7 +78,6 @@ class DeploymentVersionTests(unittest.TestCase):
         self.assertIn("Up to date", equivalent.stdout)
         self.assertEqual(fixture.published_snapshot(), before)
 
-        # Only Package.swift changes; all previous digest inputs stay identical.
         for platforms in ("[]", '[.macOS("not-a-version")]', '[.macOS("14.0"), .macOS("15.0")]'):
             with self.subTest(platforms=platforms):
                 fixture.write_manifest(platforms)
@@ -156,7 +153,6 @@ class DeploymentVersionTests(unittest.TestCase):
         normal = fixture.work / "normal-macos"
         shutil.copy2(fixture.binary, normal)
 
-        # Official vtool creates invalid-input fixtures, never edits a packaged app.
         no_version = fixture.work / "missing-version"
         fixture.run(["xcrun", "vtool", "-remove-build-version", "macos",
                      "-output", str(no_version), str(normal)])
@@ -197,7 +193,6 @@ class DeploymentVersionTests(unittest.TestCase):
         self.assertEqual(fixture.version_commands(fixture.packaged_binary, "x86_64"), before)
         self.assertEqual(fixture.binary_hash(), source_hash)
         fixture.assert_package_only(self)
-
 
 class DeploymentFixture:
     def __init__(self, repository):
@@ -250,7 +245,6 @@ class DeploymentFixture:
             "LSREGISTER": "/usr/bin/true", "KEEP_RUNNING_APP": "1",
         }
         self.source = self.work / "fixture.c"
-        # Real local symbols give strip useful work, satisfying the existing size budget.
         self.source.write_text(
             "".join(f"__attribute__((used)) static const char fixture_local_{i} = 1;\n"
                     for i in range(4096))
@@ -332,7 +326,6 @@ class DeploymentFixture:
                 "version ", "sdk ",
             ))
         )
-
 
 if __name__ == "__main__":
     unittest.main()

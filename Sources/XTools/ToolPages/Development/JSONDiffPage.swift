@@ -27,7 +27,6 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
     let execution: DiffExecutionSession
     let kind: DiffExecutionKind
     private let operation: DiffExecutionOperation
-    // 两边分别合并连续输入，粘贴另一份文档时不必等待第一栏的防抖。
     private var leftDebounce: InputDebounce
     private var rightDebounce: InputDebounce
     private var isClearing = false
@@ -105,7 +104,6 @@ final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicti
     }
 }
 
-/// 「对比」Hub 的 JSON 分段，与文本分段共用工具身份，分别保留草稿。
 @MainActor
 enum IndexJSONDiffSegment {
     static let key = ToolWorkspaceKey<DiffToolWorkspaceModel>(toolID: DiffHubWorkspaceModel.toolID, slot: "json") { _ in

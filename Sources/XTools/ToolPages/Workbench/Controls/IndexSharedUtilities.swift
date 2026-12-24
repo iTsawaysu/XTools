@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// 空闲后的首次输入立即交给后台。连续编辑仍合并到最后一次，避免每个按键都执行重任务。
 struct InputDebounce {
     private let interval: Duration
     private var previous: ContinuousClock.Instant?
@@ -17,16 +16,8 @@ struct InputDebounce {
     }
 }
 
-// MARK: - IndexDebouncer
-
-/// Trailing debounce for expensive transforms; cancels pending work on re-trigger and deinit.
 @MainActor
 final class IndexDebouncer: ObservableObject {
-    /// 键盘/输入类防抖的统一档位：连续输入合并为一次重算，同时把「停止
-    /// 输入 → 结果刷新」保持在可感知延迟以下。此前 180ms / 200ms / 250ms
-    /// 散落在 HashText / StringObfuscator / IntegerBase / Crontab /
-    /// HTMLToMarkdown 各处，收口到这一个常量防止继续发散。水印的
-    /// 90/650ms 双轨有 ADR-0018 依据，不属此档位。
     static let keystrokeDebounce: Duration = .milliseconds(200)
 
     private var task: Task<Void, Never>?

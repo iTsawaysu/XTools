@@ -2,7 +2,6 @@ import AppKit
 import XToolsCore
 
 extension ToolPageController {
-    /// 准备期间可能切换页面或更新输入，仅允许仍在场的请求写入剪贴板。
     @discardableResult
     func copyPreparedText(
         from button: ToolActionButton, prepareText: @escaping @MainActor () async -> String?
@@ -100,7 +99,6 @@ final class RegexOptionsMenu: NSPopUpButton {
     }
 }
 
-/// 选项、状态和统计随左栏宽度换行，列表保留自己的滚动视口。
 final class RegexPatternPanel: ToolSurface {
     let matches = RegexMatchList()
     private let input: ToolInputView
@@ -153,7 +151,6 @@ final class RegexPatternPanel: ToolSurface {
         matches.setLive(live)
     }
 
-    /// 窄窗口按实际状态行与诊断高度分配上栏，空列表把余量留给正文。
     func naturalHeight(width: CGFloat) -> CGFloat {
         let statusWidth = max(1, width - 13)
         let messageHeight = ceil(status.cell?.cellSize(forBounds: NSRect(
@@ -205,7 +202,6 @@ final class RegexPatternPanel: ToolSurface {
     }
 }
 
-/// 结果可能包含一万条匹配。列表仅实例化可见行，并按列宽刷新换行高度。
 final class RegexMatchList: ToolSurface, NSTableViewDataSource, NSTableViewDelegate {
     private let scroll = NSScrollView()
     private let table = NSTableView()
@@ -484,7 +480,6 @@ private final class RegexMatchRow: ToolSurface {
         return digits
     }
 
-    /// 按 UTF-8 字节快速估算单行视觉列宽（ASCII=1 列，非 ASCII 保守按 2 列）。
     private static func estimatedVisualColumns(_ text: String) -> Int {
         var columns = 0
         for byte in text.utf8 {
@@ -497,8 +492,6 @@ private final class RegexMatchRow: ToolSurface {
         return columns
     }
 
-    /// 零 CoreText / 零分配的等宽折行估算：O(文本字节长度)，
-    /// 精确处理 `\r\n`、独立 `\r`、`U+0085` (NEL)、`U+2028`/`U+2029` 与 `\t`（按 28pt tab stop ≈ 4 列计）。
     private static func estimatedWrappedLineCount(_ text: String, maxColumnsPerLine: Int) -> Int {
         let limit = max(1, maxColumnsPerLine)
         var lines = 1
@@ -509,15 +502,15 @@ private final class RegexMatchRow: ToolSurface {
             var i = 0
             while i < count {
                 let byte = bytes[i]
-                if byte == 0x0A { // \n
+                if byte == 0x0A {
                     lines += 1
                     currentLineColumns = 0
                     i += 1
-                } else if byte == 0x0D { // \r 或 \r\n
+                } else if byte == 0x0D {
                     lines += 1
                     currentLineColumns = 0
                     i += (i + 1 < count && bytes[i + 1] == 0x0A) ? 2 : 1
-                } else if byte == 0x09 { // \t 默认 tab stop ~28pt ≈ 4 个 12pt 等宽字符
+                } else if byte == 0x09 {
                     let tabColumns = 4 - (currentLineColumns % 4)
                     if currentLineColumns + tabColumns > limit, currentLineColumns > 0 {
                         lines += 1
@@ -535,18 +528,15 @@ private final class RegexMatchRow: ToolSurface {
                     }
                     i += 1
                 } else if byte == 0xC2, i + 1 < count, bytes[i + 1] == 0x85 {
-                    // U+0085 (NEL)
                     lines += 1
                     currentLineColumns = 0
                     i += 2
                 } else if byte == 0xE2, i + 2 < count, bytes[i + 1] == 0x80,
                           (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9) {
-                    // U+2028 (Line Separator) / U+2029 (Paragraph Separator)
                     lines += 1
                     currentLineColumns = 0
                     i += 3
                 } else if byte >= 0xC0 {
-                    // 非 ASCII 字符保守按 2 列估算
                     if currentLineColumns + 2 > limit, currentLineColumns > 0 {
                         lines += 1
                         currentLineColumns = 2
@@ -574,7 +564,6 @@ private final class RegexMatchRow: ToolSurface {
         let rowHeight = max(16, ceil(CGFloat(valueLines) * metrics.monoLabelLineHeight) + 2)
         if match.captures.isEmpty && match.groups.isEmpty { return 16 + rowHeight }
 
-        // 估算捕获组与命名组区域高度，彻底避免在 heightOfRow 扫描中构造富文本并调 CoreText。
         let detailsMaxCols = max(1, Int(floor(max(1, contentWidth - 4) / metrics.monoLabelAdvance)))
         let lineSpacing: CGFloat = 4
         var totalHeight: CGFloat = 0

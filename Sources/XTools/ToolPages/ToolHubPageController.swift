@@ -16,7 +16,6 @@ class ToolHubContent: ToolSurface {
     }
 }
 
-/// 工作区持有各段的数据，宿主只挂载当前分段的控件与观察者。
 class ToolHubPageController<Segment: HubSegmentIdentifier>: ToolPageController, ToolHubEntryReceiving {
     var entryHint: HubSegmentEntryHint?
     private let toolID: ToolID
@@ -59,7 +58,6 @@ class ToolHubPageController<Segment: HubSegmentIdentifier>: ToolPageController, 
         }
         selection.removeDuplicates().sink { [weak self] in self?.show($0) }.store(in: &observations)
         entryHint?.$request.compactMap { $0 }.sink { [weak self] request in
-            // Published 在写入前发送。下个主线程回合只处理仍有效、指向当前页的请求。
             guard let self, request.toolID == self.toolID else { return }
             Task { @MainActor [weak self] in self?.consumeEntryHint() }
         }.store(in: &observations)

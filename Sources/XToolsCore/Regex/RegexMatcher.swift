@@ -80,7 +80,6 @@ public enum RegexMatcher {
         public let statistics: Statistics
     }
 
-    /// Presentation units stay in Characters unless an engine endpoint splits a grapheme.
     public struct DisplayRange: Equatable, Sendable {
         public let start: Int
         public let end: Int
@@ -108,9 +107,7 @@ public enum RegexMatcher {
         public let end: Int
         public let captures: [Capture]
         public let groups: [Capture]
-        /// Exact engine range, including scalar boundaries inside a grapheme.
         public let utf16Range: NSRange?
-        /// True when a real engine endpoint lies inside a Swift Character.
         public let hasPartialCharacterBoundary: Bool
 
         public var displayRange: DisplayRange {
@@ -329,9 +326,6 @@ public enum RegexMatcher {
         matchedCharacterCount: 0
     )
 
-    /// UI / preset matching: unique non-whitespace flags, preferred `gimsx` order,
-    /// then any unknown flags in first-seen order. Does not throw — execution still
-    /// validates via `normalizeFlags(_:)`.
     public static func normalizeFlagsForUI(_ flags: String) -> String {
         let preferredOrder = Array("gimsx")
         let uniqueFlags = flags.reduce(into: [Character]()) { result, flag in
@@ -371,7 +365,6 @@ public enum RegexMatcher {
         let patternUTF16 = Array(pattern.utf16)
         let textUTF16 = Array(text.utf16)
 
-        // ICU retains the subject pointer, so every native operation must finish inside these scopes.
         return try patternUTF16.withUnsafeBufferPointer { patternBuffer in
             try textUTF16.withUnsafeBufferPointer { textBuffer in
                 var createStatus = U_ZERO_ERROR
@@ -430,7 +423,6 @@ public enum RegexMatcher {
                     totalStepLimit: budget.matchTimeLimit,
                     shouldCancel: cancelMatching
                 )
-                // 非 ASCII 文本：一次线性建表，后续每个捕获组的偏移换算走二分。
                 let boundaries = textUTF16.contains { $0 > 0x7F || $0 == 0x0D }
                     ? try UTF16BoundaryTable(of: text)
                     : nil
@@ -549,7 +541,6 @@ public enum RegexMatcher {
                                 value: fullMatch.value,
                                 index: fullMatch.start,
                                 end: fullMatch.end,
-                                // Keep scratch capacity for the next match without retaining it in the report.
                                 captures: captures.withUnsafeBufferPointer { Array($0) },
                                 groups: groups.withUnsafeBufferPointer { Array($0) },
                                 utf16Range: fullMatch.utf16Range,
@@ -568,10 +559,6 @@ public enum RegexMatcher {
         }
     }
 
-    /// Display offsets retain Swift Character-distance semantics: an interior
-    /// scalar boundary projects to the preceding grapheme boundary. Exact text
-    /// and native highlighting use the separate UTF-16 range, never this table.
-    /// One linear scan plus binary search avoids O(text × capture count) work.
     private struct UTF16BoundaryTable {
         let utf16Offsets: [Int]
 
@@ -624,7 +611,6 @@ public enum RegexMatcher {
         }
         let characterStart = boundaries?.characterOffset(atUTF16Offset: start) ?? start
         let characterEnd = boundaries?.characterOffset(atUTF16Offset: end) ?? end
-        // Reuse the two projected indices: exact endpoint checks require no new scan or search.
         let hasPartialCharacterBoundary: Bool
         if let boundaries {
             hasPartialCharacterBoundary = boundaries.utf16Offsets[characterStart] != start

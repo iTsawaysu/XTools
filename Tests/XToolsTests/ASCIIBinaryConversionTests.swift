@@ -5,17 +5,12 @@ import Testing
 struct ASCIIBinaryConversionTests {
     private struct ConversionProbeError: Error {}
 
-    // MARK: - Text to binary
-
     @Test func encodesTextAsEightBitBinary() {
-        // "A" is 0x41 = 0b01000001
         #expect(ASCIIBinaryConversion.textToBinary("A") == "01000001")
-        // "AB" -> two space-separated bytes
         #expect(ASCIIBinaryConversion.textToBinary("AB") == "01000001 01000010")
     }
 
     @Test func encodesMultibyteUTF8PerByte() {
-        // "é" is U+00E9 -> UTF-8 0xC3 0xA9 -> two 8-bit groups
         #expect(ASCIIBinaryConversion.textToBinary("é") == "11000011 10101001")
     }
 
@@ -27,8 +22,6 @@ struct ASCIIBinaryConversionTests {
         #expect(ASCIIBinaryConversion.textToBinary(" ") == "00100000")
         #expect(try ASCIIBinaryConversion.validatedTextToASCII(" ") == "32")
     }
-
-    // MARK: - Text to ASCII (decimal scalar values)
 
     @Test func encodesTextAsDecimalScalarValues() throws {
         #expect(try ASCIIBinaryConversion.validatedTextToASCII("A") == "65")
@@ -58,37 +51,29 @@ struct ASCIIBinaryConversionTests {
         #expect((try? ASCIIBinaryConversion.validatedASCIIToText("A")) == nil)
     }
 
-    // MARK: - Binary to text
-
     @Test func decodesBinaryBackToText() throws {
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("01000001") == "A")
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("01000001 01000010") == "AB")
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("0100000101000010") == "AB")
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("0100 0001 0100 0010") == "AB")
-        // 逗号与空白同为分隔符：与 ASCII 十进制方向（"65,66,67"）规则统一。
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("01000001,01000010") == "AB")
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("01000001, 01000010,01000011") == "ABC")
-        // Round-trips multibyte UTF-8.
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("11000011 10101001") == "é")
     }
 
     @Test func decodesWhitespaceOnlyInputToEmptyString() throws {
-        // No tokens -> empty byte array -> empty string (not nil).
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("") == "")
         #expect(try ASCIIBinaryConversion.validatedBinaryToText("   ") == "")
         #expect(try ASCIIBinaryConversion.validatedBinaryToText(" , , ") == "")
     }
 
     @Test func returnsNilForMalformedBinary() {
-        // Token not exactly 8 digits.
         #expect((try? ASCIIBinaryConversion.validatedBinaryToText("0100000")) == nil)
         #expect((try? ASCIIBinaryConversion.validatedBinaryToText("010000012")) == nil)
-        // Non-binary digit.
         #expect((try? ASCIIBinaryConversion.validatedBinaryToText("01000002")) == nil)
     }
 
     @Test func returnsNilForInvalidUTF8ByteSequence() {
-        // 0xFF (11111111) is not a valid standalone UTF-8 byte.
         #expect((try? ASCIIBinaryConversion.validatedBinaryToText("11111111")) == nil)
     }
 

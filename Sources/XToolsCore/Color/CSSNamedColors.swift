@@ -1,7 +1,5 @@
 import Foundation
 
-/// Values are stored as packed sRGB bytes so the parser has one auditable
-/// source for aliases such as gray/grey.
 public enum CSSNamedColors {
     public static var count: Int { packed.count }
 

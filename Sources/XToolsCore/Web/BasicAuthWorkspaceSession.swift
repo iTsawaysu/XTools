@@ -34,8 +34,6 @@ public struct BasicAuthWorkspaceSession: Equatable, Sendable {
         self.parseError = parseError
     }
 
-    // MARK: - Derived
-
     public var output: String {
         if username.isEmpty, password.isEmpty, generateHasImportedCredentials {
             return BasicAuthCodec.authorizationHeader(
@@ -71,8 +69,6 @@ public struct BasicAuthWorkspaceSession: Equatable, Sendable {
     public var hasAnyContent: Bool {
         hasGenerateContent || hasParseContent
     }
-
-    // MARK: - Orchestration
 
     public mutating func parse() {
         parseError = nil

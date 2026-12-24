@@ -3,7 +3,6 @@ import Testing
 
 struct ToolMetricsTests {
     @Test func controlHeightLadderStaysOrderedAndUnique() {
-        // v9 keeps 32pt as the primary-CTA exception to the general ladder.
         let ladder = [
             ToolMetrics.ControlHeight.icon24,
             ToolMetrics.ControlHeight.compact28,

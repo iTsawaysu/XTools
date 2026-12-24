@@ -50,8 +50,6 @@ protocol IndexTextFieldContentInsetConfiguring: AnyObject {
     var contentInsets: IndexTextFieldContentInsets { get set }
 }
 
-/// Owns a private undo stack so plain fields never resolve ⌘Z to the shared
-/// window undo manager — the use-after-free crash path (ADR-0022).
 final class IndexUndoIsolatedFieldEditor: NSTextView {
     private let boundedUndoManager = UndoManager()
     override var undoManager: UndoManager? { boundedUndoManager }
@@ -90,10 +88,6 @@ class IndexPaddedTextFieldCell: NSTextFieldCell, IndexTextFieldContentInsetConfi
         if let isolatedFieldEditor { return isolatedFieldEditor }
         let editor = IndexUndoIsolatedFieldEditor(frame: .zero)
         editor.isFieldEditor = true
-        // A field editor has undo registration off by default. Without this ⌘Z
-        // does nothing in the plain search fields, and the undo action falls
-        // through the responder chain to the shared window manager (the crash
-        // path). Enabling it keeps undo working and scoped to the private stack.
         editor.allowsUndo = true
         editor.drawsBackground = false
         editor.backgroundColor = NSColor.clear
@@ -103,8 +97,6 @@ class IndexPaddedTextFieldCell: NSTextFieldCell, IndexTextFieldContentInsetConfi
 
     func textFrame(forBounds bounds: NSRect) -> NSRect {
         let contentBounds = IndexTextFieldContentGeometry.contentBounds(in: bounds, insets: contentInsets)
-        // NSTextFieldCell.titleRect consults drawingRect internally. Keep
-        // drawingRect inherited; routing it back here would recurse forever.
         let baseRect = super.titleRect(forBounds: contentBounds)
         let lineHeight = min(baseRect.height, super.cellSize(forBounds: contentBounds).height)
         return IndexTextFieldContentGeometry.textFrame(
@@ -166,8 +158,6 @@ final class IndexPaddedSecureTextFieldCell: NSSecureTextFieldCell, IndexTextFiel
 
     func textFrame(forBounds bounds: NSRect) -> NSRect {
         let contentBounds = IndexTextFieldContentGeometry.contentBounds(in: bounds, insets: contentInsets)
-        // See the plain cell above: drawingRect must remain inherited because
-        // AppKit's titleRect implementation calls it internally.
         let baseRect = super.titleRect(forBounds: contentBounds)
         let lineHeight = min(baseRect.height, super.cellSize(forBounds: contentBounds).height)
         return IndexTextFieldContentGeometry.textFrame(
@@ -232,8 +222,6 @@ class IndexPaddedTextField: NSTextField {
     }
 
     func setStringFromExternalBinding(_ newValue: String) {
-        // NSTextField 替换正在编辑的文本时会重置撤销管理器的注册状态。
-        // 以替换后的文本为新基线，避免重复启用注册。
         stringValue = newValue
         (cell as? IndexPaddedTextFieldCell)?.isolatedUndoManager?.removeAllActions()
     }
@@ -245,10 +233,6 @@ class IndexPaddedTextField: NSTextField {
 }
 
 final class IndexPaddedSecureTextField: NSSecureTextField {
-    /// Secure text fields use AppKit's shared `NSSecureTextView` field editor.
-    /// Keep the undo history with this field instance instead of allowing the
-    /// editor to resolve through the window responder chain. The field owns
-    /// this manager for exactly as long as its binding/identity does.
     private let secureUndoManager = UndoManager()
 
     override class var cellClass: AnyClass? {
@@ -256,18 +240,11 @@ final class IndexPaddedSecureTextField: NSSecureTextField {
         set {}
     }
 
-    /// AppKit asks the secure field (the system editor's delegate) for its
-    /// undo manager. Keep the official NSTextViewDelegate hook so the secure
-    /// editor remains the system implementation and all existing secure-field
-    /// behavior stays intact.
     @objc(undoManagerForTextView:)
     func undoManager(for view: NSTextView) -> UndoManager? {
         secureUndoManager
     }
 
-    /// Programmatic binding replacement is a new text baseline. Clearing both
-    /// directions prevents an old secure editor action from targeting ranges
-    /// in the previous value when this field is focused again.
     func setStringFromExternalBinding(_ newValue: String) {
         secureUndoManager.disableUndoRegistration()
         defer {

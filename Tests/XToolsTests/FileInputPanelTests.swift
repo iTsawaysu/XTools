@@ -144,7 +144,6 @@ struct FileInputPanelTests {
             _ = try await task.value
             Issue.record("Expected the cancelled selection task to throw CancellationError")
         } catch is CancellationError {
-            // Expected cancellation is silent at the workflow boundary.
         } catch {
             Issue.record("Unexpected failure: \(error)")
         }
@@ -245,7 +244,6 @@ struct FileInputPanelTests {
             _ = try await firstTask.value
             Issue.record("Expected rebinding to cancel the old window request")
         } catch is CancellationError {
-            // Expected.
         } catch {
             Issue.record("Unexpected failure: \(error)")
         }
@@ -286,7 +284,6 @@ struct FileInputPanelTests {
 
         #expect(try await task.value == [first, second])
 
-        // 单选请求在多选结果数组上取 first，语义与既有 selectFile 一致。
         let singleTask = Task { @MainActor in
             try await coordinator.selectFile(
                 FileInputPanelRequest(allowedContentTypes: [.png], allowsMultipleSelection: true)
@@ -299,7 +296,6 @@ struct FileInputPanelTests {
         backend.completeLatest(with: .selected([second, first]))
         #expect(try await singleTask.value == second)
 
-        // 多选请求与单选共用互斥管线：活动请求未完成时立即拒绝。
         let pendingTask = Task { @MainActor in
             try await coordinator.selectFiles(FileInputPanelRequest(allowedContentTypes: [.png]))
         }
@@ -397,8 +393,6 @@ private final class FakeFileInputPanelBackend: FileInputPanelBackend {
     }
 }
 
-// MARK: - Challenger M2 并入：PanelRequestBox（Shared/PanelRequestBox.swift 的唯一测试覆盖）
-
 @MainActor
 struct PanelRequestBoxTests {
     @Test func panelRequestBoxRapidRequestsPermitOnlySingleInFlightTask() async {
@@ -406,7 +400,6 @@ struct PanelRequestBoxTests {
         let callCounter = TestLockedCounter(initialValue: 0)
         let signal = TestAsyncSignal()
 
-        // Start first in-flight request
         let task1 = box.request(
             {
                 callCounter.increment()
@@ -420,7 +413,6 @@ struct PanelRequestBoxTests {
         #expect(box.hasActiveRequest)
         #expect(box.task != nil)
 
-        // Rapidly fire 50 subsequent requests while task 1 is in-flight
         var tasks: [Task<Void, Never>] = []
         for _ in 0..<50 {
             let t = box.request(
@@ -434,21 +426,17 @@ struct PanelRequestBoxTests {
             tasks.append(t)
         }
 
-        // All returned tasks must match task1
         for t in tasks {
             #expect(t == task1)
         }
 
-        // Let task1 finish
         await signal.signal()
         await task1.value
 
-        // Only the first action ran
         #expect(callCounter.count == 1)
         #expect(!box.hasActiveRequest)
         #expect(box.task == nil)
 
-        // Now a new request can be started successfully
         var secondResult: String?
         let task2 = box.request(
             {
@@ -482,23 +470,19 @@ struct PanelRequestBoxTests {
 
         #expect(box.hasActiveRequest)
 
-        // Explicitly cancel the box while request is in-flight
         box.cancel()
 
         #expect(!box.hasActiveRequest)
         #expect(box.task == nil)
 
-        // Unblock action
         await signal.signal()
         await task.value
 
-        // Neither callback should fire
         #expect(!successFired)
         #expect(!errorFired)
     }
 
     @Test func panelRequestBoxErrorDiagnosticsMapping() async {
-        // 1. windowUnavailable
         let box1 = PanelRequestBox()
         var receivedError1: String?
         let t1 = box1.request(
@@ -509,7 +493,6 @@ struct PanelRequestBoxTests {
         await t1.value
         #expect(receivedError1 == "暂时无法打开文件选择器。")
 
-        // 2. requestInProgress
         let box2 = PanelRequestBox()
         var receivedError2: String?
         let t2 = box2.request(
@@ -520,7 +503,6 @@ struct PanelRequestBoxTests {
         await t2.value
         #expect(receivedError2 == "已有文件选择器正在打开。")
 
-        // 3. invalidSelection
         let box3 = PanelRequestBox()
         var receivedError3: String?
         let t3 = box3.request(
@@ -531,7 +513,6 @@ struct PanelRequestBoxTests {
         await t3.value
         #expect(receivedError3 == "没有取得可用的文件。")
 
-        // 4. Arbitrary unknown error falls back to standard message
         struct RandomFailure: Error {}
         let box4 = PanelRequestBox()
         var receivedError4: String?

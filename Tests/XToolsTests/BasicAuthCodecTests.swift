@@ -31,8 +31,7 @@ struct BasicAuthCodecTests {
     }
 
     @Test func parsesUnpaddedAndBase64URLTokens() throws {
-        // 网关/openssl 输出的 token 常不带填充，或用 base64url 字母表（-_）。
-        let standard = Base64Conversion.encode("us?er:pass") // dXM/ZXI6cGFzcw==（含 '/'）
+        let standard = Base64Conversion.encode("us?er:pass")
         #expect(standard.contains("/") && standard.hasSuffix("=="))
 
         let unpadded = standard.replacingOccurrences(of: "=", with: "")

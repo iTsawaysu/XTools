@@ -1,6 +1,5 @@
 import Foundation
 
-/// Shared Base64 helpers for text, binary data, Data URLs, and Base64URL segments.
 public enum Base64Conversion {
     public enum ConversionError: LocalizedError, Equatable {
         case invalidBase64
@@ -303,7 +302,6 @@ public enum Base64Conversion {
                 fileExtension: BinarySignatures.fileExtension(for: match)
             )
         case .zip, .gzip:
-            // Base64 file helper historically only sniffs image/PDF payloads.
             return nil
         }
     }
@@ -457,7 +455,6 @@ public enum Base64Conversion {
         }
     }
 
-    // -1: 非法 ASCII, -2: ASCII 空白, -3: '=' padding, -4: 非 ASCII (>=0x80，走 Unicode 空白慢路径), 0...63: Base64 值
     private static let flexibleDecodeTable: [Int8] = {
         var table = [Int8](repeating: -1, count: 256)
         for i in 0..<26 { table[Int(UInt8(ascii: "A")) + i] = Int8(i) }
@@ -467,12 +464,12 @@ public enum Base64Conversion {
         table[Int(UInt8(ascii: "-"))] = 62
         table[Int(UInt8(ascii: "/"))] = 63
         table[Int(UInt8(ascii: "_"))] = 63
-        table[0x09] = -2 // \t
-        table[0x0A] = -2 // \n
-        table[0x0B] = -2 // \v
-        table[0x0C] = -2 // \f
-        table[0x0D] = -2 // \r
-        table[0x20] = -2 // space
+        table[0x09] = -2
+        table[0x0A] = -2
+        table[0x0B] = -2
+        table[0x0C] = -2
+        table[0x0D] = -2
+        table[0x20] = -2
         table[Int(UInt8(ascii: "="))] = -3
         for byte in 0x80...0xFF { table[byte] = -4 }
         return table
@@ -521,7 +518,6 @@ public enum Base64Conversion {
 
                 while i < end {
                     if !sawPadding && rem == 0 {
-                        // 热路径：每次直接将 4 个 Base64 字节打包为 3 个原始字节，单条件分支。
                         while i + 4 <= end && outIdx + 3 <= maxOut {
                             let v0 = Int32(table[Int(bytes[i])])
                             let v1 = Int32(table[Int(bytes[i + 1])])

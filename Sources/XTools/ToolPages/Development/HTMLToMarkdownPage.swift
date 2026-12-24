@@ -12,8 +12,6 @@ final class HTMLToMarkdownToolWorkspaceModel: ObservableObject {
 
     let session = HTMLToMarkdownSession()
 
-    /// Renders the Markdown output through the Clay preview theme; the
-    /// monospaced source view stays one toggle away. Persisted per tool.
     @Published var showsRenderedPreview: Bool {
         didSet {
             guard showsRenderedPreview != oldValue else { return }

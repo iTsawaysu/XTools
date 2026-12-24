@@ -30,7 +30,6 @@ struct XMLFormattingTests {
         )
     }
 
-
     @Test func minifiesXML() throws {
         let input = """
         <root>
@@ -314,7 +313,6 @@ struct XMLFormattingTests {
 
         #expect(diagnostic.message == "CDATA 区域没有闭合")
         #expect(diagnostic.line == 1)
-        // <root> 占 6 列，诊断应指向 CDATA 起始的 "<"（第 7 列）。
         #expect(diagnostic.column == 7)
         #expect(diagnostic.suggestion == "补上 CDATA 结尾的 ]]>。")
     }
@@ -333,8 +331,6 @@ struct XMLFormattingTests {
 
         #expect(diagnostic.message == "CDATA 区域没有闭合")
         #expect(diagnostic.line == 1)
-        // 前一个 CDATA 已闭合；诊断必须指向最后一个（未闭合的）CDATA，
-        // 而不是被第一个的 ]]> 误判为已闭合。
         #expect(diagnostic.column == 25)
     }
 
@@ -500,20 +496,14 @@ struct XMLFormattingTests {
         #expect(try XMLFormatting.minify(input) == expected)
     }
 
-    // MARK: - Nesting depth guard
-
-    /// 缩进渲染是递归的且每层都会序列化整棵子树，过深的文档会让进程栈溢出崩溃
-    /// （实测约 160 层即 signal 10）。这道守卫必须在进入渲染前拦住它。
     @Test func deeplyNestedDocumentsAreRejectedInsteadOfCrashing() throws {
         func nested(_ depth: Int) -> String {
             String(repeating: "<a>", count: depth) + String(repeating: "</a>", count: depth)
         }
 
-        // 恰好等于上限仍然可以格式化。
         let atLimit = try XMLFormatting.format(nested(XMLFormatting.maximumNestingDepth))
         #expect(atLimit.contains("<a>"), Comment(rawValue: atLimit))
 
-        // 超过上限给出可定位的诊断，而不是崩溃。
         for depth in [XMLFormatting.maximumNestingDepth + 1, 200, 2000] {
             let error = #expect(throws: (any Error).self) {
                 _ = try XMLFormatting.format(nested(depth))
@@ -528,14 +518,12 @@ struct XMLFormattingTests {
             ToolDiagnosticContract.expectFactual(diagnostic.message)
         }
 
-        // minify 走同一条渲染路径，也必须被拦住。
         let minifyError = #expect(throws: (any Error).self) {
             _ = try XMLFormatting.minify(nested(2000))
         }
         #expect(minifyError != nil)
     }
 
-    /// 深度统计用显式栈，且要跨过注释/CDATA 里的尖括号，不能把文本当成嵌套。
     @Test func depthGuardCountsOnlyElementNesting() throws {
         let withCommentNoise = """
         <root><!-- <a><a><a><a> --><b>text</b></root>

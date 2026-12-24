@@ -15,12 +15,12 @@ struct DeviceInfoFormatterTests {
 
     @Test func formatsUptimeHours() {
         let formatted = DeviceInfoFormatter.formatUptime(7380)
-        #expect(formatted == "2 小时 3 分钟") // drops seconds
+        #expect(formatted == "2 小时 3 分钟")
     }
 
     @Test func formatsUptimeDays() {
         let formatted = DeviceInfoFormatter.formatUptime(90061)
-        #expect(formatted == "1 天 1 小时") // drops minutes
+        #expect(formatted == "1 天 1 小时")
     }
 
     @Test func formatsZeroUptime() {

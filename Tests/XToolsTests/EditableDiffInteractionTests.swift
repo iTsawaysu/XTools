@@ -6,8 +6,6 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct EditableDiffInteractionTests {
-    /// Mirrors the canonical display form the production diff pipeline renders
-    /// (sorted keys, 2-space indent), built from public formatting API.
     private func canonicalDisplayText(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -27,7 +25,6 @@ struct EditableDiffInteractionTests {
         let viewport = try #require(editor.enclosingScrollView)
         let originalFrame = viewport.convert(viewport.bounds, to: hosting)
 
-        // The toolbar is 44pt; only the normal 8pt pane inset may follow it.
         let topInset = hosting.isFlipped ? originalFrame.minY : hosting.bounds.maxY - originalFrame.maxY
         #expect(abs(topInset - 52) < 0.5, "No diff diagnostic must leave no reserved status row")
 
@@ -883,9 +880,6 @@ struct EditableDiffInteractionTests {
             foldUnchanged: false
         )
 
-        // Fresh JSON computation: canonical text and decorations appear
-        // immediately on both sides — including the active right editor —
-        // without requiring the user to click away.
         #expect(leftTextView.string == leftDisplay)
         #expect(rightTextView.string == rightDisplay)
         #expect(hasTemporaryBackground(in: leftTextView))
@@ -944,7 +938,6 @@ struct EditableDiffInteractionTests {
         rightTextView.string = rightSource
         #expect(window.makeFirstResponder(rightTextView))
 
-        // First call establishes the latest display text.
         coordinator.update(
             left: leftDisplay,
             right: rightDisplay,
@@ -953,11 +946,8 @@ struct EditableDiffInteractionTests {
             foldUnchanged: false
         )
 
-        // Simulate the user editing the right side, reverting to raw source.
         rightTextView.string = rightSource
 
-        // Second update with SAME display text is NOT fresh, so the active
-        // editor keeps the user's raw draft.
         coordinator.update(
             left: leftDisplay,
             right: rightDisplay,
@@ -967,7 +957,6 @@ struct EditableDiffInteractionTests {
         )
         #expect(rightTextView.string == rightSource)
 
-        // textDidEndEditing fallback still reconciles the active editor.
         coordinator.textDidEndEditing(Notification(name: NSText.didEndEditingNotification, object: rightTextView))
         #expect(rightTextView.string == rightDisplay)
         #expect(hasTemporaryBackground(in: leftTextView))
@@ -1095,11 +1084,9 @@ private final class MutableStringValue {
     }
 }
 
-/// 通过真实辅助功能树定位并触发原生按钮。
 @MainActor
 private struct DiffAccessibilityProbeElement {
     let object: NSObject
-    // Objective-C optional protocol dispatch requires an untyped receiver.
     private var dynamic: AnyObject { object }
 
     var role: String? { dynamic.accessibilityRole?()?.rawValue }

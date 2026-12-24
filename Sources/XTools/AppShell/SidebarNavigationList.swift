@@ -107,7 +107,6 @@ final class SidebarContentView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // 侧栏依靠 sidebarBackground 与主画布自然分层，不额外绘制四周细分割线与彩色图标盒。
         _ = dirtyRect
     }
 

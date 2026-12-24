@@ -1,7 +1,6 @@
 import Foundation
 
 extension KeycodeMapper {
-    /// 非打印键的友好名称（macOS 虚拟键码 → 名称）。
     static let specialKeyNames: [UInt16: String] = [
         0x0A: "ISO Section", 0x24: "Return", 0x30: "Tab", 0x31: "Space", 0x33: "Backspace",
         0x35: "Escape", 0x36: "Command (右)", 0x39: "CapsLock", 0x4C: "Enter (小键盘)",
@@ -17,7 +16,6 @@ extension KeycodeMapper {
         0x66: "Eisu (JIS)", 0x68: "Kana (JIS)", 0x6E: "Menu", 0x72: "Help",
     ]
 
-    /// macOS 虚拟键码 → JavaScript `event.keyCode`。
     static let jsKeyCodeMap: [UInt16: Int] = [
         0x00: 65, 0x01: 83, 0x02: 68, 0x03: 70, 0x04: 72, 0x05: 71, 0x06: 90,
         0x07: 88, 0x08: 67, 0x09: 86, 0x0B: 66, 0x0C: 81, 0x0D: 87, 0x0E: 69,
@@ -37,7 +35,6 @@ extension KeycodeMapper {
         0x78: 113, 0x79: 34, 0x7A: 112, 0x7B: 37, 0x7C: 39, 0x7D: 40, 0x7E: 38,
     ]
 
-    /// macOS 虚拟键码 → 标准 Web `KeyboardEvent.key` 特殊键名。
     static let webKeyNames: [UInt16: String] = [
         0x24: "Enter", 0x30: "Tab", 0x31: " ", 0x33: "Backspace",
         0x35: "Escape", 0x39: "CapsLock", 0x4C: "Enter",
@@ -52,7 +49,6 @@ extension KeycodeMapper {
         0x69: "F13", 0x6A: "F16", 0x6B: "F14", 0x6E: "ContextMenu", 0x71: "F15",
     ]
 
-    /// macOS 虚拟键码 → 标准 Web `KeyboardEvent.code` 物理键位。
     static let webCodeMap: [UInt16: String] = [
         0x00: "KeyA", 0x01: "KeyS", 0x02: "KeyD", 0x03: "KeyF", 0x04: "KeyH", 0x05: "KeyG",
         0x06: "KeyZ", 0x07: "KeyX", 0x08: "KeyC", 0x09: "KeyV", 0x0B: "KeyB", 0x0C: "KeyQ",

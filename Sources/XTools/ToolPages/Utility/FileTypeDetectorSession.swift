@@ -199,7 +199,6 @@ final class FileTypeDetectorSession: ObservableObject {
         isInspecting = false
     }
 
-
     private func cancelInspection() {
         workGate.invalidate()
         isInspecting = false

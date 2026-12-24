@@ -16,7 +16,6 @@ struct NativeKeyboardPageTests {
         page.pasteboard = board
         page.reduceMotion = true
         let frame = NSRect(x: 0, y: 0, width: 740, height: 588)
-        // 使用非激活面板，让后台测试也能收到真实的键窗口通知。
         let window = NSPanel(contentRect: frame, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         page.view.frame = frame

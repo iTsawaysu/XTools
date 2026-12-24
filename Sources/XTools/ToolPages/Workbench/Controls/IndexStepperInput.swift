@@ -1,6 +1,5 @@
 import AppKit
 
-/// 仅允许步进，不把数量加入文本输入和焦点恢复链路。
 final class IndexStepperInput: ToolSurface {
     private let range: ClosedRange<Int>
     private let change: (Int) -> Void

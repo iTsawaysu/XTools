@@ -10,23 +10,19 @@ struct IntegerBaseConverterTests {
         #expect(IntegerBaseConverter.conversions(input: input, fromBase: base) == nil)
     }
 
-    // MARK: - Successful conversions
-
     @Test func convertsDecimalToAllBases() {
         let result = IntegerBaseConverter.conversions(input: "255", fromBase: 10)
         #expect(result?.binary == "11111111")
         #expect(result?.octal == "377")
         #expect(result?.decimal == "255")
-        #expect(result?.hex == "FF") // upper-cased to match display
+        #expect(result?.hex == "FF")
     }
 
     @Test func convertsFromNonDecimalSourceBase() {
-        // hex FF -> 255 in every representation
         let fromHex = IntegerBaseConverter.conversions(input: "FF", fromBase: 16)
         #expect(fromHex?.decimal == "255")
         #expect(fromHex?.binary == "11111111")
 
-        // binary 1010 -> 10
         let fromBinary = IntegerBaseConverter.conversions(input: "1010", fromBase: 2)
         #expect(fromBinary?.decimal == "10")
         #expect(fromBinary?.hex == "A")
@@ -62,19 +58,14 @@ struct IntegerBaseConverterTests {
         #expect(IntegerBaseConverter.conversions(input: "-0", fromBase: 10)?.decimal == "0")
     }
 
-    // MARK: - Nil results
-
     @Test func returnsNilForEmptyInput() {
         #expect(IntegerBaseConverter.conversions(input: "", fromBase: 10) == nil)
         #expect(IntegerBaseConverter.conversions(input: "   ", fromBase: 10) == nil)
     }
 
     @Test func returnsNilForDigitsOutsideSourceRadix() {
-        // "9" is not a valid binary digit
         #expect(IntegerBaseConverter.conversions(input: "9", fromBase: 2) == nil)
-        // "G" is not a valid hex digit
         #expect(IntegerBaseConverter.conversions(input: "G", fromBase: 16) == nil)
-        // "abc" is not decimal
         #expect(IntegerBaseConverter.conversions(input: "abc", fromBase: 10) == nil)
     }
 
@@ -136,7 +127,6 @@ struct IntegerBaseConverterTests {
 
 struct IntegerBaseConverterBoundaryTests {
     @Test func zeroFilledChunksSurviveEveryBaseAndSign() throws {
-        // -(2^108 + 1)，跨越多个全零块。
         let expected = IntegerBaseConverter.Conversions(
             binary: "-1" + String(repeating: "0", count: 107) + "1",
             octal: "-1" + String(repeating: "0", count: 35) + "1",

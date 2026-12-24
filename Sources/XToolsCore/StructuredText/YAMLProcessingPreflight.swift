@@ -1,10 +1,6 @@
 import Foundation
-// Yams exposes only recursive composition publicly. Its existing CYaml module
-// supplies the public libyaml event API needed to bound work before composition.
 internal import CYaml
 
-/// Uses the same libyaml event grammar as Yams, before Yams recursively composes
-/// nodes. It neither guesses YAML structure from indentation nor expands aliases.
 enum YAMLProcessingPreflight {
     static let maximumDepth = 64
     static let maximumKeyNodes = 1_000_000
@@ -45,8 +41,6 @@ enum YAMLProcessingPreflight {
             var mappingKeyBytes = 0
             var expandedTagBytes = 0
             let clampedIndent = max(2, min(indent, 9))
-            // Token contents, tags and directives are bounded by the source. Each
-            // event adds structural punctuation/indent; scalars add escaped bytes.
             summary.outputUpperBound = inputBytes.count
             let reader = InputReader(base: inputBytes.baseAddress, count: inputBytes.count)
             defer { withExtendedLifetime(reader) {} }
@@ -63,8 +57,6 @@ enum YAMLProcessingPreflight {
                 var event = yaml_event_t()
                 guard yaml_parser_parse(&parser, &event) != 0 else {
                     if let interruption = reader.interruption { throw interruption }
-                    // Let Yams translate malformed syntax using the existing
-                    // error/mark/context contract. No unsafe tree was built here.
                     return summary
                 }
                 defer { yaml_event_delete(&event) }
@@ -99,7 +91,6 @@ enum YAMLProcessingPreflight {
                     let scalarLen = event.data.scalar.length
                     completed = Shape(hashBytes: scalarLen + tagBytes)
                     anchor = string(event.data.scalar.anchor)
-                    // 直接在 libyaml UTF-8 缓冲上核算输出上界，避免为每个标量分配 Swift String。
                     if scalarLen > 0, let ptr = event.data.scalar.value {
                         let newlineCharge = 2 + (stack.count + 1) * clampedIndent
                         summary.outputUpperBound += try scalarOutputUpperBound(
@@ -119,9 +110,6 @@ enum YAMLProcessingPreflight {
                 }
                 summary.outputUpperBound += 16 + (stack.count + 1) * clampedIndent
                 if let completed {
-                    // Node-only consumers retain shared value aliases. Yams.load
-                    // constructs Any recursively, so its entire expanded tree
-                    // (including ignored x- fields) needs a separate cost gate.
                     if constructsValues {
                         guard completed.nodes <= maximumKeyNodes,
                               completed.hashBytes <= maximumKeyBytes else {
@@ -132,9 +120,6 @@ enum YAMLProcessingPreflight {
                     if let anchor { anchors[anchor] = completed }
                     if !stack.isEmpty {
                         let index = stack.count - 1
-                        // Yams hashes mapping keys recursively for duplicate-key
-                        // validation. Shared aliases in values are not expanded
-                        // and must not be rejected merely for large reuse counts.
                         if stack[index].mapping, stack[index].children.isMultiple(of: 2) {
                             guard completed.nodes <= maximumKeyNodes - mappingKeyNodes,
                                   completed.hashBytes <= maximumKeyBytes - mappingKeyBytes else {
@@ -203,7 +188,6 @@ enum YAMLProcessingPreflight {
                     i += 1
                 }
             } else {
-                // 非法 UTF-8 字节经解码替换为 U+FFFD，按 0xFFFF 内 6 字节计。
                 total += 6
                 i += 1
             }
@@ -241,7 +225,7 @@ enum YAMLProcessingPreflight {
     }
 
     private static func hashTagBytes(_ tag: UnsafePointer<UInt8>?) -> Int {
-        guard let tag else { return 32 } // longest built-in resolved tag fits
+        guard let tag else { return 32 }
         return max(32, Int(strlen(UnsafeRawPointer(tag).assumingMemoryBound(to: CChar.self))))
     }
 

@@ -77,7 +77,6 @@ public struct FileTypeReport: Equatable, Sendable {
 
 public enum FileTypeDetector {
     public static let leadingByteLimit = 64
-    // Allow a UTF-8 scalar that starts in the sample to finish.
     public static let leadingByteReadLimit = leadingByteLimit + 3
 
     public enum InspectionIssue: LocalizedError, Equatable {

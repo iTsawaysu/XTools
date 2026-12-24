@@ -10,7 +10,6 @@ enum DiffExecutionResultState: Equatable {
 }
 
 @MainActor
-/// Cooperative cancellation of long LCS work survives session deallocation.
 final class DiffExecutionSession: ObservableObject {
     @Published private(set) var binding: DiffExecutionBinding
     @Published private(set) var isRunning = false
@@ -25,9 +24,6 @@ final class DiffExecutionSession: ObservableObject {
     init(binding: DiffExecutionBinding = DiffExecutionBinding()) {
         self.binding = binding
         self.resultState = binding == DiffExecutionBinding() ? .empty : .current
-        // Latest-wins: newer diffs cancel superseded in-flight LCS work; the
-        // core keeps publish generation-gated so a late completion can never
-        // overwrite a newer binding.
         self.execution = SupersedingExecutionSession(cancelInFlight: true)
     }
 

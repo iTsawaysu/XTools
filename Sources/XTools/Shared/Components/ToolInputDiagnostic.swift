@@ -1,6 +1,5 @@
 import AppKit
 
-/// 复用工作台的诊断摘要和复制内容。诊断有固定的内联位置，只通过读屏补充播报。
 final class ToolInputDiagnostic: ToolSurface {
     static let height: CGFloat = 36
     private let icon = NSImageView()
@@ -91,7 +90,6 @@ final class ToolInputDiagnostic: ToolSurface {
     }
 }
 
-/// 在面板内统一显示输入错误，保留各编辑器自身的焦点环。
 class ToolDiagnosticPanelContent: ToolSurface {
     private var diagnostic: ToolInputDiagnostic?
     private var error: String?

@@ -1,20 +1,11 @@
 import AppKit
 import XToolsCore
 
-// MARK: - Editor line-number gutter
-
 enum IndexEditorLineNumberGutter {
-    /// Number column (34, right-aligned) plus the gap before the separator.
     static let width: CGFloat = 44
 }
 
 @MainActor
-/// Shared chrome for line-number columns: flipped coordinates, hit-test
-/// transparency, the arrow cursor, the trailing hairline, and right-aligned
-/// monospaced label attributes. Subclasses own their line enumeration
-/// (TextKit 1 fragments vs TextKit 2 line blocks) and status coloring — the
-/// bounded TextKit 2 viewport must never reach a legacy layout manager, so
-/// enumeration never lives here.
 class IndexLineNumberColumnView: NSView {
     override var isFlipped: Bool { true }
 
@@ -22,20 +13,16 @@ class IndexLineNumberColumnView: NSView {
         nil
     }
 
-    /// The number column is chrome, not selectable content: keep the arrow
-    /// cursor over it even though the column stays hit-test transparent.
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)
     }
 
-    /// Trailing hairline separating the number column from the text viewport.
     func drawTrailingHairline() {
         let hairline = NSRect(x: bounds.width - 0.5, y: 0, width: 0.5, height: bounds.height)
         ToolPalette.border.setFill()
         NSBezierPath(rect: hairline).fill()
     }
 
-    /// Right-aligned monospaced attributes shared by line-number labels.
     static func labelAttributes(color: NSColor) -> [NSAttributedString.Key: Any] {
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.alignment = .right
@@ -47,13 +34,6 @@ class IndexLineNumberColumnView: NSView {
     }
 }
 
-/// Draws logical line numbers for a measured-content editor as an overlay
-/// pinned to the owning scroll view (prototype v3 code-editor gutter).
-///
-/// Only visible line fragments are projected, and each logical line draws its
-/// number once at its first visual fragment, so wrapped lines stay aligned
-/// with the editor. The overlay is presentation-only: hit-test transparent,
-/// decorative for accessibility, and never touches text storage.
 final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
     static let numberColumnWidth: CGFloat = 34
 
@@ -116,9 +96,6 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
         guard window != nil, let scrollView else { return }
         let contentView = scrollView.contentView
 
-        // The scroll view is frame-managed and does not autoresize foreign
-        // subviews up from a zero frame; sync once the window has laid out so
-        // the first display pass has real geometry.
         DispatchQueue.main.async { [weak self] in
             self?.syncFrameWithScrollView()
         }
@@ -133,9 +110,6 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
                 self?.needsDisplay = true
             }
         }
-        // Bounds notifications pause during live scrolling; the live-scroll
-        // notification keeps the gutter tracking while dragging the scroller.
-        // Selector observers deregister at dealloc, so install only once.
         if !didInstallLiveScrollObserver {
             didInstallLiveScrollObserver = true
             NotificationCenter.default.addObserver(
@@ -162,7 +136,6 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
         }
     }
 
-    /// 常规编辑已由 `didProcessEditing` 增量同步；若底层 `textStorage` 实例被替换则重新绑定并置脏。
     func refresh() {
         bindStorageObserverIfNeeded()
         needsDisplay = true
@@ -170,7 +143,6 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
 
     private func applyIncrementalEdit(editedRange: NSRange, changeInLength: Int, storage: NSTextStorage) {
         let totalLength = storage.length
-        // 整文档替换或尚未初始化时走一次性连续 UTF-16 快速重建。
         if newlineOffsetsDirty || editedRange.location == NSNotFound || editedRange.length > max(4_096, totalLength / 4) {
             newlineOffsetsDirty = true
             needsDisplay = true
@@ -181,13 +153,11 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
         let oldLength = max(0, editedRange.length - changeInLength)
         let oldStart = editedRange.location
         let oldEnd = oldStart + oldLength
-        // 为正确处理跨编辑边界被拆开或拼接的 "\r\n"，左右各扩展 1 个 UTF-16 单元重扫。
         let scanOldStart = max(0, oldStart - 1)
         let scanOldEnd = min(totalLength - changeInLength, oldEnd + 1)
         let scanNewStart = scanOldStart
         let scanNewEnd = min(totalLength, editedRange.location + editedRange.length + 1)
 
-        // 二分定位旧偏移表中落在 [scanOldStart, scanOldEnd) 内的区间。
         let removeFrom = lowerBound(in: newlineOffsets, target: scanOldStart)
         let removeTo = lowerBound(in: newlineOffsets, target: scanOldEnd)
 
@@ -216,9 +186,6 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
         return low
     }
 
-    /// The scroll view is frame-managed (no Auto Layout), so the gutter keeps
-    /// its own frame in sync at draw time; autoresizing covers live resizes
-    /// between draws.
     private func syncFrameWithScrollView() {
         guard let scrollView, scrollView.bounds.height > 0 else { return }
         let target = NSRect(
@@ -311,8 +278,6 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
         )
     }
 
-    /// TextKit's terminal empty line has no glyphs to enumerate. Its native
-    /// extra fragment also owns the diagnostic at EOF after a newline.
     func terminalLineNumberFragment() -> (line: Int, rect: NSRect)? {
         guard let textView, let manager = textView.layoutManager,
               let container = textView.textContainer,
@@ -330,8 +295,6 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
         newlineOffsetsDirty = false
     }
 
-    /// 分块连续 UTF-16 扫描换行符（精确兼容 `\n`、`\r`、`\r\n`、`U+0085`、`U+2028`、`U+2029`），
-    /// 替代十万次 ObjC `getLineStart` 调用，速度提升 ~10x。
     private static func scanNewlineOffsets(in nsText: NSString, start: Int, end: Int) -> [Int] {
         guard start < end else { return [] }
         let span = end - start
@@ -350,7 +313,6 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
                 if ch == 0x000A || ch == 0x0085 || ch == 0x2028 || ch == 0x2029 {
                     offsets.append(cursor + i)
                 } else if ch == 0x000D {
-                    // "\r\n" 视为单个换行，行末偏移落在 '\n' 处（与 NSString.getLineStart 一致）。
                     let nextPos = cursor + i + 1
                     let followedByLF: Bool
                     if i + 1 < count {
@@ -392,4 +354,3 @@ final class IndexEditorLineNumberGutterView: IndexLineNumberColumnView {
         return low + 1
     }
 }
-

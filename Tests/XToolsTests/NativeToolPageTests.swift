@@ -114,7 +114,6 @@ struct NativeToolPageTests {
         #expect(!editor.isAutomaticDashSubstitutionEnabled)
         editor.insertText("404", replacementRange: NSRange(location: 0, length: 0))
         try await waitUntil { model.query == "404" }
-        // 410 Gone 的说明同样提到了 404，搜索按完整描述匹配。
         try #require(table.numberOfRows == 2)
         let matches = try (0..<2).map { row in
             let view = try #require(table.view(atColumn: 0, row: row, makeIfNecessary: true))

@@ -2,7 +2,6 @@ import Combine
 import XToolsCore
 import Foundation
 
-/// A nil result means the request was cancelled before a coherent batch was ready.
 typealias HashDigestOperation = @Sendable (
     _ bytes: [UInt8],
     _ shouldCancel: @escaping @Sendable () -> Bool
@@ -31,8 +30,6 @@ final class HashTextToolWorkspaceModel: ObservableObject {
         }
     }
 
-    /// Raw bytes remain independent of the selected display encoding so format
-    /// switches do not repeat expensive digest work.
     @Published private(set) var digests: [HashDigestPipeline.DigestItem] = []
     @Published private(set) var isComputing = false
     @Published private(set) var usesExplicitComputation = false

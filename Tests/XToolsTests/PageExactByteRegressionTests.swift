@@ -12,7 +12,6 @@ struct PageExactByteRegressionTests {
         #expect(ExactUTF8Identity.isExactlyEqual("", ""))
         #expect(Set([ExactUTF8Identity(text), ExactUTF8Identity(copy)]).count == 1)
         #expect(!ExactUTF8Identity.isExactlyEqual(text + "a", copy + "b"))
-        // 相同字节长度、规范等价，组合标记顺序不同。
         #expect(!ExactUTF8Identity.isExactlyEqual("a\u{301}\u{327}", "a\u{327}\u{301}"))
     }
 
@@ -154,7 +153,6 @@ struct PageExactByteRegressionTests {
         workspace.session.generateSecret = String(repeating: "e\u{301}", count: 16)
         try await waitUntil { workspace.session.generatedToken != second }
         #expect(!workspace.session.generatedToken.isEmpty)
-        // Independent Python stdlib JSON bytes + HMAC-SHA256 vector.
         #expect(workspace.session.generatedToken == "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjoiZcyBIn0.5tAocJUDSFsNVOZr8GgcK7Fmj6EcGunbUQWQ2Yxim0Y")
     }
 

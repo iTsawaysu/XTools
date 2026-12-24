@@ -2,17 +2,6 @@ import AppKit
 import Combine
 import XToolsCore
 
-// MARK: - Caret
-
-/// Shared 2pt caret widening for native text surfaces: the hairline 1pt
-/// insertion point is nearly invisible, so every custom text view widens
-/// both the caret draw rect and its invalidation rect by the same amount.
-///
-/// Also hosts the shared drag-and-drop / IME skeleton for editable text
-/// surfaces: subclasses keep their own differences (hover highlight, drop
-/// diagnostics, shared drop gates) through the three small hooks, while the
-/// drag session overrides, composition callbacks, and pasteboard helpers
-/// stay in one place.
 class IndexCaretWideningTextView: NSTextView {
     let caretWidth: CGFloat = 2
 
@@ -28,10 +17,6 @@ class IndexCaretWideningTextView: NSTextView {
         super.setNeedsDisplay(widened, avoidAdditionalLayout: flag)
     }
 
-    // MARK: IME composition feedback
-
-    /// Fired whenever IME composition (marked text) starts or ends. Lets a
-    /// host keep workspace state (e.g. undo baselines) aligned with composition.
     var onCompositionChange: ((Bool) -> Void)?
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
@@ -44,28 +29,16 @@ class IndexCaretWideningTextView: NSTextView {
         onCompositionChange?(false)
     }
 
-    // MARK: Text file drop skeleton
-
     var onFileDrop: ((String) -> Void)?
 
-    /// A drop session was accepted (entered/updated over droppable content).
-    /// Subclasses add their own feedback here; the base keeps none.
     func acceptDropSession() {}
 
-    /// A drop session ended or the pending file finished loading. Subclasses
-    /// clear their own feedback here.
     func endDropSession() {}
 
-    /// A local text change happened: subclasses invalidate their pending drop
-    /// gate and any transient diagnostics tied to it.
     func invalidateDropState() {}
 
-    /// The view detached from its window: pending drop reads become obsolete,
-    /// but surfaces without drop diagnostics only invalidate the gate.
     func invalidatePendingDropRead() {}
 
-    /// Load the accepted drop URL; subclasses own their gate and diagnostics
-    /// wiring around the shared `IndexDroppedTextFile` reader.
     func loadDroppedFile(from url: URL) {}
 
     func rejectMultipleFileDrop() {}
@@ -151,15 +124,11 @@ final class IndexCaretTextView: IndexCaretWideningTextView, IndexAsymmetricTextC
         textContainerInset.width
     }
 
-    /// Private undo stack used only when this view acts as a single-line field
     private let fieldEditorUndo = IndexPrivateUndoStack()
 
     override var undoManager: UndoManager? {
         isFieldEditor ? fieldEditorUndo.manager : super.undoManager
     }
-
-    // Drop-session feedback: this surface paints a targeted highlight while a
-    // droppable session hovers, and invalidates through the shared/own gate.
 
     override func acceptDropSession() {
         activeDroppedFile?.setDropTargeted(true)
@@ -246,8 +215,6 @@ final class IndexCaretTextView: IndexCaretWideningTextView, IndexAsymmetricTextC
 
     nonisolated static func decodeDroppedContent(_ data: Data) -> String? {
         if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
-        // Foundation's UTF-16 decoder silently ignores a trailing odd byte.
-        // Reject a partial code unit instead of importing truncated source.
         guard data.count.isMultiple(of: 2) else { return nil }
         return String(data: data, encoding: .utf16)
     }
@@ -277,9 +244,6 @@ enum IndexDroppedTextOutcome: Sendable {
 @MainActor
 final class IndexDroppedTextFile: ObservableObject {
     @Published private(set) var rejection: IndexDroppedTextRejection?
-    /// 文件拖拽悬停态：由真正认领拖拽会话的 NSTextView 回调驱动
-    /// （draggingEntered/Updated 置 true，exited/ended/perform 置 false），
-    /// 由输入面直接展示文件拖入时的悬停反馈。
     @Published private(set) var isDropTargeted = false
 
     func setDropTargeted(_ targeted: Bool) {
@@ -372,9 +336,6 @@ final class IndexCaretTextField: IndexPaddedTextField {
 }
 
 extension NSTextView {
-    /// Replace the buffer as a new undo baseline. Syncing the buffer to match an
-    /// external binding must not push onto the undo stack, or the programmatic
-    /// write would swallow the user's most recent manual undo.
     func setStringWithoutUndoRegistration(_ newValue: String) {
         let manager = undoManager
         manager?.disableUndoRegistration()

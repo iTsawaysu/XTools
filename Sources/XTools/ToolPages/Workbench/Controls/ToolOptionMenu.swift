@@ -1,6 +1,5 @@
 import AppKit
 
-/// 全站统一的下拉菜单：无硬描边微明度面块，具备统一悬停过渡与原生焦点环。
 final class ToolOptionMenu: ToolSurface {
     let popup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let title: String

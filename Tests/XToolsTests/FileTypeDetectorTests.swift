@@ -210,9 +210,6 @@ struct FileTypeDetectorTests {
     }
 
     @Test func fileSizeUsesByteSizeFormatterFormat() {
-        // Locks the file-size column to the project-wide ByteSizeFormatter
-        // (the former ByteCountFormatter(.file) output diverged: "512 bytes"
-        // vs "512 B", "999 KB" vs "976 KB").
         func fileSize(_ byteCount: Int64) -> String {
             FileTypeDetector.inspect(fileName: "x.txt", byteCount: byteCount, leadingData: Data([0x41])).fileSize
         }

@@ -38,7 +38,6 @@ enum BoundedFileReader {
     static func withRegularFile<Output>(at url: URL, read: (FileHandle, Int64) throws -> Output) throws -> Output {
         try Task.checkCancellation()
         guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
-        // Validate the opened item. A file chosen earlier may have been replaced since preflight.
         let descriptor = try url.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw CocoaError(.fileReadInvalidFileName) }
             let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)

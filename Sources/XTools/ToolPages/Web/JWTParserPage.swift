@@ -12,7 +12,6 @@ final class JWTToolWorkspaceModel: ObservableObject {
 
     @Published var session: JWTWorkspaceSession {
         didSet {
-            // 双向转交已经生成或解析了目标内容。其余输入变更按实际字节重新计算。
             guard session.mode == oldValue.mode else { return }
             switch session.mode {
             case .generate:
@@ -179,7 +178,6 @@ private struct JWTCheckStatus {
 
 }
 
-/// 当前模式独占编辑器和密钥框，切换时只保留工作区中的草稿。
 private final class JWTForm: ToolSurface {
     let mode: JWTWorkspaceSession.Mode
     let input: ToolTextEditor
@@ -351,7 +349,6 @@ private final class JWTForm: ToolSurface {
         }
         func panelHeight(_ height: CGFloat) -> CGFloat { ToolPanelView.height(forContent: height) }
         let minHeight: CGFloat = 84
-        // 生成页并排放置两个面板，解析页的两个字段共用解码面板的内容区。
         let available = mode == .generate ? width : inner
         let stacked = available < ToolMetrics.Breakpoint.pairCollapseFormatter
         let pane = stacked ? available : (available - gap) / 2

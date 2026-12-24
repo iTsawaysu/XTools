@@ -1,6 +1,5 @@
 import AppKit
 
-/// 工作台使用常驻内嵌建议，工具页使用悬浮建议。内容仅来自已经识别的路由。
 final class SmartPasteSuggestionView: ToolSurface {
     private let floating: Bool
     private let lifetime: Duration

@@ -3,9 +3,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Preview budgets, separate from user-initiated image conversion/export limits.
-/// A scope retains at most 32 URLs and 32 MiB of decoded bitmaps. Downloads and
-/// transient decoding are also bounded by the three-operation concurrency cap.
 public struct MarkdownRemoteImageBudget: Equatable, Sendable {
     public let encodedByteLimit: Int
     public let sourcePixelLimit: Int
@@ -63,9 +60,6 @@ public struct MarkdownRemoteImage: Sendable {
     public let decodedByteCount: Int
 }
 
-/// No UI, URL logging, shared cache or unbounded data task. The reused transport
-/// checks DNS before the initial request and every redirect. As in HTML fetch,
-/// DNS preflight is not connection pinning and cannot eliminate rebinding races.
 public struct MarkdownRemoteImageService: Sendable {
     private let client: any HTMLToMarkdownURLFetchClient
     public let budget: MarkdownRemoteImageBudget
@@ -154,8 +148,6 @@ public struct MarkdownRemoteImageService: Sendable {
         }
         try validateDimensions(width: width, height: height, budget: budget)
         try Task.checkCancellation()
-        // Decode frame zero only. Never fall back to full-size decoding when a
-        // thumbnail cannot be produced; that would bypass the display budget.
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

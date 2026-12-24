@@ -2,7 +2,6 @@ import XToolsCore
 import Testing
 
 struct JSONFormattingTests {
-    // MARK: - test.md JSON samples
 
     @Test func testMarkdownShortJSONSampleFormatsAndPreservesTypes() throws {
         let result = try JSONFormatting.formatResult(#"{"id":1,"name":"Alice","active":true,"tags":["dev","ops"],"meta":null}"#, sortKeys: false, indentWidth: 2)
@@ -262,7 +261,6 @@ struct JSONFormattingTests {
             ("{\n  // comment\n  \"value\": 1\n}", "JSON 不支持注释"),
             (#"{"value": 1 // comment}"#, "JSON 不支持注释"),
             (#"{"value": NaN}"#, "JSON 不支持 NaN"),
-            // 带负号的字面量会先被 `-` 带进数字分支，不能报成「负号后缺少数字」。
             (#"{"n": -Infinity}"#, "JSON 不支持 -Infinity"),
             (#"{"n": -NaN}"#, "JSON 不支持 -NaN"),
             (#"{"user":{"id":1}"#, "对象没有完整闭合"),
@@ -296,8 +294,6 @@ struct JSONFormattingTests {
         #expect(Set(messages).count >= 10)
     }
 
-    // MARK: - Empty containers
-
     @Test func formatEmptyObjectAndArrayStayCompact() throws {
         #expect(try JSONFormatting.format("{}", sortKeys: false, indentWidth: 2) == "{}")
         #expect(try JSONFormatting.format("[]", sortKeys: false, indentWidth: 2) == "[]")
@@ -310,8 +306,6 @@ struct JSONFormattingTests {
             """
         )
     }
-
-    // MARK: - Indentation width edge cases
 
     @Test func formatWithZeroIndentStillBreaksLines() throws {
         let output = try JSONFormatting.format(#"{"a":1}"#, sortKeys: false, indentWidth: 0)
@@ -326,7 +320,6 @@ struct JSONFormattingTests {
     }
 
     @Test func formatClampsNegativeIndentToZero() throws {
-        // A negative width must not crash or produce negative-length padding.
         let output = try JSONFormatting.format(#"{"a":1}"#, sortKeys: false, indentWidth: -4)
 
         #expect(output ==
@@ -338,8 +331,6 @@ struct JSONFormattingTests {
         )
     }
 
-    // MARK: - String escaping (silent-corruption risk)
-
     @Test func formatEscapesQuotesAndBackslashes() throws {
         let output = try JSONFormatting.format(#"{"path":"C:\\a\"b"}"#, sortKeys: false, indentWidth: 2)
 
@@ -347,45 +338,36 @@ struct JSONFormattingTests {
     }
 
     @Test func formatEscapesControlCharactersAsShortSequences() throws {
-        // Tab and newline inside a string value must be re-emitted as \t / \n.
         let output = try JSONFormatting.format("{\"s\":\"a\\tb\\nc\"}", sortKeys: false, indentWidth: 2)
 
         #expect(output.contains(#""s": "a\tb\nc""#))
     }
 
     @Test func formatEscapesLowControlCharactersAsUnicode() throws {
-        // U+0001 has no short escape, so the shared scalar escaper emits it as \u%04X (uppercase hex).
         let output = try JSONFormatting.format("{\"s\":\"\\u0001\"}", sortKeys: false, indentWidth: 2)
 
         #expect(output.contains(#"\u0001"#))
     }
 
     @Test func formatDecodesUnicodeEscapeThenReEmitsLiteral() throws {
-        // 中 decodes to 中; a BMP character round-trips as its literal form.
         let output = try JSONFormatting.format("{\"s\":\"\\u4e2d\"}", sortKeys: false, indentWidth: 2)
 
         #expect(output.contains(#""s": "中""#))
     }
 
     @Test func formatDecodesSurrogatePairEmoji() throws {
-        // 😀 is a surrogate pair for 😀 and must decode to one scalar.
         let output = try JSONFormatting.format("{\"s\":\"\\ud83d\\ude00\"}", sortKeys: false, indentWidth: 2)
 
         #expect(output.contains("😀"))
     }
 
     @Test func acceptsCombiningMarkImmediatelyInsideJSONString() throws {
-        // Swift groups a leading combining mark with the opening quote as one
-        // extended grapheme; JSON syntax still treats the ASCII quote boundary
-        // separately and must accept this valid scalar sequence.
         let input = "\"\u{0301}\""
 
         #expect(try JSONFormatting.minify(input) == input)
         let objectInput = "{\"value\":\(input)}"
         #expect(try JSONFormatting.minify(objectInput) == objectInput)
     }
-
-    // MARK: - Number and literal fidelity
 
     @Test func formatPreservesNumberAndBooleanAndNullLiterals() throws {
         let output = try JSONFormatting.minify(#"{"i":42,"f":3.14,"e":1e3,"t":true,"f2":false,"n":null}"#)
@@ -404,7 +386,6 @@ struct JSONFormattingTests {
     }
 
     @Test func minifySortKeysIsDisabledSoOrderIsPreserved() throws {
-        // minify never sorts; input order must survive.
         let output = try JSONFormatting.minify(#"{"b":1,"a":2}"#)
 
         #expect(output == #"{"b":1,"a":2}"#)
@@ -584,8 +565,6 @@ struct JSONFormattingTests {
         #expect(reminified == original)
     }
 
-    // MARK: - Depth, container tracing & minify sort keys
-
     @Test func maxNestingDepthSafelyRejectsDeepNesting() throws {
         let deepJSON = String(repeating: "[", count: 40) + String(repeating: "]", count: 40)
         let error = try #require(#expect(throws: JSONFormatting.FormattingError.self) {
@@ -634,9 +613,6 @@ struct JSONFormattingTests {
     }
 
     @Test func unescapeFallbackScansLeftToRightSoEscapedBackslashPrecedesNLiteral() throws {
-        // Regression: the chained-replacement fallback substituted "\n"
-        // before "\\\\", so a literal backslash followed by "n" collapsed
-        // into a newline. The single-pass scan decodes "\\" first.
         let unescaped = try JSONFormatting.unescapeJSONChecked(#"a\\n"b"#)
         #expect(unescaped == #"a\n"b"#)
     }

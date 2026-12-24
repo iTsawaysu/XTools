@@ -6,7 +6,6 @@ struct HTTPStatusCatalogTests {
         let entries = HTTPStatusCatalog.entries
         #expect(entries.count == 62)
 
-        // 每个族都有成员，且 family 编号落在 1…5。
         let families = Set(entries.map(\.family))
         #expect(families == [1, 2, 3, 4, 5])
     }
@@ -23,14 +22,11 @@ struct HTTPStatusCatalogTests {
     }
 
     @Test func codeSubstringMatchIsIntentionallyLoose() {
-        // 「40」按子串匹配 code，命中 400/401/404/406… 与 500-range 无关项。
-        // 记录原页面的宽松行为，不是修 bug。
         let result = HTTPStatusCatalog.entries(matching: "40", category: "全部")
         let codes = Set(result.map(\.code))
         #expect(codes.contains(400))
         #expect(codes.contains(404))
         #expect(codes.contains(406))
-        // 200-range 里的 200…208 不含「40」子串，不应命中。
         #expect(!codes.contains(200))
     }
 
@@ -42,11 +38,9 @@ struct HTTPStatusCatalogTests {
     }
 
     @Test func meaningAndDetailAreSearchable() {
-        // meaning 命中：「重定向」出现在 3xx 的多个 meaning/detail 中。
         let byMeaning = HTTPStatusCatalog.entries(matching: "永久重定向", category: "全部")
         #expect(byMeaning.contains { $0.code == 301 })
 
-        // detail 命中：「茶壶」只在 418 的 detail 里。
         let byDetail = HTTPStatusCatalog.entries(matching: "茶壶", category: "全部")
         #expect(byDetail.map(\.code) == [418])
     }
@@ -85,7 +79,6 @@ struct HTTPStatusCatalogTests {
     }
 
     @Test func categoryAndQueryCombine() {
-        // 先按 5xx 过滤，再搜「网关」——只应剩 502/504。
         let result = HTTPStatusCatalog.entries(matching: "网关", category: "5xx 服务器错误")
         let codes = Set(result.map(\.code))
         #expect(codes == [502, 504])
@@ -99,7 +92,6 @@ struct HTTPStatusCatalogTests {
     @Test func familyNameFallsBackToServerErrorText() {
         #expect(HTTPStatusCatalog.familyName(1) == "1xx 信息")
         #expect(HTTPStatusCatalog.familyName(5) == "5xx 服务器错误")
-        // 越界 family 归入 5xx 文案（与页面原行为一致）。
         #expect(HTTPStatusCatalog.familyName(9) == "5xx 服务器错误")
     }
 }

@@ -50,9 +50,6 @@ public struct JWTRegisteredClaimInsight: Equatable, Sendable, Identifiable {
     }
 }
 
-/// Interprets the registered claims that can be explained without application
-/// trust context. It never performs issuer, audience, subject, or authorization
-/// validation.
 public enum JWTRegisteredClaimInterpreter {
     public enum InterpretationError: Error, Equatable {
         case invalidPayloadJSON

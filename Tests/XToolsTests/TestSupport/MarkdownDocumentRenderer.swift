@@ -1,10 +1,3 @@
-// Adapted from MarkdownUI (https://github.com/gonzalezreal/swift-markdown-ui),
-// The MIT License, Copyright (c) 2020 Guillermo Gonzalez.
-// 文档模型 → cmark C AST → 官方渲染器的出口。HTMLToMarkdownConverterTests 以
-// `cmark_render_html` 的输出为独立 oracle 验证 HTML→Markdown 转换，因此这条
-// 路径的输出必须与 vendored 2.4.1 快照逐字节一致；renderPlainText 会像
-// MarkdownContent.renderPlainText 一样剥掉单个结尾换行。
-
 import cmark_gfm
 import cmark_gfm_extensions
 import Foundation
@@ -28,9 +21,6 @@ extension Array where Element == MarkdownBlock {
         } ?? ""
     }
 
-    /// 与预览共用的行内渲染器出口：把第一个文本块渲染成 AttributedString，
-    /// 供回归测试在不挂载视图 的前提下锁定行内渲染行为（HTML 注释不可见、
-    /// 邮箱不得变成 mailto 链接）。
     func renderFirstTextBlockAttributedString() -> AttributedString? {
         guard let block = first else { return nil }
         let inlines: [MarkdownInline]
@@ -159,14 +149,8 @@ private extension UnsafeNode {
         else {
             return nil
         }
-        // 重建的单元格必须显式设置 span：calloc 默认 0 会被 table 扩展当作
-        // "填充格"跳过，HTML 输出丢失 th/td 标签（vendored 同路径存在同样问题，
-        // 只是没有用例把表格走 renderHTML，故从未暴露）。
         cmark_gfm_extensions_set_table_cell_colspan(node, 1)
         cmark_gfm_extensions_set_table_cell_rowspan(node, 1)
-        // 已知限制：cmark-gfm 未导出 cell_index 的设置 API，重建单元格的对齐
-        // 属性会全部读到第 0 列的取值。预览的对齐来自文档模型（正确）；oracle
-        // 路径只被转换器的文本级断言消费，不涉及表格对齐。
         tableCell.content.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
         return node
     }
@@ -220,8 +204,6 @@ private extension UnsafeNode {
     }
 }
 
-/// 表格/删除线等扩展节点类型不在 `cmark_gfm_extensions` 头文件里导出，
-/// 需要从符号表取（与上游 MarkdownParser.swift 同一手法）。
 private struct ExtensionNodeTypes: @unchecked Sendable {
     let CMARK_NODE_TABLE: cmark_node_type
     let CMARK_NODE_TABLE_ROW: cmark_node_type

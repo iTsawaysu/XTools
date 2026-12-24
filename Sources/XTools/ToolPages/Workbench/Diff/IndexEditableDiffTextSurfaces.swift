@@ -26,9 +26,6 @@ final class IndexDiffTextView: IndexCaretWideningTextView, IndexAsymmetricTextCo
 
     var onFileDropDiagnostic: ((String?) -> Void)?
 
-    // Drop-state hooks: the shared base drives the drag session; this surface
-    // additionally reports drop rejections through the workspace diagnostic.
-
     override func invalidateDropState() {
         droppedFile?.invalidate()
         onFileDropDiagnostic?(nil)
@@ -186,7 +183,6 @@ final class IndexDiffLineNumberOverlayView: IndexLineNumberColumnView {
 }
 
 enum IndexDiffNSPalette {
-    // 语义色一律取自 ToolPalette 单一真相源
     static let textPrimary = ToolPalette.textPrimary
     static let lineNumber = ToolPalette.textTertiary
     static let textTertiary = ToolPalette.textTertiary

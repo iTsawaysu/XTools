@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 分栏显示值可能已经规范化或折叠，源文档始终由工作区提供。
 @MainActor
 struct DiffTextSource {
     let get: () -> String
@@ -14,8 +13,6 @@ struct DiffTextSource {
 }
 
 final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
-    /// 左右编辑器的角色标识，供 `DifferenceHunk` 的侧别查询与协调器的
-    /// UI 标签共用。
     enum Side {
         case left
         case right
@@ -30,10 +27,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
         }
     }
 
-    /// Consecutive changed rows form one navigation unit. Keeping every
-    /// visual line for each side lets a deletion move to the side that
-    /// actually has source text instead of selecting an unrelated line
-    /// with the same display number in the other editor.
     struct DifferenceHunk: Equatable {
         var leftLines: [Int] = []
         var rightLines: [Int] = []
@@ -53,8 +46,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
         }
     }
 
-    /// 对齐行 → 连续差异块的纯规划：不读编辑器状态，可直接行为测试，
-    /// 与 `IndexEditableDiffWorkspace.differenceBlockCount` 语义同源。
     static func planDifferenceHunks(in rows: [DiffAlignedRow]) -> [DifferenceHunk] {
         var planned: [DifferenceHunk] = []
         var active: DifferenceHunk?
@@ -142,8 +133,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
         private weak var rightLineNumberView: IndexDiffLineNumberOverlayView?
         private var isApplyingProgrammaticText = false
         private var currentRows: [DiffAlignedRow] = []
-        /// 派生数据缓存的 rows 身份：仅在 rows 值真正变化时递增（值相等
-        /// 的数组替换不递增——decoration 只由 row 值派生，无需失效）。
         private var currentRowsGeneration = 0
         private var currentSyntax: IndexDiffSyntax = .plain
         private var latestLeftDisplayText = ""
@@ -151,9 +140,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
         private var latestLeftSource = ""
         private var latestRightSource = ""
 
-        // Fold projection state: full canonical rows arrive from the binding;
-        // the coordinator owns the per-region expansion set so an expand click
-        // re-projects locally without re-running the diff.
         private var fullRows: [DiffAlignedRow] = []
         private var foldEnabled = false
         private var expandedFoldRegions: Set<Int> = []
@@ -165,10 +151,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
         private var isApplyingNavigationSelection = false
         var onDifferenceNavigationChange: ((DiffDifferenceNavigationProgress) -> Void)?
 
-        // Wave 2 locating wash: one block wash plus one slot-mark deepening
-        // per pane. Bumping the generation per successful jump keeps each
-        // wash a single arc; Reduce Motion leaves these silent (the jump
-        // still scrolls and selects).
         private var blockWashes: [Side: ToolLocatingWashView] = [:]
         private var locatingWashGeneration = 0
 
@@ -178,11 +160,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             let location: Int
         }
 
-        // Each editor pane resolves undo to its own private manager rather than
-        // the shared window manager. NSTextView has no built-in per-view undo
-        // isolation here (the panes share this one delegate), so ⌘Z would
-        // otherwise pop actions off the window stack whose target text object was
-        // already torn down — a use-after-free crash. See ADR-0022.
         private let leftUndo = IndexPrivateUndoStack()
         private let rightUndo = IndexPrivateUndoStack()
 
@@ -300,16 +277,10 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
                 rightLineNumberView = lineNumberView
             }
 
-            // Wave 2 locating wash surfaces: the block wash rides above the
-            // editor pane; the slot-mark deepening rides above the gutter
-            // overlay. Both stay non-interactive and animate opacity only.
             let blockWash = ToolLocatingWashView()
             container.addSubview(blockWash)
             blockWashes[side] = blockWash
 
-            // Set the delegate only after the side references are wired, so the
-            // first `undoManager(for:)` query can resolve this view to its own
-            // side's private manager (never fall through to the wrong side).
             textView.delegate = self
 
             return container
@@ -346,8 +317,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             render()
         }
 
-        /// Re-projects the full rows through the fold planner (honoring the
-        /// expansion set) and pushes the composed text into both editors.
         private func render() {
             let composition: (rows: [DiffAlignedRow], leftText: String, rightText: String)
             if foldEnabled, fullRows.contains(where: { $0.kind.isDifference }) {
@@ -378,18 +347,12 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
                 uniquingKeysWith: { first, _ in first }
             )
 
-            // Editing stays blocked only while some region is collapsed; once
-            // every region is expanded the editors accept keystrokes again.
             let hasCollapsedRegion = !leftFoldPlaceholders.isEmpty || !rightFoldPlaceholders.isEmpty
             updateEditingState()
 
             let freshComposedLeft = !ExactUTF8Identity.isExactlyEqual(composition.leftText, latestAppliedLeftText)
             let freshComposedRight = !ExactUTF8Identity.isExactlyEqual(composition.rightText, latestAppliedRightText)
             let overrideFresh = currentSyntax == .json && (freshComposedLeft || freshComposedRight)
-            // A collapsed projection is intentionally read-only and must
-            // replace both native buffers, including the focused pane. The
-            // active-editor guard remains for ordinary live results so a
-            // debounced recomputation never overwrites an editable draft.
             let overrideFoldProjection = hasCollapsedRegion
             setText(
                 composition.leftText,
@@ -438,8 +401,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             return true
         }
 
-        // MARK: Difference navigation
-
         func navigateDifference(forward: Bool) {
             guard hostView?.isPageActive != false, let textView = navigationTextView(), !differenceHunks.isEmpty else {
                 return
@@ -472,9 +433,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             isApplyingNavigationSelection = true
             targetTextView.window?.makeFirstResponder(targetTextView)
             targetTextView.setSelectedRange(targetRange)
-            // A distant target can extend a lazily laid-out prefix. Grow the
-            // shared document before native reveal so an inner clip cannot
-            // acquire its own vertical scroll offset.
             targetTextView.layoutManager?.ensureLayout(forCharacterRange: targetRange)
             refreshEditorLayout()
             hostView?.layoutSubtreeIfNeeded()
@@ -498,19 +456,10 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
                 )
             )
 
-            // Wave 2 locating wash: one arc over the landed block (and its
-            // gutter slot marks) per jump; Reduce Motion keeps positioning
-            // only. The scroll/selection behavior above is untouched.
             locatingWashGeneration += 1
             playLocatingWash(for: hunk, generation: locatingWashGeneration)
         }
 
-        /// Wave 2 locating wash (see `ToolMotion.LocatingWash`): after a jump
-        /// lands, every pane that carries the hunk sweeps one soft accent
-        /// wash across the block while its gutter slot mark deepens on the
-        /// same 360ms arc. Single element per pane, single arc per jump.
-        /// Reduce Motion skips the wash entirely — positioning is owned by
-        /// `navigateDifference(forward:)` and never changes here.
         private func playLocatingWash(for hunk: DifferenceHunk, generation: Int) {
             guard !ToolMotion.systemReduceMotionEnabled else { return }
             for side in [Side.left, Side.right] {
@@ -531,13 +480,10 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
                 }
                 guard !block.isNull else { continue }
 
-                // The wash spans the pane width so wrapped or horizontally
-                // shifted rows stay covered; its height hugs the block.
                 var washRect = textView.convert(block, to: container)
                 washRect.origin.x = 0
                 washRect.size.width = container.bounds.width
                 blockWash.play(generation: generation, frame: washRect)
-
 
             }
         }
@@ -577,10 +523,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
 
             let selection = textView.selectedRange()
             let anchor = Self.anchorVisualLine(in: textView)
-            // A fresh editor starts at line one with an empty caret. In that
-            // state the first request deliberately reaches the first block
-            // (or the last for previous) instead of silently skipping a
-            // change that begins on the first line.
             guard selection.location > 0 || selection.length > 0 else {
                 return forward ? 0 : differenceHunks.count - 1
             }
@@ -832,9 +774,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
 
             let textLength = (text as NSString).length
             if !ExactUTF8Identity.isExactlyEqual(text, source) {
-                // Canonical replacement (e.g. JSON formatting/sorting): the
-                // text structure has changed so old cursor offsets are
-                // meaningless — dock to the end.
                 textView.selectedRanges = [NSValue(range: NSRange(location: textLength, length: 0))]
             } else {
                 let validRanges = selectedRanges.filter { $0.rangeValue.upperBound <= textLength }
@@ -927,14 +866,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             return textView.string.isEmpty && !textView.hasMarkedText()
         }
 
-        /// A1 缓存门：rows 身份与两侧 buffer revision 都未变时，freshness
-        /// 结论与 decorations 是纯派生数据，直接复用——跳过 rowsMatchVisibleText
-        /// 的全文拆行比对与 DiffEditorDecorations 重建（这两步原本在每次
-        /// 刷新触发的 render 路径上都按 O(全文) 执行）。
-        /// 失效条件覆盖：文本编辑（revision 变化）与 diff 行集替换（rows
-        /// 身份变化）。窗口尺寸/可见范围不参与失效——视口裁剪由
-        /// applyDecorations(to:) 的 span 门负责，这里不缓存任何视口相关
-        /// 状态（符合 ADR-0009：无 display buffer）。
         private struct DecorationCache {
             var rowsGeneration: Int
             var leftRevision: Int
@@ -946,7 +877,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
         private var decorationCache: DecorationCache?
 
         private func applyDecorations() {
-            // revision 从 0 递增，-1 仅表示编辑器尚未创建。
             let leftRevision = (leftTextView as? IndexDiffTextView)?.diffTextIndex.revision ?? -1
             let rightRevision = (rightTextView as? IndexDiffTextView)?.diffTextIndex.revision ?? -1
             if let cache = decorationCache,
@@ -954,9 +884,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
                cache.leftRevision == leftRevision,
                cache.rightRevision == rightRevision,
                cache.syntax == currentSyntax {
-                // 输入法组合期间缓冲文本是临时 marked text：无论缓存是否
-                // 命中都保持清空状态，等提交后再重建（onCompositionChange
-                // 已即时 clear，这里防止迟到路径把高亮挂回组合态）。
                 if !cache.isFresh || leftTextView?.hasMarkedText() == true || rightTextView?.hasMarkedText() == true {
                     if decorationsAreCurrent {
                         clearDecorations()
@@ -1002,7 +929,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             applyDecorations(to: rightTextView, lineDecorations: decorations.right, syntax: currentSyntax, foldPlaceholders: rightFoldPlaceholders)
             leftLineNumberView?.lineStatuses = decorations.left.mapValues(\.status)
             rightLineNumberView?.lineStatuses = decorations.right.mapValues(\.status)
-            // 仅记录与视觉行号不同的自定义行号（折叠占位符或折叠偏移行），未折叠时保持空字典避免 O(N) 哈希表构建。
             var leftCustom: [Int: Int?] = [:]
             var rightCustom: [Int: Int?] = [:]
             for row in currentRows {
@@ -1087,9 +1013,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
                         value: IndexDiffNSPalette.textTertiary,
                         forCharacterRange: range
                     )
-                    // The placeholder line is the expand/collapse affordance;
-                    // the link value carries the region identity back through
-                    // textView(_:clickedOnLink:at:).
                     textView.textStorage?.addAttribute(
                         .link,
                         value: String(region.id),
@@ -1155,9 +1078,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
 
             let indexed = textView as? IndexDiffTextView
             let length = (textView.string as NSString).length
-            // Native edits shift temporary ranges before the delegate callback.
-            // Clear all sparse attributes on invalidation, but only the old
-            // viewport during ordinary scrolling.
             let previous = entireDocument ? NSRange(location: 0, length: length)
                 : indexed?.decoratedRange ?? NSRange(location: 0, length: 0)
             let fullRange = NSIntersectionRange(previous, NSRange(location: 0, length: length))
@@ -1174,8 +1094,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             refreshViewportDecorations()
             leftLineNumberView?.needsDisplay = true
             rightLineNumberView?.needsDisplay = true
-            // 仅当滚动触达未排版区域导致真实内容高度变化超过 0.5pt 时才触发整页几何同步，
-            // 避免每帧滚动重复执行 4 次几何同步与 2 次全视口装饰刷新。
             if let hostView, !isRefreshingLayout {
                 let measured = max(measuredHeight(for: leftTextView), measuredHeight(for: rightTextView))
                 if abs(measured - hostView.contentHeight) > 0.5 {
@@ -1188,9 +1106,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             if let outerScrollView {
                 return textView.convert(outerScrollView.contentView.bounds, from: outerScrollView.contentView).intersection(textView.bounds)
             }
-            // Before the outer host is installed, AppKit may report a narrow
-            // provisional frame that cannot lay out even one glyph. Use the
-            // bounded initial decoration span until a real viewport exists.
             return .zero
         }
 
@@ -1207,9 +1122,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             let tokens = JSONSyntaxHighlighter.tokens(line: line)
             guard !tokens.isEmpty else { return }
 
-            // tokens 按扫描顺序 start 单调递增：共享映射单次游标构建字符
-            // 偏移 → UTF-16 的换算表，逐 token 查表，避免每个 token 重复
-            // O(start) 的前缀换算（长单行 JSON 高亮原为 O(n²)）。
             let utf16Ranges = IndexSyntaxUTF16RangeMap(line: line)
 
             for token in tokens {
@@ -1237,7 +1149,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
                 return IndexDiffNSPalette.syntaxBool
             case .punctuation:
                 return IndexDiffNSPalette.syntaxPunctuation
-            // JSON 扫描只产出上面五种 token；attribute/comment 仅为穷尽共享 Kind。
             case .attribute, .comment:
                 return IndexDiffNSPalette.syntaxPunctuation
             }

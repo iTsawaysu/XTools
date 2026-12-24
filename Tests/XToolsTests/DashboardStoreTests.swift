@@ -51,7 +51,6 @@ final class DashboardStoreTests: XCTestCase {
         for index in 0..<200 {
             store?.recordLaunch(toolID: ToolID(rawValue: "tool-\(index)"))
         }
-        // Releasing the owner drains the latest coalesced snapshot before returning.
         store = nil
         let data = try XCTUnwrap(defaults.data(forKey: ToolLaunchHistoryStore.persistenceKey))
         let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

@@ -75,9 +75,6 @@ struct DockerAnonymousVolumeTests {
     @Test func missingBindSourceAndUnsupportedOptionsStillWarn() throws {
         let run = "docker run --mount type=bind,target=/lost --mount type=volume,source=,target=/empty --mount type=volume,target=/ok alpine"
         let forward = try DockerRunToDockerComposeService.convert(run)
-        // The existing option splitter classifies an explicit `source=` as an
-        // empty option; it still rejects that mount rather than treating it as
-        // an omitted source for an anonymous volume.
         #expect(Set(forward.notImplemented) == ["--mount.source", "--mount.option"])
         let (mounts, shorts, _) = try parsedMounts(in: forward.yaml)
         #expect(mounts.count == 1)

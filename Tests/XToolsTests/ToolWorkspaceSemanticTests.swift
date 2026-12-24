@@ -3,7 +3,6 @@ import AppKit
 import Testing
 
 struct ToolWorkspaceSemanticTests {
-    /// 语义目录 → 坍缩后的四布尔行为契约（生产实际读取的维度）。
     @Test func semanticCatalogMatchesGlossaryBehaviorContracts() {
         assertContract(
             .unmigratedPageDefault,
@@ -272,7 +271,6 @@ struct ToolWorkspaceSemanticTests {
         #expect(workbench.editor.textView.enclosingScrollView?.hasVerticalScroller == true)
         #expect(workbench.outputView.enclosingScrollView?.hasVerticalScroller == true)
 
-        // 默认导出名由仍提供保存操作的格式化工作台使用。
         let saving = IndexFormatWorkbench(
             owner: controller, onEdit: { _ in }, onClear: {}, showsOutputSave: true
         )

@@ -210,7 +210,6 @@ struct FormatterDiagnosticInteractionTests {
         let originalText = editor.string
         let originalUndoManager = editor.undoManager
         editor.setSelectedRange(NSRange(location: 1, length: 2))
-        // The toolbar is 44pt; only the normal 8pt pane inset may follow it.
         let topInset = hosting.isFlipped ? originalFrame.minY : hosting.bounds.maxY - originalFrame.maxY
         #expect(abs(topInset - 52) < 0.5, "No diagnostic must leave no reserved status row")
         for message in ["输入有误", String(repeating: "很长的错误消息", count: 100), ""] {

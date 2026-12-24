@@ -1,6 +1,5 @@
 import AppKit
 
-/// 原生搜索框跨会话复用。首开时在挂窗当帧尝试聚焦，重开时由生命周期同步接管。
 final class CommandPaletteTextField: IndexPaddedTextField {
     private weak var palette: CommandPaletteView?
     private var coordinator: AppKitSearchFieldCoordinator?
@@ -32,7 +31,6 @@ final class CommandPaletteTextField: IndexPaddedTextField {
         palette.contentLifecycle.attachSearchField(self, coordinator: coordinator, session: palette.session)
     }
 
-    // 先同步更新快照再处理后续 Return。
     private var query: SearchTextBinding {
         SearchTextBinding(get: { [weak self] in self?.palette?.sessionModel.query ?? "" },
                 set: { [weak self] in self?.palette?.updateQuery($0) })

@@ -36,8 +36,6 @@ enum MacDeviceInformationCollector {
     }()
 
     static func capture() async -> DeviceInformationSnapshot {
-        // 使用本地 SystemConfiguration + POSIX gethostname 替代已废弃且会触发同步
-        // mDNS/DNS 查询的 Host.current()，同时将网卡枚举移出主线程。
         let dynamic: DynamicHostSnapshot = await withCheckedContinuation { continuation in
             hostQueue.async {
                 let deviceName = (SCDynamicStoreCopyComputerName(nil, nil) as String?)?

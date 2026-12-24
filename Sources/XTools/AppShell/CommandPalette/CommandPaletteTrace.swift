@@ -1,8 +1,6 @@
 import AppKit
 import Foundation
 
-/// Opt-in DEBUG diagnostics for command-palette presentation work. Frequent
-/// events are aggregated instead of printing on every AppKit callback.
 @MainActor
 enum CommandPaletteTrace {
     enum Counter: String, CaseIterable {

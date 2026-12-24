@@ -95,8 +95,6 @@ struct BoundedFileReaderTests {
         )
     }
 
-    // MARK: - Challenger M2 并入：空文件与缺失文件边界
-
     @Test func emptyFileReadsAsEmptyDataAtAnyBudget() throws {
         let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent("empty_test_\(UUID().uuidString).bin")
         try Data().write(to: tempFile)

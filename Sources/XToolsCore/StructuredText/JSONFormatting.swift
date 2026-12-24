@@ -48,8 +48,6 @@ public enum JSONFormatting {
         isValidJSON(text, maximumDepth: maximumDepth)
     }
 
-    /// 零 AST 分配、零输出序列化的流式 UTF-8 RFC 8259 JSON 语法校验器，
-    /// 与 `OrderedJSONParser` 保持相同的空白、数字、转义、代理对与深度契约。
     package static func isValidJSON(_ text: String, maximumDepth: Int = 32) -> Bool {
         guard text.utf8.count <= StructuredTextExecution.maximumInputBytes else {
             return false
@@ -78,13 +76,43 @@ public enum JSONFormatting {
         indentWidth: Int,
         parserDidStart: (@Sendable () -> Void)?
     ) throws -> FormattingResult {
+        try StructuredTextExecution.validateInput(text, format: "JSON")
+        let normalizedIndent = max(0, indentWidth)
+        try StructuredTextExecution.validateIndent(normalizedIndent, format: "JSON")
+        if !sortKeys && !sortArrays {
+            parserDidStart?()
+            try StructuredTextExecution.checkCancellation()
+            if let fast = try FastJSONStreamingFormatter.format(
+                text,
+                indentWidth: normalizedIndent,
+                compact: false
+            ) {
+                return fast
+            }
+            var parser = OrderedJSONParser(text)
+            let document = try parser.parse()
+            let duplicateKeys = uniqueDuplicateKeys(document.duplicateKeys)
+            let rendered = try render(
+                document.value,
+                sortKeys: false,
+                sortArrays: false,
+                indentWidth: normalizedIndent,
+                level: 0
+            )
+            return FormattingResult(
+                text: rendered,
+                warning: duplicateKeyWarning(from: duplicateKeys),
+                duplicateKeys: duplicateKeys,
+                exactTextIdentity: ExactUTF8Identity(rendered)
+            )
+        }
         let document = try parseOrderedJSON(text, parserDidStart: parserDidStart)
         let duplicateKeys = uniqueDuplicateKeys(document.duplicateKeys)
         let rendered = try render(
             document.value,
             sortKeys: sortKeys,
             sortArrays: sortArrays,
-            indentWidth: max(0, indentWidth),
+            indentWidth: normalizedIndent,
             level: 0
         )
         return FormattingResult(
@@ -96,6 +124,17 @@ public enum JSONFormatting {
     }
 
     public static func minifyResult(_ text: String, sortKeys: Bool = false, sortArrays: Bool = false) throws -> FormattingResult {
+        try StructuredTextExecution.validateInput(text, format: "JSON")
+        if !sortKeys && !sortArrays {
+            try StructuredTextExecution.checkCancellation()
+            if let fast = try FastJSONStreamingFormatter.format(
+                text,
+                indentWidth: 0,
+                compact: true
+            ) {
+                return fast
+            }
+        }
         let document = try parseOrderedJSON(text, parserDidStart: nil)
         let duplicateKeys = uniqueDuplicateKeys(document.duplicateKeys)
         let rendered = try renderCompact(document.value, sortKeys: sortKeys, sortArrays: sortArrays)
@@ -117,17 +156,16 @@ public enum JSONFormatting {
     public static func unescapeJSONChecked(_ string: String) throws -> String {
         try StructuredTextExecution.validateInput(string, format: "JSON")
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("\"") && trimmed.hasSuffix("\"") && trimmed.count >= 2,
-           let decoded = try? JSONDecoder().decode(String.self, from: Data(trimmed.utf8)) {
+        if trimmed.hasPrefix("\"") && trimmed.hasSuffix("\"") && trimmed.utf8.count >= 2,
+           let decoded = try FastJSONStreamingFormatter.decodeJSONStringLiteral(trimmed, alreadyQuoted: true) {
             return decoded
         }
-        let wrapped = "\"\(trimmed)\""
-        if let decoded = try? JSONDecoder().decode(String.self, from: Data(wrapped.utf8)) {
+        if let decoded = try FastJSONStreamingFormatter.decodeJSONStringLiteral(trimmed, alreadyQuoted: false) {
             return decoded
         }
-        if (try? JSONSerialization.jsonObject(with: Data(string.utf8), options: [.fragmentsAllowed])) == nil {
+        if !isValidJSON(string, maximumDepth: 512) {
             var result = ""
-            result.reserveCapacity(trimmed.count)
+            result.reserveCapacity(trimmed.utf8.count)
             var iterator = trimmed.makeIterator()
             var offset = 0
             while let char = iterator.next() {
@@ -192,13 +230,10 @@ public enum JSONFormatting {
         level: Int
     ) throws -> String {
         try StructuredTextExecution.validateIndent(indentWidth, format: "JSON")
-        // 启用 sortArrays 时先自底向上一次性排序整棵 AST（每个节点仅 compact 一次），
-        // 避免 pretty-print 递归渲染每一层都重新全子树 compact 导致 O(N * depth) 退化。
         let normalizedValue = sortArrays
             ? try canonicalizeForArraySorting(value, sortKeys: sortKeys).value
             : value
         var output = StructuredTextOutput(format: "JSON")
-        // canonicalizeForArraySorting 已按 sortKeys 排好对象键，此处不再重复排序。
         try append(normalizedValue, to: &output, sortKeys: sortArrays ? false : sortKeys, sortArrays: false,
                    indentWidth: indentWidth, level: level, compact: false)
         return output.text
@@ -302,9 +337,6 @@ public enum JSONFormatting {
             try output.append("}")
         case .array(let values):
             if compact, sortArrays, values.count > 1 {
-                // Sorting already rendered every child as compact JSON. Reuse
-                // that result: rendering the nested arrays again doubles work
-                // at each level and becomes exponential near the depth limit.
                 let entries = try orderedArrayEntries(values, sortKeys: sortKeys, sortArrays: sortArrays)
                 try output.append("[")
                 for (index, entry) in entries.enumerated() {
@@ -338,7 +370,6 @@ public enum JSONFormatting {
     }
 
     private static func appendEscaped(_ string: String, to output: inout StructuredTextOutput) throws {
-        // 无引号、反斜杠与控制字符的字符串直接整串写入，零逐标量遍历与 chunk 分配。
         let needsEscape: Bool = string.utf8.withContiguousStorageIfAvailable { bytes in
             for b in bytes where b == 0x22 || b == 0x5C || b < 0x20 {
                 return true
@@ -354,8 +385,6 @@ public enum JSONFormatting {
         }
 
         try output.append("\"")
-        // Bounded chunks make long single strings cancellable without calling a
-        // task-local probe for every scalar.
         var chunk = ""
         for (offset, scalar) in string.unicodeScalars.enumerated() {
             if offset & 1023 == 0 {
@@ -370,8 +399,6 @@ public enum JSONFormatting {
         try output.append("\"")
     }
 
-    /// JSON 字符串转义的逐标量 switch,可取消的 `appendEscaped(_:to:)` 与
-    /// 各调用方共用,保证所有路径逐 case 一致。
     private static func appendEscapedScalar(_ scalar: Unicode.Scalar, to string: inout String) {
         switch scalar {
         case "\"": string += "\\\""
@@ -484,28 +511,28 @@ private struct FastJSONValidator {
         skipWhitespace()
         guard index < count else { return false }
         switch bytes[index] {
-        case 0x7B: // {
+        case 0x7B:
             depth += 1
             guard depth <= maximumDepth else { return false }
             let ok = parseObject()
             depth -= 1
             return ok
-        case 0x5B: // [
+        case 0x5B:
             depth += 1
             guard depth <= maximumDepth else { return false }
             let ok = parseArray()
             depth -= 1
             return ok
-        case 0x22: // "
+        case 0x22:
             return parseString()
-        case 0x74: // true
+        case 0x74:
             guard index + 4 <= count,
                   bytes[index + 1] == 0x72,
                   bytes[index + 2] == 0x75,
                   bytes[index + 3] == 0x65 else { return false }
             index += 4
             return true
-        case 0x66: // false
+        case 0x66:
             guard index + 5 <= count,
                   bytes[index + 1] == 0x61,
                   bytes[index + 2] == 0x6C,
@@ -513,7 +540,7 @@ private struct FastJSONValidator {
                   bytes[index + 4] == 0x65 else { return false }
             index += 5
             return true
-        case 0x6E: // null
+        case 0x6E:
             guard index + 4 <= count,
                   bytes[index + 1] == 0x75,
                   bytes[index + 2] == 0x6C,
@@ -528,9 +555,9 @@ private struct FastJSONValidator {
     }
 
     private mutating func parseObject() -> Bool {
-        index += 1 // {
+        index += 1
         skipWhitespace()
-        if index < count && bytes[index] == 0x7D { // }
+        if index < count && bytes[index] == 0x7D {
             index += 1
             return true
         }
@@ -538,26 +565,26 @@ private struct FastJSONValidator {
             guard index < count && bytes[index] == 0x22 else { return false }
             guard parseString() else { return false }
             skipWhitespace()
-            guard index < count && bytes[index] == 0x3A else { return false } // :
+            guard index < count && bytes[index] == 0x3A else { return false }
             index += 1
             guard parseValue() else { return false }
             skipWhitespace()
             guard index < count else { return false }
             let b = bytes[index]
-            if b == 0x7D { // }
+            if b == 0x7D {
                 index += 1
                 return true
             }
-            guard b == 0x2C else { return false } // ,
+            guard b == 0x2C else { return false }
             index += 1
             skipWhitespace()
         }
     }
 
     private mutating func parseArray() -> Bool {
-        index += 1 // [
+        index += 1
         skipWhitespace()
-        if index < count && bytes[index] == 0x5D { // ]
+        if index < count && bytes[index] == 0x5D {
             index += 1
             return true
         }
@@ -566,24 +593,24 @@ private struct FastJSONValidator {
             skipWhitespace()
             guard index < count else { return false }
             let b = bytes[index]
-            if b == 0x5D { // ]
+            if b == 0x5D {
                 index += 1
                 return true
             }
-            guard b == 0x2C else { return false } // ,
+            guard b == 0x2C else { return false }
             index += 1
         }
     }
 
     private mutating func parseString() -> Bool {
-        index += 1 // "
+        index += 1
         while index < count {
             let b = bytes[index]
-            if b == 0x22 { // "
+            if b == 0x22 {
                 index += 1
                 return true
             }
-            if b == 0x5C { // \
+            if b == 0x5C {
                 index += 1
                 guard index < count else { return false }
                 let esc = bytes[index]
@@ -591,7 +618,7 @@ private struct FastJSONValidator {
                 switch esc {
                 case 0x22, 0x5C, 0x2F, 0x62, 0x66, 0x6E, 0x72, 0x74:
                     break
-                case 0x75: // uXXXX
+                case 0x75:
                     guard let unit = parseHex4() else { return false }
                     if (0xD800...0xDBFF).contains(unit) {
                         guard index + 2 <= count,
@@ -638,12 +665,12 @@ private struct FastJSONValidator {
     }
 
     private mutating func parseNumber() -> Bool {
-        if index < count && bytes[index] == 0x2D { // -
+        if index < count && bytes[index] == 0x2D {
             index += 1
         }
         guard index < count else { return false }
         let first = bytes[index]
-        if first == 0x30 { // 0
+        if first == 0x30 {
             index += 1
             if index < count && bytes[index] >= 0x30 && bytes[index] <= 0x39 {
                 return false
@@ -657,7 +684,7 @@ private struct FastJSONValidator {
             return false
         }
 
-        if index < count && bytes[index] == 0x2E { // .
+        if index < count && bytes[index] == 0x2E {
             index += 1
             guard index < count && bytes[index] >= 0x30 && bytes[index] <= 0x39 else { return false }
             index += 1
@@ -666,7 +693,7 @@ private struct FastJSONValidator {
             }
         }
 
-        if index < count && (bytes[index] == 0x65 || bytes[index] == 0x45) { // e/E
+        if index < count && (bytes[index] == 0x65 || bytes[index] == 0x45) {
             index += 1
             if index < count && (bytes[index] == 0x2B || bytes[index] == 0x2D) {
                 index += 1
@@ -805,55 +832,55 @@ private struct OrderedJSONParser {
         }
 
         switch b {
-        case 0x7B: // {
+        case 0x7B:
             depth += 1
             defer { depth -= 1 }
             guard depth <= maximumDepth else {
                 throw error(.exceededMaxDepth)
             }
             return try parseObject(currentKey: currentKey)
-        case 0x5B: // [
+        case 0x5B:
             depth += 1
             defer { depth -= 1 }
             guard depth <= maximumDepth else {
                 throw error(.exceededMaxDepth)
             }
             return try parseArray(currentKey: currentKey)
-        case 0x22: // "
+        case 0x22:
             return .string(try parseString())
-        case 0x74: // t
+        case 0x74:
             try consumeLiteral("true", bytes: (0x74, 0x72, 0x75, 0x65))
             return .bool(true)
-        case 0x66: // f
+        case 0x66:
             try consumeFalseLiteral()
             return .bool(false)
-        case 0x6E: // n
+        case 0x6E:
             try consumeLiteral("null", bytes: (0x6E, 0x75, 0x6C, 0x6C))
             return .null
-        case 0x2B: // +
+        case 0x2B:
             throw error(.invalidNumber(.leadingPlusSign))
-        case 0x2D, 0x30...0x39: // - or 0..9
+        case 0x2D, 0x30...0x39:
             return .number(try parseNumber())
-        case 0x27: // '
+        case 0x27:
             throw error(.singleQuotedString)
-        case 0x2F: // /
+        case 0x2F:
             if isCommentStart() {
                 throw error(.commentNotAllowed)
             }
             throw error(.unexpectedCharacter(Unicode.Scalar(b)))
-        case 0x4E: // N
+        case 0x4E:
             if startsASCII("NaN") {
                 throw error(.unsupportedLiteral("NaN"))
             }
             throw error(.unexpectedCharacter(Unicode.Scalar(b)))
-        case 0x49: // I
+        case 0x49:
             if startsASCII("Infinity") {
                 throw error(.unsupportedLiteral("Infinity"))
             }
             throw error(.unexpectedCharacter(Unicode.Scalar(b)))
-        case 0x5D: // ]
+        case 0x5D:
             throw error(context == .array ? .arrayNotClosed : .unexpectedCharacter(Unicode.Scalar(b)))
-        case 0x7D: // }
+        case 0x7D:
             throw error(context == .objectValue ? .objectNotClosed : .unexpectedCharacter(Unicode.Scalar(b)))
         default:
             let scalar = peekScalar() ?? Unicode.Scalar(b)
@@ -866,7 +893,7 @@ private struct OrderedJSONParser {
 
     private mutating func parseObject(currentKey: String? = nil) throws -> OrderedJSONValue {
         let openIndex = index
-        try consumeByte(0x7B) // {
+        try consumeByte(0x7B)
         try skipWhitespace()
 
         openContainers.append(OpenContainer(kind: .object, startIndex: openIndex, key: currentKey))
@@ -874,7 +901,7 @@ private struct OrderedJSONParser {
 
         var pairs: [(key: String, value: OrderedJSONValue)] = []
         var seenKeys = Set<ExactUTF8Identity>()
-        if try consumeByteIfPresent(0x7D) { // }
+        if try consumeByteIfPresent(0x7D) {
             return .object(pairs)
         }
 
@@ -883,7 +910,7 @@ private struct OrderedJSONParser {
             guard let next = peekByte() else {
                 throw error(.containerNotClosed(kind: .object, startIndex: openIndex, key: currentKey))
             }
-            guard next == 0x22 else { // "
+            guard next == 0x22 else {
                 throw error(objectMemberStartIssue(for: peekScalar() ?? Unicode.Scalar(next), afterComma: false))
             }
             let key = try parseString()
@@ -892,7 +919,7 @@ private struct OrderedJSONParser {
                 duplicateKeys.append(key)
             }
             try skipWhitespace()
-            guard try consumeByteIfPresent(0x3A) else { // :
+            guard try consumeByteIfPresent(0x3A) else {
                 throw error(.missingColonAfterObjectKey)
             }
             try skipWhitespace()
@@ -904,10 +931,10 @@ private struct OrderedJSONParser {
             pairs.append((key, value))
             try skipWhitespace()
 
-            if try consumeByteIfPresent(0x7D) { // }
+            if try consumeByteIfPresent(0x7D) {
                 return .object(pairs)
             }
-            guard try consumeByteIfPresent(0x2C) else { // ,
+            guard try consumeByteIfPresent(0x2C) else {
                 if peekByte() == nil {
                     throw error(.containerNotClosed(kind: .object, startIndex: openIndex, key: currentKey))
                 }
@@ -932,14 +959,14 @@ private struct OrderedJSONParser {
 
     private mutating func parseArray(currentKey: String? = nil) throws -> OrderedJSONValue {
         let openIndex = index
-        try consumeByte(0x5B) // [
+        try consumeByte(0x5B)
         try skipWhitespace()
 
         openContainers.append(OpenContainer(kind: .array, startIndex: openIndex, key: currentKey))
         defer { openContainers.removeLast() }
 
         var values: [OrderedJSONValue] = []
-        if try consumeByteIfPresent(0x5D) { // ]
+        if try consumeByteIfPresent(0x5D) {
             return .array(values)
         }
 
@@ -947,10 +974,10 @@ private struct OrderedJSONParser {
             values.append(try parseValue(context: .array, currentKey: currentKey))
             try skipWhitespace()
 
-            if try consumeByteIfPresent(0x5D) { // ]
+            if try consumeByteIfPresent(0x5D) {
                 return .array(values)
             }
-            guard try consumeByteIfPresent(0x2C) else { // ,
+            guard try consumeByteIfPresent(0x2C) else {
                 if peekByte() == nil {
                     throw error(.containerNotClosed(kind: .array, startIndex: openIndex, key: currentKey))
                 }
@@ -974,7 +1001,7 @@ private struct OrderedJSONParser {
     }
 
     private mutating func parseString() throws -> String {
-        try consumeByte(0x22) // "
+        try consumeByte(0x22)
         var segmentStart = index
         var assembled: String?
         let count = bytes.count
@@ -982,10 +1009,9 @@ private struct OrderedJSONParser {
         while index < count {
             try StructuredTextExecution.checkpoint(index)
             let b = bytes[index]
-            if b == 0x22 { // "
+            if b == 0x22 {
                 let end = index
                 index += 1
-                // 使用 take() 移交所有权，确保唯一引用零额外 CoW 拷贝。
                 if var result = assembled.take() {
                     if end > segmentStart {
                         result += String(decoding: bytes[segmentStart..<end], as: UTF8.self)
@@ -995,7 +1021,7 @@ private struct OrderedJSONParser {
                 if end == segmentStart { return "" }
                 return String(decoding: bytes[segmentStart..<end], as: UTF8.self)
             }
-            if b == 0x5C { // \
+            if b == 0x5C {
                 var result = assembled.take() ?? ""
                 if index > segmentStart {
                     result += String(decoding: bytes[segmentStart..<index], as: UTF8.self)
@@ -1103,32 +1129,30 @@ private struct OrderedJSONParser {
 
     private mutating func parseNumber() throws -> String {
         let start = index
-        let hasMinus = try consumeByteIfPresent(0x2D) // -
+        let hasMinus = try consumeByteIfPresent(0x2D)
 
         guard let first = peekByte() else {
             throw error(hasMinus ? .invalidNumber(.missingIntegerAfterMinus) : .invalidNumber(.invalid))
         }
 
-        // `-Infinity` / `-NaN` 会先被 `-` 带进数字分支。此时若报「负号后缺少数字」，
-        // 就把「不支持的字面量」说成了「数字写错」，也与不带负号的诊断不一致。
         if hasMinus, let literal = unsupportedLiteralPrefix() {
             throw error(.unsupportedLiteral("-\(literal)"))
         }
 
-        if first == 0x30 { // 0
+        if first == 0x30 {
             try advanceASCII()
             if let next = peekByte() {
                 if Self.isASCIIDigit(next) {
                     throw error(.invalidNumber(.leadingZero))
                 }
-                if next == 0x78 || next == 0x58 { // x / X
+                if next == 0x78 || next == 0x58 {
                     throw error(.invalidNumber(.hexLiteral))
                 }
                 if next >= 0x80, let scalar = peekScalar(), isNonASCIIDecimalDigit(scalar) {
                     throw error(.invalidNumber(.nonASCIIDigit(.integer)))
                 }
             }
-        } else if first >= 0x31 && first <= 0x39 { // 1..9
+        } else if first >= 0x31 && first <= 0x39 {
             while let b = peekByte(), Self.isASCIIDigit(b) {
                 try advanceASCII()
             }
@@ -1143,7 +1167,7 @@ private struct OrderedJSONParser {
             throw error(.invalidNumber(.invalid))
         }
 
-        if try consumeByteIfPresent(0x2E) { // .
+        if try consumeByteIfPresent(0x2E) {
             if let next = peekByte(), next >= 0x80, let scalar = peekScalar(), isNonASCIIDecimalDigit(scalar) {
                 throw error(.invalidNumber(.nonASCIIDigit(.fraction)))
             }
@@ -1158,7 +1182,7 @@ private struct OrderedJSONParser {
             }
         }
 
-        if let b = peekByte(), b == 0x65 || b == 0x45 { // e / E
+        if let b = peekByte(), b == 0x65 || b == 0x45 {
             try advanceASCII()
             if let sign = peekByte(), sign == 0x2B || sign == 0x2D {
                 try advanceASCII()
@@ -1327,8 +1351,6 @@ private struct OrderedJSONParser {
         }
     }
 
-    /// 紧接当前位置出现的不属于 JSON 的数值字面量（Infinity / NaN）。
-    /// 与值分派里的 `case "I"` / `case "N"` 使用同一份字面量清单。
     private func unsupportedLiteralPrefix() -> String? {
         if startsASCII("Infinity") { return "Infinity" }
         if startsASCII("NaN") { return "NaN" }
@@ -1345,12 +1367,10 @@ private struct OrderedJSONParser {
         (b >= 0x30 && b <= 0x39)
             || (b >= 0x41 && b <= 0x5A)
             || (b >= 0x61 && b <= 0x7A)
-            || b == 0x5F // _
-            || b == 0x2E // .
+            || b == 0x5F
+            || b == 0x2E
     }
 
-    /// CharacterSet.decimalDigits 每次访问都会重建位图；数字扫描热路径
-    /// 逐标量查询，缓存单个实例后语义不变。
     private static let unicodeDecimalDigits = CharacterSet.decimalDigits
 
     private func isUnicodeDecimalDigit(_ character: Unicode.Scalar) -> Bool {

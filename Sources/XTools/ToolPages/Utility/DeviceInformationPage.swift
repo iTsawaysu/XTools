@@ -39,7 +39,6 @@ final class DeviceInfoPageController: ToolPageController {
     override func setEntryGeneration(_ generation: Int) {
         super.setEntryGeneration(generation)
         guard generation > 0 else { return }
-        // 挂载尚未激活的页面时不采集系统信息。
         if session == nil {
             let session = DeviceInformationSession(capture: capture)
             self.session = session

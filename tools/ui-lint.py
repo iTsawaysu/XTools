@@ -22,11 +22,9 @@ from pathlib import Path
 
 from swift_syntax import SyntaxFact, scan as scan_syntax
 
-
 APP_SOURCES = Path("Sources/XTools")
 TOOL_PAGES = APP_SOURCES / "ToolPages"
 MOTION_OWNER = APP_SOURCES / "Shared" / "ToolMotion.swift"
-
 
 @dataclass(frozen=True)
 class Violation:
@@ -35,24 +33,18 @@ class Violation:
     line: int
     message: str
 
-
-# App-shell AppKit animation is allowed only in these two files because they
-# wrap their timing values in ToolMotion.AppKitPreset.
 APPKIT_MOTION_ALLOWLIST = {
     "Sources/XTools/AppShell/SidebarNavigationListCoordinator.swift",
     "Sources/XTools/AppShell/SidebarScrollIndicatorView.swift",
 }
 
-# Functional color-spectrum sliders may use NSGradient for color-space tracks.
 COLOR_GRADIENT_ALLOWLIST = {
     "Sources/XTools/ToolPages/Workbench/Controls/IndexSliderAndNumberInput.swift",
 }
 
-
 def is_comment(line: str) -> bool:
     stripped = line.lstrip()
     return stripped.startswith("//") or stripped.startswith("///")
-
 
 def scan_files(root: Path) -> list[Path]:
     sources = root / APP_SOURCES
@@ -60,20 +52,16 @@ def scan_files(root: Path) -> list[Path]:
         raise FileNotFoundError(f"missing source root: {sources}")
     return sorted(sources.rglob("*.swift"))
 
-
 def is_page_file(path: Path) -> bool:
     if TOOL_PAGES not in path.parents:
         return False
     page_path = path.relative_to(TOOL_PAGES)
-    # Shared controls implement styles. Workbench page shells still compose them.
     return page_path.parts[0] != "Workbench" or page_path.name.endswith("Page.swift")
-
 
 def add(violations: list[Violation], rule: str, path: Path, root: Path, line: int, message: str) -> None:
     violations.append(
         Violation(rule=rule, path=str(path.relative_to(root)), line=line, message=message)
     )
-
 
 def scan(root: Path) -> list[Violation]:
     violations: list[Violation] = []
@@ -90,7 +78,6 @@ def scan(root: Path) -> list[Violation]:
                 f"replace {fact.name} with a native view or controller")
         if APP_SOURCES in path.relative_to(root).parents:
             facts.append(fact)
-    # This index is derived from declarations on every run; it is not an ID list.
     owners: dict[str, list[SyntaxFact]] = {}
     for fact in facts:
         if fact.kind == "tool-id-owner" and fact.conditional is False and fact.value is not None:
@@ -188,7 +175,6 @@ def scan(root: Path) -> list[Violation]:
 
     return sorted(violations, key=lambda v: (v.path, v.line, v.rule))
 
-
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="XTools UI ownership guard")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root")
@@ -211,7 +197,6 @@ def main(argv: list[str]) -> int:
         print(f"ui-lint: clean ({len(scan_files(root))} Swift files)")
 
     return 1 if violations else 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))

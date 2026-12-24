@@ -121,8 +121,6 @@ extension SQLFormatter {
             return
         }
 
-        // `count(*)` 与 `t.*`：`(` / `.` 后的 `*` 是限定符的组成部分，
-        // 不加空格；后续 token（`,`、`)`、word）各自补齐需要的间隔。
         if value == "*", let last = current.utf8.last, last == UInt8(ascii: "(") || last == UInt8(ascii: ".") {
             appendRaw(value)
             return
@@ -169,7 +167,6 @@ extension SQLFormatter {
     }
 
     private mutating func appendMinifiedLine(_ line: String) {
-        // 尾部 ASCII 空格/制表符已在 flushLine 去除；若尾字节为非 ASCII 仍需兼容 Unicode 空白。
         let utf8 = line.utf8
         var start = utf8.startIndex
         while start < utf8.endIndex && (utf8[start] == 0x20 || utf8[start] == 0x09) {

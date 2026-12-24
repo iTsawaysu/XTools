@@ -51,7 +51,6 @@ struct TextStatisticsTests {
     }
 
     @Test func countsLinesLikeWcIgnoringTrailingNewline() {
-        // 2026-10 更新：末尾换行按 wc 语义是行终止符而非新行。
         #expect(TextStatistics.analyze("a\n").lines == 1)
         #expect(TextStatistics.analyze("\n").lines == 0)
         #expect(TextStatistics.analyze("a").lines == 1)
@@ -63,30 +62,23 @@ struct TextStatisticsTests {
     }
 
     @Test func countsLinesTreatingCRLFAsOneLineBreak() {
-        // Regression: components(separatedBy: .newlines) split \r\n into two
-        // separators and over-counted lines; grapheme-level counting treats
-        // \r\n as a single line break.
         #expect(TextStatistics.analyze("line1\r\nline2").lines == 2)
         #expect(TextStatistics.analyze("line1\r\n\r\nline2").lines == 3)
     }
 
     @Test func countsSentences() {
         let stats = TextStatistics.analyze("Hello. How are you? Great!")
-        #expect(stats.sentences == 3) // . ? !
+        #expect(stats.sentences == 3)
 
         let chineseStats = TextStatistics.analyze("你好。真的吗？太好了！")
-        #expect(chineseStats.sentences == 3) // 。？！
+        #expect(chineseStats.sentences == 3)
 
-        // Regression: repeated terminators with no text between them are zero
-        // sentences, not one per mark (previously climbed without bound).
         let repeated = TextStatistics.analyze("。。。。。")
         #expect(repeated.sentences == 0)
 
-        // Trailing/duplicate terminators collapse around the single real segment.
         let trailing = TextStatistics.analyze("Hello..")
         #expect(trailing.sentences == 1)
 
-        // A sentence without a trailing terminator still counts.
         let noTerminator = TextStatistics.analyze("还没写完")
         #expect(noTerminator.sentences == 1)
     }
@@ -104,10 +96,10 @@ struct TextStatisticsTests {
 
     @Test func countsBytes() {
         let stats = TextStatistics.analyze("hello")
-        #expect(stats.bytes == 5) // ASCII
+        #expect(stats.bytes == 5)
 
         let unicodeStats = TextStatistics.analyze("你好")
-        #expect(unicodeStats.bytes == 6) // UTF-8 (3 bytes × 2 chars)
+        #expect(unicodeStats.bytes == 6)
     }
 
     @Test func cancellableAnalysisStopsDuringCharacterTraversal() {

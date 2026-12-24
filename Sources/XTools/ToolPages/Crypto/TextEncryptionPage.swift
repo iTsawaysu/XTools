@@ -82,10 +82,6 @@ final class TextEncryptionToolWorkspaceModel: ObservableObject {
         error = nil
     }
 
-    /// Computes the cipher/plaintext once and stores it. `output` must be stored
-    /// state, not a `body`-read computed property: encryption uses a fresh random
-    /// salt each call, so recomputing on every re-render would make the displayed
-    /// (and copied) ciphertext change unpredictably between frames.
     func run() {
         guard !input.isEmpty else { clearResult(); return }
         guard !password.isEmpty else { clearResult(); error = "加密口令不能为空。"; return }

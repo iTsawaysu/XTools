@@ -1,11 +1,5 @@
 import Foundation
 
-/// Deep module: the latest-wins execution lifecycle shared by tool sessions.
-///
-/// `schedule` accepts a domain operation plus a publish mapping; this module
-/// alone owns debounce, generation bumping, cooperative cancellation, and
-/// stale-publish rejection. Sessions compose their snapshots and diagnostics
-/// on top instead of re-deriving the race logic per workstream.
 @MainActor
 public final class SupersedingExecutionSession {
     private let generationGate: GenerationGate
@@ -35,9 +29,6 @@ public final class SupersedingExecutionSession {
         self.generation == generation
     }
 
-    /// Starts a new latest-wins run. `operation` executes after `debounce` off
-    /// the main actor and can observe `shouldCancel` for cooperative abort;
-    /// `publish` fires on the main actor only when the run is still the newest.
     public func schedule<Output: Sendable>(
         debounce: Duration = .zero,
         operation: @escaping @Sendable (
@@ -76,14 +67,11 @@ public final class SupersedingExecutionSession {
                     }
                 )
             } catch is CancellationError {
-                // A newer schedule or invalidate owns the replacement state.
             } catch {
-                // Task.sleep only fails through cancellation.
             }
         }
     }
 
-    /// Sync cancellation: further scheduled work and stale publishes are dead.
     public func invalidate() {
         schedulingTask?.cancel()
         schedulingTask = nil

@@ -411,7 +411,6 @@ struct WorkbenchAccessibilityTests {
         let end = Int(CGFloat(bitmap.pixelsWide) * (hosting.bounds.width - 16) / hosting.bounds.width)
         let window = try #require(hosting.window)
         let scaleY = CGFloat(bitmap.pixelsHigh) / window.frame.height
-        // Compare the icon inside its real row, excluding window chrome and divider antialiasing.
         let interior = rowFrame.insetBy(dx: 0, dy: 2)
         let firstRow = max(0, Int(ceil((window.frame.maxY - interior.maxY) * scaleY)))
         let lastRow = min(bitmap.pixelsHigh, Int(floor((window.frame.maxY - interior.minY) * scaleY)))
@@ -962,7 +961,6 @@ struct WorkbenchAccessibilityTests {
         }
         let originalDigests = workspace.digests
 
-        // Fixed abc fixtures from Python hashlib/base64, independent of DigestEncoding.
         let examples: [(mode: DigestEncoding.Mode, label: String, raw: String, sha256: String, all: String)] = [
             (.hex, "Hex", "hex", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", """
             SHA-256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -1252,7 +1250,6 @@ struct WorkbenchAccessibilityTests {
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
 
-        // 先完成宿主与 AX 客户端就绪，Dashboard 画面出现不代表滚动 AX 子树已发布。
         try await activateAccessibilityClient()
 
         let label = "打开 格式化"
@@ -1451,8 +1448,6 @@ struct WorkbenchAccessibilityTests {
             [top.redComponent, top.greenComponent, top.blueComponent],
             [base.redComponent, base.greenComponent, base.blueComponent]
         ).map { $0 * top.alphaComponent + $1 * (1 - top.alphaComponent) }
-        // Check both the top and its white sheen extreme, independently of the
-        // renderer. Real-window visual acceptance remains separate.
         let sheen: CGFloat = appearanceName == .aqua ? 0.5 : 0.08
         for background in [blendedTop, blendedTop.map { $0 * (1 - sheen) + sheen }] {
             let backgroundLuminance = luminance(background)
@@ -1462,7 +1457,6 @@ struct WorkbenchAccessibilityTests {
         }
     }
 
-    /// 在原生窗口中覆盖外观、对比度、透明度、动态效果偏好与诊断操作。
     @Test(arguments: Array(0..<16))
     func diagnosticActionsRemainAccessibleAcrossAppearancePreferences(_ flags: Int) async throws {
         let preferences = AccessibilityPreferences(flags: flags)
@@ -1523,7 +1517,6 @@ struct WorkbenchAccessibilityTests {
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         #expect(window.makeFirstResponder(editor))
 
-        // 通过真实窗口分发键盘事件。
         let commandReturn = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "\r",
@@ -1546,8 +1539,6 @@ struct WorkbenchAccessibilityTests {
             width: originalFrame.width,
             height: originalFrame.height - 36
         )
-        // Capture the settled frame, not a subpixel intermediate animation
-        // value that would falsely implicate the subsequent details popover.
         try await wait("visible diagnostic geometry") {
             scrollView.convert(scrollView.bounds, to: hosting) == expectedDiagnosticFrame
         }
@@ -1788,7 +1779,6 @@ struct WorkbenchAccessibilityTests {
 
     private func activateAccessibilityClient() async throws {
         _ = Self.accessibilityApplicationReady
-        // Query the running test window through the system accessibility service.
         let script = #"""
         ObjC.import('ApplicationServices');
         function run(argv) {
@@ -1873,11 +1863,6 @@ struct WorkbenchAccessibilityTests {
     }
 }
 
-/// Virtual accessibility elements can implement public accessibility
-/// selectors without declaring NSAccessibilityProtocol. Objective-C optional
-/// dispatch preserves those nodes and the declared return types without an
-/// unchecked protocol cast. The informal attribute API remains a fallback for
-/// legacy AppKit elements; no private AX attributes are used.
 @MainActor
 private struct AccessibilityTestElement {
     let object: NSObject
@@ -1893,9 +1878,6 @@ private struct AccessibilityTestElement {
         return help as? String ?? attribute("AXHelp") as? String
     }
     var value: String? {
-        // AppKit declares this selector with String, NSNumber and Any return
-        // types on different protocols. The object-valued getter is unambiguous
-        // at Objective-C runtime; only textual values enter this test's summary.
         let selector = NSSelectorFromString("accessibilityValue")
         let value = object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
         return value as? String ?? attribute("AXValue") as? String
@@ -1927,7 +1909,7 @@ private struct AccessibilityTestElement {
               let actions = object.perform(names)?.takeUnretainedValue() as? [String],
               actions.contains("AXPress") else { return false }
         object.perform(action, with: "AXPress")
-        return true // The caller also verifies the resulting selection/popover.
+        return true
     }
 
     private func attribute(_ name: String) -> Any? {

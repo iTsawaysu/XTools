@@ -189,7 +189,6 @@ struct TextEncryptionServiceTests {
     }
 
     @Test func legacyDecryptAcceptsBase64URLCiphertext() throws {
-        // 固定向量含 "+"，转成 base64url（-_、去填充）后必须仍可解密。
         let urlSafe = "U2FsdGVkX18xMjM0NTY3OL6cbdLbc08RGJjKnfIc-Ik"
 
         let plaintext = try TextEncryptionService.decrypt(urlSafe, password: "secret", algorithm: .aes)
@@ -209,7 +208,6 @@ struct TextEncryptionServiceTests {
     }
 
     @Test func garbageCiphertextStillReportsInvalidBase64() {
-        // 余 1 长度（不可能是 Base64）与字母表外字符都仍拒绝。
         #expect(throws: TextEncryptionService.Error.invalidBase64) {
             _ = try TextEncryptionService.decrypt("not base64", password: "secret", algorithm: .aes)
         }
@@ -219,8 +217,6 @@ struct TextEncryptionServiceTests {
     }
 
     @Test func legacyVectorWithWrongPasswordReportsDecryptionFailed() throws {
-        // Legacy CBC has no authentication: other ciphertexts may yield valid
-        // padding and UTF-8 under a wrong password. This fixed vector rejects it.
         let ciphertext = "U2FsdGVkX18xMjM0NTY3OL6cbdLbc08RGJjKnfIc+Ik="
 
         #expect(throws: TextEncryptionService.Error.decryptionFailed) {
@@ -290,8 +286,6 @@ struct TextEncryptionServiceTests {
     }
 
     @Test func ciphertextShorterThanHeaderPlusSaltThrowsInvalidFormat() throws {
-        // "Salted__" (8 bytes) + 8-byte salt is the minimum; anything at or below
-        // that boundary carries no ciphertext and must be rejected as invalid.
         let tooShort = Data(Array("Salted__".utf8) + [UInt8](repeating: 0, count: 8)).base64EncodedString()
 
         #expect(throws: TextEncryptionService.Error.invalidFormat) {
@@ -310,8 +304,6 @@ struct TextEncryptionServiceTests {
     }
 
     @Test func rabbitCipherMatchesRFC4503OfficialVectors() throws {
-        // RFC 4503 A.2（带 IV）官方向量：全零 key，明文为 48 零字节，
-        // 即连续 3 个密钥流块的直接呈现。
         let zeroKey = [UInt8](repeating: 0, count: 16)
         let zeroMessage = [UInt8](repeating: 0, count: 48)
         let vectors: [([UInt8], String)] = [
@@ -325,9 +317,6 @@ struct TextEncryptionServiceTests {
     }
 
     @Test func rabbitCipherMatchesCapturedLegacyGoldens() throws {
-        // 迁移期用原 CryptoSwift Rabbit 固化的金标：自研实现必须逐字节等价，
-        // 历史 Salted__ Rabbit 密文才能继续解密。覆盖非零 key/iv 长明文（跨块）
-        // 与未对齐 16 字节块的尾块缓冲。
         let vectors: [(key: [UInt8], iv: [UInt8], plaintext: [UInt8], ciphertext: String)] = [
             (
                 [0x91, 0x28, 0x13, 0x29, 0x2e, 0x3d, 0x36, 0xfe, 0x3b, 0xfc, 0x62, 0xf1, 0xdc, 0x51, 0xc3, 0xac],

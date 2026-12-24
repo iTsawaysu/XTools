@@ -6,8 +6,6 @@ final class RootViewModel: ObservableObject {
     @Published var selectedToolID: ToolID? {
         didSet {
             guard oldValue != selectedToolID else { return }
-            // Keep the last valid tool available for the optional resume
-            // preference while allowing the dashboard to use a nil selection.
             if let selectedToolID {
                 preferences?.set(selectedToolID.rawValue, for: AppShellPreferenceKeys.selectedToolID)
             }
@@ -24,9 +22,6 @@ final class RootViewModel: ObservableObject {
         }
     }
     @Published private(set) var searchFocusToken = 0
-    /// `RootView.onAppear` can fire again when a window is re-shown. Once the
-    /// initial resume choice has been applied for this view model, repeated
-    /// appearances must not emit duplicate recent-launch events.
     var hasHandledInitialToolSelection = false
     let commandPalettePresentation = CommandPalettePresentationModel()
 
@@ -61,8 +56,6 @@ final class RootViewModel: ObservableObject {
     func focusSearch() {
         closeCommandPalette()
         if sidebarVisibility == .hidden { sidebarVisibility = .visible }
-        // Arm on the key event's turn. The representable sees the new focus
-        // token on a later update and would otherwise miss the first key.
         AppKitSearchFieldCoordinator.armSidebarSearchKeystrokeHandoff()
         searchFocusToken += 1
     }
@@ -76,9 +69,6 @@ final class RootViewModel: ObservableObject {
         commandPalettePresentation.open()
     }
 
-    /// Toggles the command palette for the Command-K and toolbar triggers.
-    /// Keeping this separate from `openCommandPalette()` preserves idempotent
-    /// opening for navigation flows that need to reveal the palette.
     func toggleCommandPalette() {
         if showsCommandPalette {
             closeCommandPalette()

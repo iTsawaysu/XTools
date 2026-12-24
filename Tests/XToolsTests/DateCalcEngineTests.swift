@@ -9,8 +9,8 @@ struct DateCalcEngineTests {
         let to = date(calendar, 2026, 1, 2, 5, 30)
         let totals = DateCalcEngine.totals(from: from, to: to, calendar: calendar)
 
-        #expect(totals.days == 1) // crossing midnight counts as one calendar day
-        #expect(totals.weeks == 0) // whole weeks truncate toward zero
+        #expect(totals.days == 1)
+        #expect(totals.weeks == 0)
         #expect(totals.hours == 9)
         #expect(totals.minutes == 570)
     }
@@ -111,7 +111,6 @@ struct DateCalcEngineTests {
 
     @Test func weekdayCountFollowsTotalsIntervalSemantics() {
         let calendar = gregorianUTC()
-        // Monday 2026-07-06 → Friday 2026-07-10.
         let monday = date(calendar, 2026, 7, 6, 0, 0)
         let friday = date(calendar, 2026, 7, 10, 0, 0)
 
@@ -134,8 +133,6 @@ struct DateCalcEngineTests {
 
     @Test func weekdayCountSpansWholeYearsInConstantTime() {
         let calendar = gregorianUTC()
-        // 2026-01-01 is a Thursday: 365 calendar days = 52 weeks + 1 remainder
-        // day (a Thursday), so 52 * 5 + 1 = 261 weekdays.
         let newYear = date(calendar, 2026, 1, 1, 0, 0)
         let nextNewYear = date(calendar, 2027, 1, 1, 0, 0)
 

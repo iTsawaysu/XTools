@@ -1,12 +1,6 @@
 import AppKit
 import Foundation
 
-/// 文件 sheet 面板（NSOpenPanel / NSSavePanel）共用的失败枚举与请求管线骨架。
-///
-/// 打开与保存两套面板共用同一套请求语义：同一时刻至多一个在途请求；任务取消
-/// 或窗口重挂载/卸载会取消当前 sheet 并以 CancellationError 恢复；面板确认但
-/// 结果为空时按 invalidSelection 失败。枚举沿用打开面板的历史名，同时是
-/// PanelRequestBox 与保存面板的共享失败词汇表。
 enum FileInputPanelFailure: Error, Equatable, LocalizedError {
     case windowUnavailable
     case requestInProgress
@@ -32,13 +26,11 @@ enum FileInputPanelFailure: Error, Equatable, LocalizedError {
     }
 }
 
-/// 面板 sheet 终局：确认（载荷仍需经空选择校验）或用户取消。
 enum FilePanelSheetResult<Payload> {
     case selected(Payload)
     case cancelled
 }
 
-/// 一次面板呈现会话：面板特化把已解析、已配置的后端包成呈现/取消钩子。
 @MainActor
 final class FilePanelSheetSession<Payload: Sendable> {
     let present: @MainActor (NSWindow, @escaping @MainActor (FilePanelSheetResult<Payload>) -> Void) -> Void
@@ -53,9 +45,6 @@ final class FilePanelSheetSession<Payload: Sendable> {
     }
 }
 
-/// sheet 请求管线骨架：登记 requestID、续体等待、任务取消与窗口重挂载取消、
-/// 空选择失败映射。两个 `*Panel.swift` 仅保留面板特化（后端解析/配置、空选择
-/// 判定）。
 @MainActor
 final class FilePanelSheetRequestCore<Payload: Sendable> {
     private struct ActiveRequest {
@@ -63,7 +52,6 @@ final class FilePanelSheetRequestCore<Payload: Sendable> {
         let continuation: CheckedContinuation<Result<Payload?, any Error>, Never>
     }
 
-    /// 面板确认载荷的空选择判定（打开面板：URL 数组非空；保存面板：URL 非 nil）。
     private let acceptsPayload: @MainActor (Payload) -> Bool
     private weak var owningWindow: NSWindow?
     private var activeRequest: ActiveRequest?
@@ -85,8 +73,6 @@ final class FilePanelSheetRequestCore<Payload: Sendable> {
         owningWindow = nil
     }
 
-    /// 呈现面板：互斥/窗口守卫通过后执行面板特化的准备闭包（解析并配置后端、
-    /// 返回呈现会话），再挂续体等待确认或取消。
     func present(_ prepare: @MainActor () -> FilePanelSheetSession<Payload>) async throws -> Payload? {
         try Task.checkCancellation()
         guard activeRequest == nil else {
@@ -155,9 +141,6 @@ final class FilePanelSheetRequestCore<Payload: Sendable> {
     }
 }
 
-// MARK: - 窗口挂载
-
-/// 窗口绑定视图面向任一面板协调器：协调器只需实现 attach/detach。
 @MainActor
 protocol FilePanelWindowAttaching: AnyObject {
     func attach(to window: NSWindow)

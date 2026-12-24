@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 固定工作区按可视范围排版，页面滚动的结果按内容测量。复制始终使用完整原文。
 final class ToolTextOutput: ToolSurface {
     let textView: IndexCaretTextView
     private let scroll: IndexTextViewportScrollView

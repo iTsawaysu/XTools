@@ -7,7 +7,6 @@ struct CommandPaletteCallbacks {
     let dismiss: () -> Void
 }
 
-/// 首次打开时创建。后续会话只替换数据，复用编辑器、滚动容器和仍在列表内的行。
 final class CommandPaletteView: ToolSurface {
     private enum Metrics {
         static let width: CGFloat = 560
@@ -116,7 +115,6 @@ final class CommandPaletteView: ToolSurface {
             }
         }
         field.refreshFocus()
-        // 重开时字段已在窗口里。等新行和按键交接都就绪，再允许立即输入并回车。
         if entering { field.window?.makeFirstResponder(field) }
     }
 

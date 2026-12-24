@@ -1,7 +1,6 @@
 import AppKit
 import XToolsCore
 
-/// 长文本工作区的输入和结果共用页面级滚动。宽度变化时重新测量换行后的高度。
 extension ToolPageView {
     func addNaturalInput(_ editor: ToolTextEditor, minimum: CGFloat, accessory: NSView) {
         editor.onNaturalHeightChange = { [weak self] in self?.needsLayout = true }
@@ -189,7 +188,6 @@ private final class ToolKeyValueRow: ToolSurface {
     }
 }
 
-/// 保持页面上方的操作区固定，长结果只在面板内滚动。
 final class ToolKeyValueScroll: NSScrollView {
     let values: ToolKeyValueResults
     private let document = ToolSurface()

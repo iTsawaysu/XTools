@@ -1,9 +1,6 @@
 import Foundation
 
-/// The compression rounds follow the published RIPEMD-160 specification and
-/// are protected by standard vectors.
 public enum RIPEMD160 {
-    /// 零整份输入拷贝、零每块堆分配、展开 5 组 16 轮内联位运算（零闭包间接分发）。
     public static func hash(_ bytes: [UInt8]) -> [UInt8] {
         var h0: UInt32 = 0x67452301
         var h1: UInt32 = 0xEFCDAB89
@@ -23,7 +20,6 @@ public enum RIPEMD160 {
             }
         }
 
-        // 仅对尾部剩余 <64 字节构造 1 或 2 个栈上填充块，避免拷贝整份输入。
         let rem = totalBytes - fullBlocksEnd
         let padLength = rem < 56 ? 64 : 128
         withUnsafeTemporaryAllocation(of: UInt8.self, capacity: padLength) { tail in

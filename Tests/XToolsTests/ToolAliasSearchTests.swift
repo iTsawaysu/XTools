@@ -2,12 +2,7 @@ import Foundation
 import Testing
 @testable import XTools
 
-/// Alias-aware search behavior: keyword-tier hits report the matched alias
-/// (display label, hub segment, label highlight ranges) without changing the
-/// locked tier/score ranking, hub aliases stay aligned with their page
-/// segments, and palette snapshots compose the match-reason subtitle.
 struct ToolAliasSearchTests {
-    // MARK: - Engine: alias reporting
 
     @Test func aliasLabelMatchReportsLabelRangesAndSegment() {
         let record = ToolSearchRecord(
@@ -23,7 +18,6 @@ struct ToolAliasSearchTests {
         #expect(match?.aliasMatches.map(\.label) == ["Base64"])
         #expect(match?.aliasMatches.first?.segment == "base64")
         #expect(match?.deepLinkSegment == "base64")
-        // Label-local ranges map back into the original label string.
         #expect(
             match?.aliasMatches.first?.labelRanges
                 .map { String("Base64"[$0]) } == ["Base64"]
@@ -52,8 +46,6 @@ struct ToolAliasSearchTests {
             aliases: [ToolAlias("URL", matching: ["percent"], segment: "url")]
         )
 
-        // "url" hits the label surface (ranges), "percent" the variant (no
-        // ranges): one fused alias keeps the ranges.
         let match = ToolSearchEngine.match(record: record, query: "url percent")
 
         #expect(match?.aliasMatches.count == 1)
@@ -76,9 +68,6 @@ struct ToolAliasSearchTests {
             ]
         )
 
-        // Contiguous-at-boundary scores: unicode (7 chars) > base64 (6) >
-        // url (3), so display caps at [Unicode, Base64] while the deep link
-        // takes the best-scoring segment-bearing alias.
         let match = ToolSearchEngine.match(record: record, query: "base64 url unicode")
 
         #expect(match?.aliasMatches.map(\.label) == ["Unicode", "Base64"])
@@ -123,8 +112,6 @@ struct ToolAliasSearchTests {
         #expect(match?.deepLinkSegment == "password")
     }
 
-    // MARK: - Engine: ranking regression
-
     private static func registry(
         _ entries: [(ToolID, String, [String], [ToolAlias])]
     ) -> ToolRegistry {
@@ -146,9 +133,6 @@ struct ToolAliasSearchTests {
     }
 
     @Test func keywordAbsorbedByAliasKeepsTierScoreAndOrder() {
-        // The alias variant carries the absorbed keyword verbatim, so the
-        // alias tool and a keyword-only tool score identically and the
-        // original registration order decides.
         let registry = Self.registry([
             ("alias-tool", "文本编码", [], [ToolAlias("Base64", matching: ["base64"])]),
             ("keyword-tool", "Some Tool", ["base64"], [])
@@ -159,12 +143,9 @@ struct ToolAliasSearchTests {
         #expect(matches.map(\.tool.id) == ["alias-tool", "keyword-tool"])
         #expect(matches.allSatisfy { $0.match?.tier == .keywordContains })
         #expect(matches[0].match?.score == matches[1].match?.score)
-        // Only the alias tool reports its label.
         #expect(matches[0].match?.aliasMatches.map(\.label) == ["Base64"])
         #expect(matches[1].match?.aliasMatches.isEmpty == true)
     }
-
-    // MARK: - Registry contract: hub aliases ↔ page segments
 
     @MainActor
     @Test func defaultRegistryHubAliasesMirrorPageSegments() {
@@ -220,8 +201,6 @@ struct ToolAliasSearchTests {
         }
     }
 
-    // MARK: - Palette snapshot: match-reason subtitle composition
-
     @MainActor
     @Test func snapshotComposesAliasSubtitleWithHighlightAndDeepLink() {
         let model = CommandPaletteSessionModel(registry: .default, actions: [], session: 1)
@@ -233,7 +212,6 @@ struct ToolAliasSearchTests {
         #expect(annotation?.highlightRanges.count == 1)
         #expect(annotation.map { String($0.text[$0.highlightRanges[0]]) } == "Base64")
         #expect(model.snapshot.deepLinkSegmentsByID["tool.text-encoding"] == "base64")
-        // A title-tier hit keeps its plain category subtitle.
         #expect(
             model.snapshot.subtitleAnnotationsByID["tool.base64-file-converter"] == nil
         )

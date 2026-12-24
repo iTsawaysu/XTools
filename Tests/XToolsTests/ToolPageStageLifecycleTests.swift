@@ -45,8 +45,6 @@ struct ToolPageStageLifecycleTests {
         #expect(recorder.creationCount["a"] == 1)
         #expect(recorder.creationCount["b"] == 1)
 
-        // Exceed the three parked-page slots, then prove this oracle can
-        // distinguish a genuine eviction from an ordinary retained revisit.
         for key in ["b", "c", "d", "e"] {
             recorder.activeKey = nil
             selection.key = key
@@ -78,7 +76,6 @@ struct ToolPageStageLifecycleTests {
             selection.key = key
             try await waitForActive(key, recorder: recorder)
         }
-        // This delay only lets stale navigation work surface; it is not a frame oracle.
         try await Task.sleep(for: .milliseconds(450))
         #expect(recorder.activeKey == "a")
         #expect(recorder.latestIdentity["a"] == original)
@@ -158,7 +155,6 @@ struct ToolPageStageLifecycleTests {
         capture.keyDown(with: event)
         capture.flagsChanged(with: event)
         capture.requestInitialFocus(token: 2)
-        // Pass both bounded retry deadlines from the departed request.
         try await Task.sleep(for: .milliseconds(350))
         #expect(window.firstResponder === other)
         #expect(events == 0)

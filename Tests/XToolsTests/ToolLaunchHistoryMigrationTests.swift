@@ -384,7 +384,6 @@ struct ToolLaunchHistoryMigrationTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let now = Date(timeIntervalSince1970: Self.base)
         let store = ToolLaunchHistoryStore(defaults: defaults, now: { now })
-        // Release before flushing even if any requirement below throws.
         defer {
             defaults.releaseFirstWrite()
             store.flush()
@@ -425,7 +424,6 @@ struct ToolLaunchHistoryMigrationTests {
         for toolID in toolIDs {
             #expect(restored.frecencyScore(for: toolID, now: now) == store.frecencyScore(for: toolID, now: now))
         }
-        // A subsequent persisted update proves restored identities are reused.
         restored.recordLaunch(toolID: "after-reload", at: now.addingTimeInterval(3))
         restored.flush()
         let afterReload = try Self.events(defaults)
@@ -489,7 +487,6 @@ struct ToolLaunchHistoryMigrationTests {
         return (try #require(UserDefaults(suiteName: suite)), suite)
     }
 
-    /// Legacy Dashboard dates use Foundation's 2001 reference epoch; ToolID encodes as a String.
     private static func dashboard(_ entries: [(String, TimeInterval)], version: Int = 1) throws -> Data {
         let activity = entries.enumerated().map { index, entry -> [String: Any] in
             [
@@ -503,7 +500,6 @@ struct ToolLaunchHistoryMigrationTests {
         ], options: [.sortedKeys])
     }
 
-    /// Legacy Palette dates are Unix seconds in a JSON String.
     private static func palette(_ entries: [(String, TimeInterval)]) throws -> String {
         let data = try JSONSerialization.data(withJSONObject: entries.map {
             ["toolID": $0.0, "epochSeconds": $0.1] as [String: Any]
@@ -585,10 +581,9 @@ private final class LaunchHistoryBarrierDefaults: UserDefaults {
         }
         if isFirst {
             started.signal()
-            // No probeLock is held while the writer is blocked.
             let result = release.wait(timeout: .now() + .seconds(5))
             probeLock.withLock { timedOut = result == .timedOut }
-            return // Deliberately drop the first write to fail its readback.
+            return
         }
         super.set(value, forKey: defaultName)
     }

@@ -30,9 +30,6 @@ public enum YAMLPrettifier {
         }
     }
 
-    /// 供其他 YAML 消费方（如 Docker Compose 转换）复用的 Yams 错误翻译：
-    /// 把底层 problem/mark 转成带行列与建议的 `FormatDiagnostic`。
-    /// 非 Yams 错误返回 nil，由调用方决定兜底文案。
     static func parsingDiagnostic(from error: Error, input: String) -> FormatDiagnostic? {
         guard let yamlError = error as? YamlError else { return nil }
         return diagnostic(from: yamlError, input: input)
@@ -49,8 +46,6 @@ public enum YAMLPrettifier {
         }
 
         do {
-            // Compose validates the same single-document grammar and duplicate
-            // keys without recursively constructing Any values from aliases.
             _ = try Yams.compose(yaml: input)
             try StructuredTextExecution.checkCancellation()
             return preflight
@@ -87,14 +82,49 @@ public enum YAMLPrettifier {
     }
 
     public static func formatValidated(_ input: String, options: Options) throws -> String {
-        let preflight = try YAMLProcessingPreflight.inspect(input, indent: options.indent)
+        try StructuredTextExecution.validateInput(input, format: "YAML")
+        try StructuredTextExecution.validateIndent(options.indent, format: "YAML")
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return ""
         }
 
-        // 单次解析：Parser.nextRoot 与 compose 共用同一 loadDocument，节点树
-        // 逐值相同。解析先于排序/注释/锚点检查（保持 invalidSyntax 的错误
-        // 优先级），收集到的节点直接供序列化路径复用，省去原先的二次解析。
+        let hasStructuralComment = try containsStructuralComment(in: input)
+        switch try FastYAMLFormatter.formatValidatedIfEligible(
+            input,
+            indent: options.indent,
+            sortKeys: options.sortKeys,
+            hasStructuralComment: hasStructuralComment
+        ) {
+        case .formatted(let formatted):
+            return formatted
+        case .preserveComments(let hasAnchorsOrAliases):
+            if options.sortKeys {
+                if hasStructuralComment {
+                    throw ValidationError.unsupportedCommentPreservingSort(
+                        FormatDiagnostic(
+                            formatName: "YAML",
+                            message: "当前无法在保留注释的同时对键排序",
+                            suggestion: "关闭键排序后重试。"
+                        )
+                    )
+                }
+                if hasAnchorsOrAliases {
+                    throw ValidationError.unsupportedAnchorPreservingSort(
+                        FormatDiagnostic(
+                            formatName: "YAML",
+                            message: "当前无法在保留锚点与别名的同时对键排序",
+                            suggestion: "关闭键排序后重试。"
+                        )
+                    )
+                }
+            }
+            return try formatPreservingComments(input, indentWidth: options.indent)
+        case .fallback:
+            break
+        }
+
+        let preflight = try YAMLProcessingPreflight.inspect(input, indent: options.indent)
+
         let nodes: [Node]
         do {
             let parser = try Yams.Parser(yaml: input)
@@ -104,8 +134,6 @@ public enum YAMLPrettifier {
                 collected.append(node)
             }
             try StructuredTextExecution.checkCancellation()
-            // compose（singleRoot）语义：流里还有第二个文档即报错；nextRoot
-            // 会全部收集，这里补上等价判定，诊断与 compose 路径逐字一致。
             if collected.count > 1 {
                 throw ValidationError.invalidSyntax(
                     FormatDiagnostic(
@@ -148,8 +176,6 @@ public enum YAMLPrettifier {
             return ""
         }
 
-        // The already completed libyaml event preflight knows actual anchors;
-        // only comments need the source-preserving scan.
         let hasAnchorOrAlias = preflight.hasAnchors || preflight.hasAliases
         let hasStructuralComment = try containsStructuralComment(in: input)
 
@@ -174,24 +200,16 @@ public enum YAMLPrettifier {
         }
 
         if !options.sortKeys, hasAnchorOrAlias {
-            // 序列化器在 compose→dump 之间会解析锚点、把别名展开成字面值：
-            // `a: &x 1` + `b: *x` 会变成 `a: 1` + `b: 1`，之后锚点改动时别名
-            // 不再跟随，输出与输入语义不同。带锚点/别名的输入改走逐行路径，
-            // 原样保留这些记号（与带注释输入同一处理方式）。
             return try formatPreservingComments(input, indentWidth: options.indent)
         }
 
         if !options.sortKeys, hasStructuralComment {
-            // 序列化器不保留注释，带注释的输入只能走逐行路径；但逐行路径同样要兑现
-            // indent 选项，否则用户改了缩进宽度却看不到任何变化。
             return try formatPreservingComments(input, indentWidth: options.indent)
         }
 
         guard preflight.outputUpperBound <= StructuredTextExecution.outputByteLimit else {
             throw StructuredTextResourceError(format: "YAML", reason: "预计序列化结果超过处理容量上限")
         }
-        // 序列化路径复用 formatValidated 阶段收集的节点，避免同一输入解析
-        // 两次；独立 format 入口（接受多文档）仍在此处自行解析。
         let nodes: [Node]
         if let preparsedNodes {
             nodes = preparsedNodes
@@ -219,7 +237,6 @@ public enum YAMLPrettifier {
         (try? formatPreservingComments(input, indentWidth: nil)) ?? input
     }
 
-    /// 逐行格式化（保留注释）。`indentWidth` 为 nil 时保持原有缩进不变。
     private static func formatPreservingComments(_ input: String, indentWidth: Int?) throws -> String {
         try StructuredTextExecution.validateInput(input, format: "YAML")
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -283,8 +300,6 @@ public enum YAMLPrettifier {
         return String(repeating: " ", count: count)
     }
 
-    /// 只展开行首缩进里的制表符，保留标量内容中的字面 tab。
-    /// 此前是整行替换，`key: "a<TAB>b"` 会被悄悄改成 `key: "a  b"`（数据损坏）。
     private static func expandingIndentationTabs(in line: String) throws -> String {
         let utf8 = line.utf8
         var idx = utf8.startIndex
@@ -307,11 +322,6 @@ public enum YAMLPrettifier {
         return indentSpaces(spaceCount) + line[idx...]
     }
 
-    /// 逐行路径不解析结构，但要兑现 indent 选项：把输入里最小的正缩进视为一级，
-    /// 按层级折算成请求的宽度。块标量内容行与空行不参与。
-    ///
-    /// 仅在缩进一致（所有正缩进都是该单位的整数倍）时重排——否则可能把不同层级
-    /// 压平，宁可不改，保持与旧行为一致。
     private static func reindented(_ lines: [String], indentWidth: Int) throws -> [String] {
         try StructuredTextExecution.validateIndent(indentWidth, format: "YAML")
         guard indentWidth > 0 else { return lines }
@@ -332,8 +342,6 @@ public enum YAMLPrettifier {
                 if blockScalar.contains(line) {
                     activeBlockScalar = blockScalar
                     let leading = leadingSpaceCount(in: line)
-                    // Move the whole scalar with its header. Relative whitespace,
-                    // explicit indentation indicators and chomping stay intact.
                     let padding = max(0, leading + blockIndentDelta)
                     try budget.reserve(padding + line.utf8.count - leading + 1)
                     let contentStart = line.utf8.index(line.utf8.startIndex, offsetBy: leading)
@@ -341,7 +349,6 @@ public enum YAMLPrettifier {
                     continue
                 }
                 activeBlockScalar = nil
-                // The first sibling after a scalar still needs normal indentation.
             }
 
             let leading = leadingSpaceCount(in: line)
@@ -374,10 +381,6 @@ public enum YAMLPrettifier {
             let content = line[contentStart...]
             if content.hasPrefix("- "),
                try firstMappingDelimiterIndex(in: content.dropFirst(2)) != nil {
-                // An inline sequence mapping starts two columns after its dash.
-                // Scaling only leading spaces moves its siblings to a different
-                // mapping (or into a block scalar). Retain this document's indent
-                // until a structure-aware comment-preserving emitter is available.
                 return nil
             }
             if leading > 0, !content.isEmpty { indents.insert(leading) }
@@ -399,7 +402,6 @@ public enum YAMLPrettifier {
 
     private static func formatLine(_ line: String) throws -> String {
         let utf8 = line.utf8
-        // 从尾部去除 ASCII 空格（原实现 trimTrailingWhitespace 仅去除 ' '）
         var end = utf8.endIndex
         var scanSteps = 0
         while end > utf8.startIndex {
@@ -414,7 +416,6 @@ public enum YAMLPrettifier {
         }
         guard end > utf8.startIndex else { return "" }
         let trimmedRight = line[..<end]
-        // 检查剩余是否全是空白（支持 ASCII 与非 ASCII 空白）
         var onlyWS = true
         for b in trimmedRight.utf8 {
             if b == 0x20 || b == 0x09 { continue }
@@ -436,7 +437,6 @@ public enum YAMLPrettifier {
     }
 
     private static func normalizeFirstMappingDelimiterIfChanged(in body: Substring) throws -> String? {
-        // 跳过前导空白后首字符为 '#' 时为注释行，保持原样。
         let utf8 = body.utf8
         var firstNonWS = utf8.startIndex
         while firstNonWS < utf8.endIndex {
@@ -467,7 +467,6 @@ public enum YAMLPrettifier {
 
     private static func normalizedMappingLineIfChanged(_ body: Substring, delimiterIndex: String.Index) -> String? {
         let keySlice = body[..<delimiterIndex]
-        // 若键本身首尾无空白、冒号后要么到行尾要么恰有一个空格紧跟非空格内容，则无需改动零拷贝返回 nil。
         let keyUTF8 = keySlice.utf8
         let keyHasEdgeWS: Bool
         if let first = keyUTF8.first, let last = keyUTF8.last {
@@ -556,7 +555,6 @@ public enum YAMLPrettifier {
     }
 
     private static func blockScalarHeader(in line: String) throws -> BlockScalarHeader? {
-        // 块标量头必须包含 `|` 或 `>`，不含任一字节时直接 O(1) 早退，跳过整行解析。
         var hasIndicatorByte = false
         for b in line.utf8 {
             if b == 0x7C || b == 0x3E {
@@ -635,7 +633,6 @@ public enum YAMLPrettifier {
     }
 
     private static func containsStructuralComment(in input: String) throws -> Bool {
-        // 无 `#` 字节的 YAML 必不含注释，O(N) 字节扫后直接返回。
         guard input.utf8.contains(UInt8(ascii: "#")) else {
             return false
         }
@@ -668,8 +665,6 @@ public enum YAMLPrettifier {
 
         mutating func containsCommentToken(in line: String) throws -> Bool {
             var index = line.startIndex
-            // A backslash at the end of a double-quoted physical line escapes
-            // the line break, not the first character of the following line.
             var escaped = false
 
             var scanSteps = 0
@@ -720,17 +715,12 @@ public enum YAMLPrettifier {
                 return true
             }
 
-            // Quotes inside a plain scalar (for example `it's` or
-            // `say "hello"`) do not open quoted-scalar state. YAML quoted
-            // scalars begin at the start of a scalar value/key or after a
-            // flow/sequence indicator.
             return ":,-?[{".contains(line[previousIndex])
         }
     }
 
     private static func firstMappingDelimiterIndex<S: StringProtocol>(in body: S) throws -> String.Index? {
         let utf8 = body.utf8
-        // 不含冒号字节时直接返回，避免无谓引号状态机扫描。
         guard utf8.contains(UInt8(ascii: ":")) else { return nil }
         var index = utf8.startIndex
         let end = utf8.endIndex
@@ -980,9 +970,6 @@ public enum YAMLPrettifier {
         return "YAML 输出生成失败"
     }
 
-    /// 把已确定的中文语法错误文案映射到贴切的修复建议。
-    /// 早先所有语法错误共用通用的「检查缩进…」建议，对锚点、引号、文档分隔符类
-    /// 错误会指向无关方向；这里按文案给出针对性建议，未覆盖时退回通用提示。
     private static func suggestion(forSyntaxMessage message: String) -> String {
         switch message {
         case "缩进层级不一致", "缩进必须使用空格，不能使用制表符":
@@ -1020,7 +1007,6 @@ public enum YAMLPrettifier {
         }
     }
 
-    /// 读取阶段的失败都发生在字符解码层面，通用缩进建议在这里不成立。
     private static func suggestion(forReaderMessage message: String) -> String {
         switch message {
         case "YAML 文本包含无效的 UTF-8 字节",
@@ -1058,9 +1044,6 @@ public enum YAMLPrettifier {
             && ((try? firstMappingDelimiterIndex(in: currentTrimmed)) != nil || currentTrimmed.hasPrefix("- "))
     }
 
-    /// 「a: 1」之后紧跟缩进更深的「b: 2」时，Yams 报的是直译难懂的
-    /// "mapping values are not allowed in this context"；真实原因是更深缩进
-    /// 没有可挂靠的容器（上一行已带标量值）。这里据缩进几何识别该场景。
     private static func hasDeeperIndentWithoutContainer(around mark: Mark, in yaml: String) -> Bool {
         let lines = yaml.components(separatedBy: .newlines)
         guard lines.indices.contains(mark.line - 1),
@@ -1079,9 +1062,6 @@ public enum YAMLPrettifier {
             return false
         }
 
-        // 上一行是「键: 值」形式（分隔符后还有同行的值），当前行缩进更深却不是
-        // 列表项——它既不属于任何子映射也无列表可挂靠。上一行若以冒号或
-        // flow 标点结尾（容器键 / 跨行 flow），更深的缩进是合法嵌套。
         return currentIndent > previousIndent
             && (try? firstMappingDelimiterIndex(in: previousTrimmed)) != nil
             && !previousTrimmed.hasSuffix(":")

@@ -35,7 +35,6 @@ final class CommandPaletteContentLifecycle: CommandPalettePresentationLifecycle 
     func commandPaletteDidOpen(session: Int) {
         sessionModel?.beginSession(session, actions: baseActions)
         resume(session: session)
-        // 重用编辑器时先清理查询和撤销历史。新会话的行就绪后再接管焦点。
         if let field = searchField {
             AppKitSearchFieldLifecycle.replaceText(in: field, with: "")
             searchCoordinator?.rearmFocusRequests()
@@ -118,9 +117,6 @@ final class CommandPaletteContentLifecycle: CommandPalettePresentationLifecycle 
         revealRegistry.suspend(session: session)
         pointerMovementTracker.clear()
 
-        // The persistent field stays in the retained tree after close, so the
-        // close path owns dropping its field editor and disabling input —
-        // exactly the editor teardown the per-session rebuild used to do.
         searchCoordinator?.invalidateFocusRequests()
         searchField?.isEnabled = false
         if let field = searchField,

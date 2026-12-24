@@ -6,7 +6,6 @@ extension Notification.Name {
     static let presentXToolsPreferences = Notification.Name("XTools.presentXToolsPreferences")
 }
 
-/// 主窗口重建期间保留一次设置请求，待控制器接管窗口后再呈现。
 @MainActor
 enum PendingPreferencesPresentation {
     static var isPending = false
@@ -66,7 +65,6 @@ enum AppKitUndoCommandRouter {
 final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
     private let menu = ApplicationMenu()
     private(set) var mainController: MainWindowController?
-    /// Tests can intercept window creation without presenting a production session.
     var openWindowFallback: (() -> Void)?
     var makeMainController: () -> MainWindowController = { MainWindowController() }
     var windowProvider: (() -> [NSWindow])?
@@ -136,7 +134,6 @@ final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.post(name: .presentXToolsPreferences, object: mainController?.window)
     }
 
-    /// 恢复主窗口后再打开设置，避免把面板挂在辅助窗口上。
     private func presentPreferences() {
         if showMainWindow() {
             presentSettingsInMainWindow()
@@ -149,7 +146,6 @@ final class XToolsAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showMainWindow() -> Bool {
-        // 关于、帮助等窗口不承载工作区，不能代替已关闭的主窗口。
         let candidate = mainController?.window ?? windowProvider?().first { !($0 is NSPanel) && $0.title == "Tools" }
         guard let window = candidate else { return false }
         if window.isMiniaturized {
@@ -170,25 +166,16 @@ enum XToolsApp {
         let delegate = XToolsAppDelegate()
         application.delegate = delegate
         application.setActivationPolicy(.regular)
-        // Provide a snappy 400ms tooltip delay (default 1.5s is too slow).
-        // This avoids instant-hover misfire while feeling much faster.
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 400])
 
-        // One-shot domain migration must run before RootView / stores read
-        // UserDefaults.standard under the new bundle id.
         LegacyPreferencesMigrator.migrateFromLegacyDomainIfNeeded()
 
-        // Pinyin search needs the ICU Han→Latin engine; constructing it costs
-        // ~45ms once per process, so warm it off the main thread instead of
-        // paying inside the first palette/sidebar query.
         ToolSearchEngine.prewarmTransliterationEngine()
 
-        // The initial tool reads the catalog synchronously if Emoji is restored.
         let initialTool = RootViewModel.startupSelection(preferences: ToolPreferenceStore()).toolID
         EmojiCatalog.prewarmCatalog(priority: initialTool == EmojiToolWorkspaceModel.key.toolID
             ? .userInitiated : .utility)
 
-        // NSApplication.delegate 是弱引用，必须覆盖整个事件循环。
         withExtendedLifetime(delegate) { application.run() }
     }
 }

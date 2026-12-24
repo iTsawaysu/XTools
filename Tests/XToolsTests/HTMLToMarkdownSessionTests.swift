@@ -29,7 +29,6 @@ struct HTMLToMarkdownSessionTests {
         let session = HTMLToMarkdownSession(manualOperation: { html in
             started.increment()
             if html == "first" {
-                // 模拟尚未到达下一次取消检查的同步解析。
                 guard release.wait(timeout: .now() + 10) == .success else { throw TestTimeoutError() }
             }
             return HTMLToMarkdownConversionResult(markdown: html)

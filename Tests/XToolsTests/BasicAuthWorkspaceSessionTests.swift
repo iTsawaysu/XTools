@@ -2,7 +2,6 @@ import XToolsCore
 import Testing
 
 struct BasicAuthWorkspaceSessionTests {
-    // MARK: - Defaults
 
     @Test func defaultsToGenerateModeWithEmptyDrafts() {
         let session = BasicAuthWorkspaceSession()
@@ -16,8 +15,6 @@ struct BasicAuthWorkspaceSessionTests {
         #expect(session.output.isEmpty)
         #expect(session.outputPlaceholder == "填写凭据后自动生成")
     }
-
-    // MARK: - Output derivation
 
     @Test func generatesAuthorizationHeaderFromCredentials() {
         var session = BasicAuthWorkspaceSession()
@@ -44,12 +41,9 @@ struct BasicAuthWorkspaceSessionTests {
         #expect(session.outputDiagnostic == "凭据不能包含控制字符。")
     }
 
-    // MARK: - Imported-empty-credentials boundary
-
     @Test func importedEmptyCredentialsStillProduceEmptyPairHeader() {
         var session = BasicAuthWorkspaceSession()
         session.generateHasImportedCredentials = true
-        // Empty username + empty password, but imported flag set → explicit empty header.
         #expect(session.output == "Authorization: Basic Og==")
     }
 
@@ -57,8 +51,6 @@ struct BasicAuthWorkspaceSessionTests {
         let session = BasicAuthWorkspaceSession()
         #expect(session.output.isEmpty)
     }
-
-    // MARK: - Parse diagnostic buckets (golden Chinese)
 
     @Test func parseSucceedsOnValidHeader() {
         var session = BasicAuthWorkspaceSession()
@@ -145,8 +137,6 @@ struct BasicAuthWorkspaceSessionTests {
         )
     }
 
-    // MARK: - Transfer
-
     @Test func transferGeneratedToParsePreparesResultThenRevealsParseMode() {
         var session = BasicAuthWorkspaceSession()
         session.username = "user"
@@ -181,8 +171,6 @@ struct BasicAuthWorkspaceSessionTests {
         #expect(session.generateHasImportedCredentials == false)
         #expect(session.mode == .parse)
     }
-
-    // MARK: - Clear
 
     @Test func clearGenerateResetsGenerateDraftsIncludingImportFlag() {
         var session = BasicAuthWorkspaceSession()
@@ -220,8 +208,6 @@ struct BasicAuthWorkspaceSessionTests {
         #expect(session.parsedCredentials == nil)
         #expect(session.parseError == nil)
     }
-
-    // MARK: - Content flags
 
     @Test func hasContentFlagsTrackDrafts() {
         var session = BasicAuthWorkspaceSession()

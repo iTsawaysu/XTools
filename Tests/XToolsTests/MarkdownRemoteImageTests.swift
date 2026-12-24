@@ -272,8 +272,6 @@ private func makePreviewPNG(width: Int = 8, height: Int = 8) throws -> Data {
     return data as Data
 }
 
-/// A complete 20,005,000-pixel PNG, generated through ImageIO rather than a
-/// forged header. One-bit grayscale keeps fixture construction near 2.5 MiB.
 private func makePreviewPNGAbovePixelLimit() throws -> Data {
     let width = 5000
     let height = 4001

@@ -1,8 +1,6 @@
 import Foundation
 import XToolsCore
 
-/// JSON/XML/SQL 格式化分段共用的缩进模式分段：2 空格 | 4 空格 | 压缩。
-/// rawValue 即偏好存储键值与 IndexSegmentedControl 的 item id。
 enum FormatterIndentMode: String, CaseIterable, Sendable {
     case two = "2"
     case four = "4"

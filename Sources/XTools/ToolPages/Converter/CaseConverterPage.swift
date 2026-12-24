@@ -12,11 +12,6 @@ typealias CaseConversionBackgroundRenderer = @Sendable (
     _ input: String
 ) async -> [CaseConversionStyleRow]
 
-/// 大小写转换工作台模型：套用同域 IndexConverterToolWorkspaceModel 的完整
-/// 方案（4KB 同步阈值 + 后台执行 + 防抖 + 过期结果丢弃）。阈值/防抖直接
-/// 引用转换族的校准常量，不另立档位——大小写转换的整串分词 + 8 路拼接
-/// 与 StringObfuscator 的单遍线性扫描不同量级（1MB 输入实测 215–264ms
-/// 主线程），适合保守的 4KB 边界。
 @MainActor
 final class CaseConverterToolWorkspaceModel: ObservableObject {
     nonisolated static let toolID: ToolID = "case-converter"
@@ -70,7 +65,6 @@ final class CaseConverterToolWorkspaceModel: ObservableObject {
         }
 
         guard text.utf8.count > synchronousInputByteLimit else {
-            // 小输入同步即时：交互与既有行为一致，避免每帧 body 重算即可。
             styles = renderer(text)
             isProcessing = false
             return
@@ -146,7 +140,6 @@ private final class CaseResultActions: ToolSurface {
     private let workspace: CaseConverterToolWorkspaceModel
     private lazy var copyAll: ToolActionButton = ToolActionButton("全部复制", symbol: IndexActionSymbol.copy, style: .secondary) { [weak self] in
         guard let self else { return }
-        // 保持一行一种结果，按需拼接，标签不写入剪贴板。
         self.controller?.copyText(self.workspace.styles.map(\.value).joined(separator: "\n"), from: self.copyAll)
     }
 

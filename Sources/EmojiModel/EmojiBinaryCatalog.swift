@@ -1,13 +1,7 @@
 import Foundation
 
-/// 扁平只读二进制 Emoji 目录（`XEMJ` v2）：
-/// - 编译期一次性预计算字符串去重池、NFD 规范分解搜索池、去变体选择符的 canonical key、
-///   `totalProducible` 与 `specialSymbolCount`；
-/// - 运行时以 `.mappedIfSafe` 只读映射加载，彻底消除 ObjC `PropertyListDecoder` 与 2,166 次
-///   运行时 ICU `decomposedStringWithCanonicalMapping`；
-/// - 搜索直接在只读连续 UTF-8 搜索池上 `memmem`，不触发额外 NFD 与字符串堆分配。
 public enum EmojiBinaryCatalog {
-    private static let magic: UInt32 = 0x4A4D_4558 // "XEMJ" (little-endian)
+    private static let magic: UInt32 = 0x4A4D_4558
     private static let schemaVersion: UInt32 = 2
     private static let headerBytes = 56
     private static let groupRecordBytes = 24
@@ -38,7 +32,6 @@ public enum EmojiBinaryCatalog {
         }
     }
 
-    /// 将编译期构建的 `[EmojiGroup]` 编码为连续小端二进制格式。
     package static func encode(groups: [EmojiGroup]) -> Data {
         var stringPool = StringPoolBuilder()
         var searchPool: [UInt8] = []
@@ -156,7 +149,6 @@ public enum EmojiBinaryCatalog {
             withUnsafeBytes(of: &le) { payload.append(contentsOf: $0) }
         }
 
-        // 先写占位 header（checksum 在最后回填）
         appendUInt32(magic)
         appendUInt32(schemaVersion)
         appendUInt32(totalProducible)
@@ -170,7 +162,7 @@ public enum EmojiBinaryCatalog {
         appendUInt32(UInt32(stringPool.bytes.count))
         appendUInt32(UInt32(searchPoolOffset))
         appendUInt32(UInt32(searchPool.count))
-        appendUInt32(0) // checksum placeholder at offset 52
+        appendUInt32(0)
 
         for word in groupRecords { appendUInt32(word) }
         for word in sectionRecords { appendUInt32(word) }
@@ -188,8 +180,6 @@ public enum EmojiBinaryCatalog {
         return payload
     }
 
-    /// 零拷贝校验后的只读映射索引：持有 `mmap` `Data`、预计算的元信息、分组/条目列表以及
-    /// 搜索池内每条目的字节范围，使运行时搜索完全跳过 NFD 分配与重构。
     package final class MappedCatalog: @unchecked Sendable {
         package let data: Data
         package let totalProducible: Int
@@ -237,7 +227,6 @@ public enum EmojiBinaryCatalog {
 
                 guard groupCount > 0, entryCount > 0 else { return nil }
 
-                // 严格溢出处校验各定长表与字节池边界
                 let (gBytes, gOv) = groupCount.multipliedReportingOverflow(by: EmojiBinaryCatalog.groupRecordBytes)
                 let (sBytes, sOv) = sectionCount.multipliedReportingOverflow(by: EmojiBinaryCatalog.sectionRecordBytes)
                 let (ssBytes, ssOv) = subsectionCount.multipliedReportingOverflow(by: EmojiBinaryCatalog.subsectionRecordBytes)
@@ -272,11 +261,9 @@ public enum EmojiBinaryCatalog {
                     }
                     if length == 0 { return "" }
                     let buffer = UnsafeBufferPointer(start: stringPoolBase.advanced(by: offset), count: length)
-                    // 严格校验 UTF-8：损坏字节必须返回 nil 触发回退，而非静默替换为 U+FFFD。
                     return String(bytes: buffer, encoding: .utf8)
                 }
 
-                // 1. 解码全量扁平条目与 NFD 字节范围、canonical key
                 var allEntries: [EmojiEntry] = []
                 allEntries.reserveCapacity(entryCount)
                 var nfdRanges: [(offset: Int, length: Int)] = []
@@ -308,7 +295,6 @@ public enum EmojiBinaryCatalog {
                     canonicalKeys.append(canonicalStr)
                 }
 
-                // 2. 解码 subsection 条目（仅特殊符号约 190 条）
                 var subEntries: [EmojiEntry] = []
                 subEntries.reserveCapacity(subsectionEntryCount)
                 for i in 0..<subsectionEntryCount {
@@ -327,7 +313,6 @@ public enum EmojiBinaryCatalog {
                     ))
                 }
 
-                // 3. 解码 subsections
                 var subsections: [EmojiSubsection] = []
                 subsections.reserveCapacity(subsectionCount)
                 for i in 0..<subsectionCount {
@@ -346,7 +331,6 @@ public enum EmojiBinaryCatalog {
                     ))
                 }
 
-                // 4. 解码 sections
                 var sections: [EmojiSection] = []
                 sections.reserveCapacity(sectionCount)
                 for i in 0..<sectionCount {
@@ -365,7 +349,6 @@ public enum EmojiBinaryCatalog {
                     ))
                 }
 
-                // 5. 解码 groups
                 var groups: [EmojiGroup] = []
                 groups.reserveCapacity(groupCount)
                 for i in 0..<groupCount {
@@ -408,7 +391,6 @@ public enum EmojiBinaryCatalog {
             self.canonicalKeys = decoded.canonicalKeys
         }
 
-        /// 在只读映射的预 NFD 连续字节池中执行零拷贝筛选搜索。
         package func search(normalizedQuery trimmed: String, limit: Int) -> EmojiSearchResult {
             guard !trimmed.isEmpty, limit > 0 else {
                 return EmojiSearchResult(entries: [], isTruncated: false)
@@ -448,7 +430,6 @@ public enum EmojiBinaryCatalog {
         }
     }
 
-    /// 校验覆盖 header（0..<52，含 totalProducible/specialSymbolCount 与各表偏移）及全部载荷（56..<end）。
     private static func fnv1a32HeaderAndPayload(_ data: Data) -> UInt32 {
         data.withUnsafeBytes { raw in
             fnv1a32HeaderAndPayload(raw)

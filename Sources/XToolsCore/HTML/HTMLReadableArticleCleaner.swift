@@ -1,5 +1,4 @@
 import Foundation
-import SwiftSoup
 
 public enum HTMLReadableArticleCleaner {
     private static let unsafeTags: Set<String> = [
@@ -41,34 +40,30 @@ public enum HTMLReadableArticleCleaner {
         baseURL: URL,
         policy: HTMLReadableArticleCleaningPolicy
     ) throws -> HTMLReadableArticle {
-        let document = try SwiftSoup.parseBodyFragment(
+        let document = try FastHTMLDocument.parse(
             article.contentHTML,
-            baseURL.absoluteString
+            baseURI: baseURL.absoluteString,
+            isFragment: true
         )
-        document.outputSettings().prettyPrint(pretty: true)
-        guard let body = document.body() else {
-            throw HTMLReadableArticleExtractionError.articleNotFound
-        }
+        let body = document.bodyIndex
 
-        // 将原先 41 遍全树 CSS 选择器与链接解析合并为单遍剪枝深度优先遍历，
-        // 被移除子树不再向下扫描，同时保持逐元素语义完全一致。
-        try cleanSubtree(body, baseURL: baseURL, stripParityStructures: policy == .readableArticleParity)
+        cleanSubtree(body, in: document, baseURL: baseURL, stripParityStructures: policy == .readableArticleParity)
 
         let title = normalizedText(article.title)
         if !title.isEmpty {
-            _ = try removeEquivalentTitleHeading(title, in: body)
+            _ = removeEquivalentTitleHeading(title, in: body, doc: document)
         }
 
-        guard hasMeaningfulContent(in: body) else {
+        guard hasMeaningfulContent(in: body, doc: document) else {
             throw HTMLReadableArticleExtractionError.articleBecameEmptyAfterCleaning
         }
 
         if !title.isEmpty {
-            let titleContainer = try preferredTitleContainer(in: body)
-            try titleContainer.prependElement("h2").text(title)
+            let titleContainer = preferredTitleContainer(in: body, doc: document)
+            document.prependElement(tag: "h2", text: title, to: titleContainer)
         }
 
-        let contentHTML = try serializedReadableRoot(from: body)
+        let contentHTML = serializedReadableRoot(from: body, doc: document)
         return HTMLReadableArticle(
             title: title,
             contentHTML: contentHTML,
@@ -80,41 +75,48 @@ public enum HTMLReadableArticleCleaner {
     }
 
     private static func cleanSubtree(
-        _ parent: Element,
+        _ parent: Int32,
+        in doc: FastHTMLDocument,
         baseURL: URL,
         stripParityStructures: Bool
-    ) throws {
-        let children = parent.children().array()
-        for child in children {
-            let tag = child.tagNameNormal()
-            if shouldRemoveElement(child, tag: tag, stripParityStructures: stripParityStructures) {
-                try child.remove()
+    ) {
+        var child = doc.nodes[Int(parent)].firstChild
+        while child >= 0 {
+            let next = doc.nodes[Int(child)].nextSibling
+            guard let tag = doc.tagName(of: child) else {
+                child = next
                 continue
             }
 
-            if tag == "a", child.hasAttr("href") {
-                let raw = try child.attr("href")
+            if shouldRemoveElement(child, tag: tag, in: doc, stripParityStructures: stripParityStructures) {
+                doc.removeNode(child)
+                child = next
+                continue
+            }
+
+            if tag == "a", let raw = doc.attribute("href", on: child) {
                 if let absolute = resolvedURLString(raw, relativeTo: baseURL) {
-                    try child.attr("href", absolute)
+                    doc.setAttribute("href", value: absolute, on: child)
                 }
-            } else if tag == "img", child.hasAttr("src") {
-                let raw = try child.attr("src")
+            } else if tag == "img", let raw = doc.attribute("src", on: child) {
                 if let absolute = resolvedURLString(raw, relativeTo: baseURL) {
-                    try child.attr("src", absolute)
+                    doc.setAttribute("src", value: absolute, on: child)
                 }
             }
 
-            try cleanSubtree(child, baseURL: baseURL, stripParityStructures: stripParityStructures)
+            cleanSubtree(child, in: doc, baseURL: baseURL, stripParityStructures: stripParityStructures)
 
             if stripParityStructures && tag == "code" {
-                _ = try child.unwrap()
+                doc.unwrapNode(child)
             }
+            child = next
         }
     }
 
     private static func shouldRemoveElement(
-        _ element: Element,
+        _ element: Int32,
         tag: String,
+        in doc: FastHTMLDocument,
         stripParityStructures: Bool
     ) -> Bool {
         if unsafeTags.contains(tag) {
@@ -123,21 +125,17 @@ public enum HTMLReadableArticleCleaner {
         if stripParityStructures && parityRemovedTags.contains(tag) {
             return true
         }
-        if element.hasAttr("hidden") {
+        if doc.hasAttribute("hidden", on: element) {
             return true
         }
-        if element.hasAttr("aria-hidden"),
-           let ariaHidden = try? element.attr("aria-hidden"),
+        if let ariaHidden = doc.attribute("aria-hidden", on: element),
            Self.trimmedASCIIEqualsTrue(ariaHidden) {
             return true
         }
-        // HTML/CSS `#toc` ID 选择器按大小写敏感精确匹配，保持与 SwiftSoup `Evaluator.Id` 一致。
-        if element.hasAttr("id"),
-           element.id() == "toc" {
+        if doc.attribute("id", on: element) == "toc" {
             return true
         }
-        if element.hasAttr("class"),
-           let rawClass = try? element.attr("class"),
+        if let rawClass = doc.attribute("class", on: element),
            !rawClass.isEmpty {
             let lowerClass = rawClass.lowercased()
             for needle in substringRemovedClasses where lowerClass.contains(needle) {
@@ -146,8 +144,6 @@ public enum HTMLReadableArticleCleaner {
             if tag == "a" && lowerClass.contains("permalink") {
                 return true
             }
-            // HTML5 / SwiftSoup `hasClass` 按 UTF-8 字节级的 ASCII 空白分词（避免 Swift 将
-            // `\r\n` 合并为单个扩展字形簇，同时不将 U+00A0 等非 ASCII 空白当作类分隔符）。
             if Self.containsMatchingExactClass(in: lowerClass, isAnchor: tag == "a") {
                 return true
             }
@@ -180,10 +176,10 @@ public enum HTMLReadableArticleCleaner {
         let i1 = utf8.index(after: i0)
         let i2 = utf8.index(after: i1)
         let i3 = utf8.index(after: i2)
-        return (utf8[i0] | 0x20) == 0x74 // t
-            && (utf8[i1] | 0x20) == 0x72 // r
-            && (utf8[i2] | 0x20) == 0x75 // u
-            && (utf8[i3] | 0x20) == 0x65 // e
+        return (utf8[i0] | 0x20) == 0x74
+            && (utf8[i1] | 0x20) == 0x72
+            && (utf8[i2] | 0x20) == 0x75
+            && (utf8[i3] | 0x20) == 0x65
     }
 
     private static func containsMatchingExactClass(in lowerClass: String, isAnchor: Bool) -> Bool {
@@ -219,64 +215,96 @@ public enum HTMLReadableArticleCleaner {
         return resolved.absoluteString
     }
 
-    private static func removeEquivalentTitleHeading(_ title: String, in parent: Element) throws -> Bool {
-        for child in parent.children().array() {
-            if headingTags.contains(child.tagNameNormal()),
-               normalizedText(try child.text()) == title {
-                try child.remove()
-                return true
+    private static func removeEquivalentTitleHeading(_ title: String, in parent: Int32, doc: FastHTMLDocument) -> Bool {
+        var child = doc.nodes[Int(parent)].firstChild
+        while child >= 0 {
+            let next = doc.nodes[Int(child)].nextSibling
+            if let tag = doc.tagName(of: child) {
+                if headingTags.contains(tag),
+                   normalizedText(doc.textContent(of: child)) == title {
+                    doc.removeNode(child)
+                    return true
+                }
+                if removeEquivalentTitleHeading(title, in: child, doc: doc) {
+                    return true
+                }
             }
-            if try removeEquivalentTitleHeading(title, in: child) {
-                return true
-            }
+            child = next
         }
         return false
     }
 
-    private static func hasMeaningfulContent(in root: Element) -> Bool {
-        if containsMeaningfulElement(in: root) {
+    private static func hasMeaningfulContent(in root: Int32, doc: FastHTMLDocument) -> Bool {
+        if containsMeaningfulElement(in: root, doc: doc) {
             return true
         }
-        return !normalizedText((try? root.text()) ?? "").isEmpty
+        return !normalizedText(doc.textContent(of: root)).isEmpty
     }
 
-    private static func containsMeaningfulElement(in parent: Element) -> Bool {
-        for child in parent.children().array() {
-            if meaningfulTags.contains(child.tagNameNormal()) {
-                return true
+    private static func containsMeaningfulElement(in parent: Int32, doc: FastHTMLDocument) -> Bool {
+        var child = doc.nodes[Int(parent)].firstChild
+        while child >= 0 {
+            if let tag = doc.tagName(of: child) {
+                if meaningfulTags.contains(tag) {
+                    return true
+                }
+                if containsMeaningfulElement(in: child, doc: doc) {
+                    return true
+                }
             }
-            if containsMeaningfulElement(in: child) {
-                return true
-            }
+            child = doc.nodes[Int(child)].nextSibling
         }
         return false
     }
 
-    private static func preferredTitleContainer(in body: Element) throws -> Element {
-        if let readabilityRoot = findElementByID("readability-page-1", in: body) {
-            return readabilityRoot.children().first ?? readabilityRoot
+    private static func firstElementChild(of parent: Int32, doc: FastHTMLDocument) -> Int32? {
+        var child = doc.nodes[Int(parent)].firstChild
+        while child >= 0 {
+            if doc.tagName(of: child) != nil { return child }
+            child = doc.nodes[Int(child)].nextSibling
         }
-        if body.children().count == 1, let onlyChild = body.children().first() {
+        return nil
+    }
+
+    private static func elementChildCount(of parent: Int32, doc: FastHTMLDocument) -> Int {
+        var count = 0
+        var child = doc.nodes[Int(parent)].firstChild
+        while child >= 0 {
+            if doc.tagName(of: child) != nil { count += 1 }
+            child = doc.nodes[Int(child)].nextSibling
+        }
+        return count
+    }
+
+    private static func preferredTitleContainer(in body: Int32, doc: FastHTMLDocument) -> Int32 {
+        if let readabilityRoot = findElementByID("readability-page-1", in: body, doc: doc) {
+            return firstElementChild(of: readabilityRoot, doc: doc) ?? readabilityRoot
+        }
+        if elementChildCount(of: body, doc: doc) == 1, let onlyChild = firstElementChild(of: body, doc: doc) {
             return onlyChild
         }
         return body
     }
 
-    private static func serializedReadableRoot(from body: Element) throws -> String {
-        if let readabilityRoot = findElementByID("readability-page-1", in: body) {
-            return try readabilityRoot.outerHtml()
+    private static func serializedReadableRoot(from body: Int32, doc: FastHTMLDocument) -> String {
+        if let readabilityRoot = findElementByID("readability-page-1", in: body, doc: doc) {
+            return doc.outerHTML(of: readabilityRoot)
         }
-        return "<div id=\"readability-page-1\" class=\"page\">\(try body.html())</div>"
+        return "<div id=\"readability-page-1\" class=\"page\">\(doc.innerHTML(of: body))</div>"
     }
 
-    private static func findElementByID(_ targetID: String, in parent: Element) -> Element? {
-        for child in parent.children().array() {
-            if child.id() == targetID {
-                return child
+    private static func findElementByID(_ targetID: String, in parent: Int32, doc: FastHTMLDocument) -> Int32? {
+        var child = doc.nodes[Int(parent)].firstChild
+        while child >= 0 {
+            if doc.tagName(of: child) != nil {
+                if doc.attribute("id", on: child) == targetID {
+                    return child
+                }
+                if let found = findElementByID(targetID, in: child, doc: doc) {
+                    return found
+                }
             }
-            if let found = findElementByID(targetID, in: child) {
-                return found
-            }
+            child = doc.nodes[Int(child)].nextSibling
         }
         return nil
     }

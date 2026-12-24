@@ -5,7 +5,6 @@ typealias ToolFonts = ToolTypography.AppKitMirror
 
 private final class ToolLabel: NSTextField {
     override var intrinsicContentSize: NSSize {
-        // 按自然宽度排版时也要留出单元格的文字内边距。换行标签仍由 AppKit 按限宽测量。
         guard lineBreakMode == .byTruncatingTail, preferredMaxLayoutWidth == 0,
               cell != nil else { return super.intrinsicContentSize }
         return toolFittingSize
@@ -21,7 +20,6 @@ extension NSTextField {
         return label
     }
 
-    /// `intrinsicContentSize` 对部分中文标签会少算约一个字符的宽度，导致单行标签提前出现省略号。
     var toolFittingSize: NSSize {
         guard let cell else { return intrinsicContentSize }
         let size = cell.cellSize
@@ -52,7 +50,6 @@ class ToolSurface: NSView {
     }
 }
 
-/// 可选择的结果仍会参与 AppKit 的键盘焦点遍历，离场时需与输入框一同退出。
 final class ToolResultLabel: NSTextField {
     private weak var page: ToolPageView?
 
@@ -125,7 +122,6 @@ final class ToolPageView: ToolSurface {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// 切页时避免系统自动闪现滚动条，停靠和快速回访时撤销上一轮请求。
     private func refreshPageScroller() {
         guard let scrollView else { return }
         scrollerArrival?.cancel()
@@ -143,14 +139,12 @@ final class ToolPageView: ToolSurface {
         }
     }
 
-    /// 固定区按原高度排布，其余空间留给内部滚动的主面板。
     func addSection(_ section: NSView, height: CGFloat? = nil) {
         sections.append((section, height, nil))
         container.addSubview(section)
         needsLayout = true
     }
 
-    /// 测量宽度已扣除页面两侧留白。内容变化后由调用方请求重新布局。
     func addSection(_ section: NSView, fillsRemainingHeight: Bool = false, heightForWidth: @escaping (CGFloat) -> CGFloat) {
         if fillsRemainingHeight { fillingSection = section }
         sections.append((section, nil, heightForWidth))
@@ -175,7 +169,6 @@ final class ToolPageView: ToolSurface {
         scrollView?.frame = bounds
         let viewportWidth = scrollView?.contentSize.width ?? bounds.width
         layoutSections(in: viewportWidth)
-        // 系统设置为始终显示滚动条时，首次溢出可能改变可用宽度。
         if let actual = scrollView?.contentSize.width, actual != viewportWidth {
             layoutSections(in: actual)
         }
@@ -196,7 +189,6 @@ final class ToolPageView: ToolSurface {
         titleLabel.frame = CGRect(x: leading, y: 0, width: max(0, width - leading), height: titleHeight)
         subtitleLabel.frame = CGRect(x: leading, y: titleHeight + 4, width: subtitleWidth, height: subtitleHeight)
         var y = header.frame.maxY + chrome.headerBottomPadding
-        // 普通弹性区从零开始，指定填充区从测量高度开始，共同平分剩余空间。
         let sizes = sections.map { section in
             let measured = section.height ?? section.measure?(width)
             return (minimum: max(0, measured ?? 0), expands: measured == nil || section.view === fillingSection)
@@ -259,7 +251,6 @@ final class ToolPanelView: ToolSurface {
     }
 }
 
-/// 在父页面完成首次布局之前允许零宽度。仅在收到真实边界后排布按钮。
 final class ToolButtonStrip: ToolSurface {
     private let spacing: CGFloat = 6
 
@@ -306,7 +297,6 @@ final class ToolActionButton: NSButton {
         }
     }
     private weak var page: ToolPageView?
-    // 独立面板由窗口管理交互，工具页额外遵守自己的停靠状态。
     var isLive: Bool { window != nil && (page?.isLive ?? true) }
     var onPark: (() -> Void)?
     private var copyReset: Task<Void, Never>?
@@ -376,7 +366,6 @@ final class ToolActionButton: NSButton {
         updateInteraction()
     }
 
-    /// 原位替换图标，保留标题和按钮宽度。仅在操作期间创建进度控件。
     func setActivity(_ busy: Bool, label: String, busyLabel: String) {
         if busy, progress == nil {
             resetCopyFeedback()
@@ -395,7 +384,6 @@ final class ToolActionButton: NSButton {
             needsDisplay = true
         }
         if originalLabel != nil {
-            // 复制成功的短暂反馈结束后恢复空闲文案。
             originalLabel = label
             originalHelp = label
         } else {

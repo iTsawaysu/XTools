@@ -8,10 +8,8 @@ import re
 import subprocess
 import sys
 
-
 def run(*arguments):
     return subprocess.run(arguments, check=True, capture_output=True, text=True).stdout
-
 
 def version(value):
     if not isinstance(value, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", value):
@@ -21,16 +19,13 @@ def version(value):
         raise ValueError(f"Invalid deployment version: {value!r}")
     return parts + (0,) * (3 - len(parts))
 
-
 def project_minimum(project):
-    # SWIFT_BIN may be a build-only wrapper; metadata uses the host toolchain.
     swift = run("xcrun", "--find", "swift").strip()
     manifest = json.loads(run(swift, "package", "dump-package", "--package-path", str(project)))
     platforms = [p for p in manifest["platforms"] if p["platformName"] == "macos"]
     if len(platforms) != 1:
         raise ValueError("Package.swift must declare exactly one macOS deployment version")
     return version(platforms[0]["version"])
-
 
 def slice_minimum(output):
     commands = re.findall(r"^\s*cmd (\S+)\s*$", output, re.MULTILINE)
@@ -50,7 +45,6 @@ def slice_minimum(output):
         raise ValueError("Mach-O deployment version is missing or ambiguous")
     return version(values[0])
 
-
 def minimum(project, binary):
     result = project_minimum(project)
     architectures = run("xcrun", "lipo", "-archs", str(binary)).split()
@@ -61,7 +55,6 @@ def minimum(project, binary):
         result = max(result, slice_minimum(output))
     major, minor, patch = result
     return f"{major}.{minor}" + (f".{patch}" if patch else "")
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -75,7 +68,6 @@ def main():
         print(f"Deployment version check failed: {detail}", file=sys.stderr)
         return 1
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
