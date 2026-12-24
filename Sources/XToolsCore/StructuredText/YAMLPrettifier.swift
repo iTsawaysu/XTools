@@ -226,13 +226,15 @@ public enum YAMLPrettifier {
             return ""
         }
 
-        let lines = input.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let lines = input.split(separator: "\n", omittingEmptySubsequences: false)
         var formattedLines: [String] = []
+        formattedLines.reserveCapacity(lines.count)
         var previousWasBlank = false
         var activeBlockScalar: BlockScalarState?
 
-        for line in lines {
-            try StructuredTextExecution.checkCancellation()
+        for (lineOffset, rawSlice) in lines.enumerated() {
+            try StructuredTextExecution.checkpoint(lineOffset)
+            let line = String(rawSlice)
             if var blockScalar = activeBlockScalar {
                 if blockScalar.contains(line) {
                     formattedLines.append(line)
@@ -273,14 +275,36 @@ public enum YAMLPrettifier {
         return output.text
     }
 
+    private static let cachedIndentSpaces: [String] = (0...128).map { String(repeating: " ", count: $0) }
+
+    private static func indentSpaces(_ count: Int) -> String {
+        if count <= 0 { return "" }
+        if count < cachedIndentSpaces.count { return cachedIndentSpaces[count] }
+        return String(repeating: " ", count: count)
+    }
+
     /// 只展开行首缩进里的制表符，保留标量内容中的字面 tab。
     /// 此前是整行替换，`key: "a<TAB>b"` 会被悄悄改成 `key: "a  b"`（数据损坏）。
     private static func expandingIndentationTabs(in line: String) throws -> String {
-        let indentation = line.prefix { $0 == "\t" || $0 == " " }
-        guard indentation.contains("\t") else { return line }
-
-        return String(indentation).replacingOccurrences(of: "\t", with: "  ")
-            + String(line.dropFirst(indentation.count))
+        let utf8 = line.utf8
+        var idx = utf8.startIndex
+        var hasTab = false
+        var spaceCount = 0
+        while idx < utf8.endIndex {
+            let b = utf8[idx]
+            if b == 0x20 {
+                spaceCount += 1
+                idx = utf8.index(after: idx)
+            } else if b == 0x09 {
+                hasTab = true
+                spaceCount += 2
+                idx = utf8.index(after: idx)
+            } else {
+                break
+            }
+        }
+        guard hasTab else { return line }
+        return indentSpaces(spaceCount) + line[idx...]
     }
 
     /// 逐行路径不解析结构，但要兑现 indent 选项：把输入里最小的正缩进视为一级，
@@ -297,31 +321,34 @@ public enum YAMLPrettifier {
               indents.allSatisfy({ $0 % unit == 0 }) else { return lines }
 
         var result: [String] = []
+        result.reserveCapacity(lines.count)
         var budget = StructuredTextOutput(format: "YAML")
         var activeBlockScalar: BlockScalarState?
         var blockIndentDelta = 0
 
-        for line in lines {
-            try StructuredTextExecution.checkCancellation()
+        for (lineOffset, line) in lines.enumerated() {
+            try StructuredTextExecution.checkpoint(lineOffset)
             if var blockScalar = activeBlockScalar {
                 if blockScalar.contains(line) {
                     activeBlockScalar = blockScalar
-                    let leading = line.prefix { $0 == " " }.count
+                    let leading = leadingSpaceCount(in: line)
                     // Move the whole scalar with its header. Relative whitespace,
                     // explicit indentation indicators and chomping stay intact.
                     let padding = max(0, leading + blockIndentDelta)
                     try budget.reserve(padding + line.utf8.count - leading + 1)
-                    result.append(String(repeating: " ", count: padding) + line.dropFirst(leading))
+                    let contentStart = line.utf8.index(line.utf8.startIndex, offsetBy: leading)
+                    result.append(indentSpaces(padding) + line[contentStart...])
                     continue
                 }
                 activeBlockScalar = nil
                 // The first sibling after a scalar still needs normal indentation.
             }
 
-            let leading = line.prefix { $0 == " " }.count
+            let leading = leadingSpaceCount(in: line)
             let padding = line.isEmpty ? 0 : (leading / unit) * indentWidth
             try budget.reserve(padding + line.utf8.count - leading + 1)
-            result.append(String(repeating: " ", count: padding) + line.dropFirst(leading))
+            let contentStart = line.utf8.index(line.utf8.startIndex, offsetBy: leading)
+            result.append(indentSpaces(padding) + line[contentStart...])
             if let header = try blockScalarHeader(in: line) {
                 activeBlockScalar = BlockScalarState(header: header)
                 blockIndentDelta = padding - leading
@@ -333,8 +360,8 @@ public enum YAMLPrettifier {
     private static func structuralIndents(in lines: [String]) throws -> Set<Int>? {
         var indents: Set<Int> = []
         var blockScalar: BlockScalarState?
-        for line in lines {
-            try StructuredTextExecution.checkCancellation()
+        for (lineOffset, line) in lines.enumerated() {
+            try StructuredTextExecution.checkpoint(lineOffset)
             if var active = blockScalar {
                 if active.contains(line) {
                     blockScalar = active
@@ -342,10 +369,11 @@ public enum YAMLPrettifier {
                 }
                 blockScalar = nil
             }
-            let leading = line.prefix { $0 == " " }.count
-            let content = line.dropFirst(leading)
+            let leading = leadingSpaceCount(in: line)
+            let contentStart = line.utf8.index(line.utf8.startIndex, offsetBy: leading)
+            let content = line[contentStart...]
             if content.hasPrefix("- "),
-               try firstMappingDelimiterIndex(in: String(content.dropFirst(2))) != nil {
+               try firstMappingDelimiterIndex(in: content.dropFirst(2)) != nil {
                 // An inline sequence mapping starts two columns after its dash.
                 // Scaling only leading spaces moves its siblings to a different
                 // mapping (or into a block scalar). Retain this document's indent
@@ -360,43 +388,116 @@ public enum YAMLPrettifier {
         return indents
     }
 
-    private static func formatLine(_ line: String) throws -> String {
-        let trimmedRight = try trimTrailingWhitespace(line)
-        guard !trimmedRight.trimmingCharacters(in: .whitespaces).isEmpty else {
-            return ""
+    @inline(__always)
+    private static func leadingSpaceCount(in line: String) -> Int {
+        var count = 0
+        for b in line.utf8 {
+            if b == 0x20 { count += 1 } else { break }
         }
-
-        let leadingSpaces = String(trimmedRight.prefix { $0 == " " })
-        let body = String(trimmedRight.dropFirst(leadingSpaces.count))
-        return leadingSpaces + (try normalizeFirstMappingDelimiter(in: body))
+        return count
     }
 
-    private static func normalizeFirstMappingDelimiter(in body: String) throws -> String {
-        guard !body.trimmingCharacters(in: .whitespaces).hasPrefix("#") else {
-            return body
+    private static func formatLine(_ line: String) throws -> String {
+        let utf8 = line.utf8
+        // 从尾部去除 ASCII 空格（原实现 trimTrailingWhitespace 仅去除 ' '）
+        var end = utf8.endIndex
+        var scanSteps = 0
+        while end > utf8.startIndex {
+            try StructuredTextExecution.checkpoint(scanSteps)
+            scanSteps += 1
+            let prev = utf8.index(before: end)
+            if utf8[prev] == 0x20 {
+                end = prev
+            } else {
+                break
+            }
+        }
+        guard end > utf8.startIndex else { return "" }
+        let trimmedRight = line[..<end]
+        // 检查剩余是否全是空白（支持 ASCII 与非 ASCII 空白）
+        var onlyWS = true
+        for b in trimmedRight.utf8 {
+            if b == 0x20 || b == 0x09 { continue }
+            if b < 0x80 { onlyWS = false; break }
+            onlyWS = trimmedRight.trimmingCharacters(in: .whitespaces).isEmpty
+            break
+        }
+        guard !onlyWS else { return "" }
+
+        var bodyStart = utf8.startIndex
+        while bodyStart < end && utf8[bodyStart] == 0x20 {
+            bodyStart = utf8.index(after: bodyStart)
+        }
+        let body = line[bodyStart..<end]
+        if let normalized = try normalizeFirstMappingDelimiterIfChanged(in: body) {
+            return String(line[..<bodyStart]) + normalized
+        }
+        return end == utf8.endIndex ? line : String(trimmedRight)
+    }
+
+    private static func normalizeFirstMappingDelimiterIfChanged(in body: Substring) throws -> String? {
+        // 跳过前导空白后首字符为 '#' 时为注释行，保持原样。
+        let utf8 = body.utf8
+        var firstNonWS = utf8.startIndex
+        while firstNonWS < utf8.endIndex {
+            let b = utf8[firstNonWS]
+            if b == 0x20 || b == 0x09 {
+                firstNonWS = utf8.index(after: firstNonWS)
+            } else if b >= 0x80 {
+                if body.trimmingCharacters(in: .whitespaces).hasPrefix("#") { return nil }
+                break
+            } else {
+                if b == UInt8(ascii: "#") { return nil }
+                break
+            }
         }
 
         guard let delimiterIndex = try firstMappingDelimiterIndex(in: body) else {
-            return body
+            return nil
         }
 
-        return normalizedMappingLine(body, delimiterIndex: delimiterIndex)
+        return normalizedMappingLineIfChanged(body, delimiterIndex: delimiterIndex)
     }
 
-    private static func isMappingDelimiter(in body: String, at index: String.Index) -> Bool {
-        let afterColon = body.index(after: index)
-        return afterColon == body.endIndex || body[afterColon] == " "
+    private static func isMappingDelimiter<S: StringProtocol>(in body: S, at index: String.Index) -> Bool {
+        let utf8 = body.utf8
+        let afterColon = utf8.index(after: index)
+        return afterColon == utf8.endIndex || utf8[afterColon] == 0x20
     }
 
-    private static func normalizedMappingLine(_ body: String, delimiterIndex: String.Index) -> String {
-        let rawKey = String(body[..<delimiterIndex]).trimmingCharacters(in: .whitespaces)
+    private static func normalizedMappingLineIfChanged(_ body: Substring, delimiterIndex: String.Index) -> String? {
+        let keySlice = body[..<delimiterIndex]
+        // 若键本身首尾无空白、冒号后要么到行尾要么恰有一个空格紧跟非空格内容，则无需改动零拷贝返回 nil。
+        let keyUTF8 = keySlice.utf8
+        let keyHasEdgeWS: Bool
+        if let first = keyUTF8.first, let last = keyUTF8.last {
+            keyHasEdgeWS = first == 0x20 || first == 0x09 || first >= 0x80
+                || last == 0x20 || last == 0x09 || last >= 0x80
+        } else {
+            return nil
+        }
+
+        let afterColon = body.utf8.index(after: delimiterIndex)
+        if !keyHasEdgeWS {
+            if afterColon == body.endIndex {
+                return nil
+            }
+            let afterSpace = body.utf8.index(after: afterColon)
+            if body.utf8[afterColon] == 0x20 {
+                if afterSpace < body.endIndex && body.utf8[afterSpace] != 0x20 {
+                    return nil
+                }
+            }
+        }
+
+        let rawKey = keySlice.trimmingCharacters(in: .whitespaces)
         guard !rawKey.isEmpty else {
-            return body
+            return nil
         }
 
-        var valueStart = body.index(after: delimiterIndex)
-        while valueStart < body.endIndex, body[valueStart] == " " {
-            valueStart = body.index(after: valueStart)
+        var valueStart = afterColon
+        while valueStart < body.endIndex, body.utf8[valueStart] == 0x20 {
+            valueStart = body.utf8.index(after: valueStart)
         }
 
         guard valueStart < body.endIndex else {
@@ -404,21 +505,6 @@ public enum YAMLPrettifier {
         }
 
         return "\(rawKey): \(body[valueStart...])"
-    }
-
-    private static func trimTrailingWhitespace(_ line: String) throws -> String {
-        var end = line.endIndex
-        var scanSteps = 0
-        while end > line.startIndex {
-            try StructuredTextExecution.checkpoint(scanSteps)
-            scanSteps += 1
-            let previous = line.index(before: end)
-            guard line[previous] == " " else {
-                break
-            }
-            end = previous
-        }
-        return String(line[..<end])
     }
 
     private static func appendOutsideBlockLine(_ line: String, to result: inout [String], previousWasBlank: inout Bool) {
@@ -470,6 +556,16 @@ public enum YAMLPrettifier {
     }
 
     private static func blockScalarHeader(in line: String) throws -> BlockScalarHeader? {
+        // 块标量头必须包含 `|` 或 `>`，不含任一字节时直接 O(1) 早退，跳过整行解析。
+        var hasIndicatorByte = false
+        for b in line.utf8 {
+            if b == 0x7C || b == 0x3E {
+                hasIndicatorByte = true
+                break
+            }
+        }
+        guard hasIndicatorByte else { return nil }
+
         let parentIndent = leadingIndentWidth(line)
         var candidate = line.dropFirst(min(parentIndent, line.count))[...]
         candidate = candidate.drop { $0 == " " }
@@ -489,12 +585,11 @@ public enum YAMLPrettifier {
             )
         }
 
-        let body = String(candidate)
-        guard let delimiterIndex = try firstMappingDelimiterIndex(in: body) else {
+        guard let delimiterIndex = try firstMappingDelimiterIndex(in: candidate) else {
             return nil
         }
 
-        let value = body[body.index(after: delimiterIndex)...].drop { $0 == " " }
+        let value = candidate[candidate.index(after: delimiterIndex)...].drop { $0 == " " }
         guard let indicator = parseBlockScalarIndicator(value) else {
             return nil
         }
@@ -540,6 +635,10 @@ public enum YAMLPrettifier {
     }
 
     private static func containsStructuralComment(in input: String) throws -> Bool {
+        // 无 `#` 字节的 YAML 必不含注释，O(N) 字节扫后直接返回。
+        guard input.utf8.contains(UInt8(ascii: "#")) else {
+            return false
+        }
         var blockScalar: BlockScalarState?
         var quoteState = CommentQuoteState()
         for lineSlice in input.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -629,44 +728,48 @@ public enum YAMLPrettifier {
         }
     }
 
-    private static func firstMappingDelimiterIndex(in body: String) throws -> String.Index? {
-        var index = body.startIndex
+    private static func firstMappingDelimiterIndex<S: StringProtocol>(in body: S) throws -> String.Index? {
+        let utf8 = body.utf8
+        // 不含冒号字节时直接返回，避免无谓引号状态机扫描。
+        guard utf8.contains(UInt8(ascii: ":")) else { return nil }
+        var index = utf8.startIndex
+        let end = utf8.endIndex
         var inSingleQuote = false
         var inDoubleQuote = false
         var escaped = false
 
         var scanSteps = 0
-        while index < body.endIndex {
+        while index < end {
             try StructuredTextExecution.checkpoint(scanSteps)
             scanSteps += 1
-            let character = body[index]
+            let byte = utf8[index]
 
             if inDoubleQuote {
                 if escaped {
                     escaped = false
-                } else if character == "\\" {
+                } else if byte == UInt8(ascii: "\\") {
                     escaped = true
-                } else if character == "\"" {
+                } else if byte == UInt8(ascii: "\"") {
                     inDoubleQuote = false
                 }
             } else if inSingleQuote {
-                if character == "'" {
-                    let nextIndex = body.index(after: index)
-                    if nextIndex < body.endIndex, body[nextIndex] == "'" {
+                if byte == UInt8(ascii: "'") {
+                    let nextIndex = utf8.index(after: index)
+                    if nextIndex < end, utf8[nextIndex] == UInt8(ascii: "'") {
                         index = nextIndex
                     } else {
                         inSingleQuote = false
                     }
                 }
-            } else if character == "\"" {
+            } else if byte == UInt8(ascii: "\"") {
                 inDoubleQuote = true
-            } else if character == "'" {
+            } else if byte == UInt8(ascii: "'") {
                 inSingleQuote = true
-            } else if character == ":", isMappingDelimiter(in: body, at: index) {
+            } else if byte == UInt8(ascii: ":"), isMappingDelimiter(in: body, at: index) {
                 return index
             }
 
-            index = body.index(after: index)
+            index = utf8.index(after: index)
         }
 
         return nil
@@ -674,17 +777,15 @@ public enum YAMLPrettifier {
 
     private static func leadingIndentWidth(_ line: String) -> Int {
         var width = 0
-
-        for character in line {
-            if character == " " {
+        for b in line.utf8 {
+            if b == 0x20 {
                 width += 1
-            } else if character == "\t" {
+            } else if b == 0x09 {
                 width += 2
             } else {
                 break
             }
         }
-
         return width
     }
 

@@ -49,8 +49,8 @@ final class ToolPageStageModel {
         parked.contains(key)
     }
 
-    /// 首次挂载或 Reduce Motion：无动画直达。停靠页全部释放（Reduce Motion
-    /// 路径不保留渲染树，回到单页挂载的最小形态）。
+    /// 首次挂载或需要显式清空停靠页时的无动画直达；普通切换（含 Reduce Motion）
+    /// 走 `depart` + `arrive` + `evictOverflow` 以保留 LRU 停靠缓存。
     func swapImmediately(to key: ToolPageKey) {
         mounted = [key]
         parked = []

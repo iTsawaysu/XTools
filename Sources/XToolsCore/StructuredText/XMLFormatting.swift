@@ -46,6 +46,17 @@ public enum XMLFormatting {
             }
 
             try StructuredTextExecution.checkCancellation()
+            // 在 XMLParser 已完成严格合法性与深度守卫的基础上，常规文档（不含内部 DTD
+            // 实体子集与 xml:space 规则）走单遍 UTF-8 扁平流式格式化器，跳过 Foundation
+            // XMLDocument 的整树 ObjC 对象构建与序列化。
+            if let fastFormatted = try FastXMLFormatter.formatIfEligible(
+                normalizedInput,
+                indentWidth: minify ? 0 : max(0, indentWidth),
+                minify: minify
+            ) {
+                return fastFormatted
+            }
+
             let document = try XMLDocument(
                 xmlString: normalizedInput,
                 options: [
@@ -63,10 +74,7 @@ public enum XMLFormatting {
                 )
             }
 
-            // 缩进渲染是递归的，且每层都要对整个子树调用一次 xmlString；深度守卫在
-            // syntaxDiagnostic 里随解析一起完成，必须在构造 XMLDocument 之前拦住：
-            // 深层文档一旦被构造成 XMLNode 树，连释放都是递归的，会在 dealloc 时崩溃。
-
+            // 缩进渲染直写单一共享 StructuredTextOutput，避免每层 boundedJoin 触发 O(n×depth) 复制。
             var output = StructuredTextOutput(format: "XML")
             for part in topLevelPreamble(in: normalizedInput) {
                 if !output.text.isEmpty { try output.append("\n") }
@@ -80,15 +88,29 @@ public enum XMLFormatting {
                         if !output.text.isEmpty { try output.append("\n") }
                     }
                     if child.kind == .element {
-                        let rendered = try render(child, level: 0, indentWidth: minify ? 0 : max(0, indentWidth), minify: minify)
-                        try output.append(try escapeSerializedAttributeWhitespace(rendered))
+                        var elementOutput = StructuredTextOutput(format: "XML")
+                        try render(
+                            child,
+                            level: 0,
+                            indentWidth: minify ? 0 : max(0, indentWidth),
+                            minify: minify,
+                            into: &elementOutput
+                        )
+                        try output.append(try escapeSerializedAttributeWhitespace(elementOutput.text))
                     } else if child.kind == .comment || child.kind == .processingInstruction {
                         try output.append(child.xmlString(options: []))
                     }
                 }
             } else {
-                let rendered = try render(root, level: 0, indentWidth: minify ? 0 : max(0, indentWidth), minify: minify)
-                try output.append(try escapeSerializedAttributeWhitespace(rendered))
+                var elementOutput = StructuredTextOutput(format: "XML")
+                try render(
+                    root,
+                    level: 0,
+                    indentWidth: minify ? 0 : max(0, indentWidth),
+                    minify: minify,
+                    into: &elementOutput
+                )
+                try output.append(try escapeSerializedAttributeWhitespace(elementOutput.text))
             }
             return output.text
         } catch is CancellationError {
@@ -516,8 +538,9 @@ public enum XMLFormatting {
         minify: Bool,
         inheritedSpace: XMLSpaceMode = .default,
         includeLeadingIndent: Bool = true,
-        layoutPrefixOverride: LayoutPrefix? = nil
-    ) throws -> String {
+        layoutPrefixOverride: LayoutPrefix? = nil,
+        into output: inout StructuredTextOutput
+    ) throws {
         try StructuredTextExecution.checkCancellation()
         let fallbackLayoutPrefix = layoutPrefixOverride ?? .spaces(level * indentWidth)
         let preserveLeadingWhitespace = inheritedSpace == .preserve && !includeLeadingIndent
@@ -532,36 +555,45 @@ public enum XMLFormatting {
         let layoutIndent = layoutPrefix.raw
         let indent = includeLeadingIndent ? layoutIndent : ""
         guard node.kind == .element else {
-            return try boundedJoin([indent, node.xmlString(options: [])])
+            if !indent.isEmpty { try output.append(indent) }
+            try output.append(node.xmlString(options: []))
+            return
         }
 
         let element = node as? XMLElement
         let effectiveSpace = xmlSpaceMode(for: element, inherited: inheritedSpace)
         let children = node.children ?? []
         guard !children.isEmpty else {
-            return try boundedJoin([indent, elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace)])
+            if !indent.isEmpty { try output.append(indent) }
+            try output.append(elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace))
+            return
         }
 
         if effectiveSpace == .preserve {
             guard let name = node.name,
                   let opening = openingTag(of: node, leadingText: preservedLeadingRaw) else {
-                return try boundedJoin([indent, node.xmlString(options: [])])
+                if !indent.isEmpty { try output.append(indent) }
+                try output.append(node.xmlString(options: []))
+                return
             }
 
+            if !indent.isEmpty { try output.append(indent) }
+            try output.append(opening)
             var currentLayoutPrefix = layoutPrefix
-            var renderedChildren = StructuredTextOutput(format: "XML")
             for child in children {
-                let renderedChild = try render(
+                let beforeCount = output.text.utf8.count
+                try render(
                     child,
                     level: level + 1,
                     indentWidth: indentWidth,
                     minify: minify,
                     inheritedSpace: .preserve,
                     includeLeadingIndent: false,
-                    layoutPrefixOverride: currentLayoutPrefix
+                    layoutPrefixOverride: currentLayoutPrefix,
+                    into: &output
                 )
-                currentLayoutPrefix = preservedLinePrefix(after: renderedChild) ?? currentLayoutPrefix
-                try renderedChildren.append(renderedChild)
+                let startIndex = output.text.utf8.index(output.text.utf8.startIndex, offsetBy: beforeCount)
+                currentLayoutPrefix = preservedLinePrefix(after: output.text[startIndex...]) ?? currentLayoutPrefix
             }
             let trailingContent = preservedTrailingContent(
                 of: node,
@@ -569,12 +601,14 @@ public enum XMLFormatting {
                 children: children,
                 name: name
             )
-            return try boundedJoin([indent, opening, renderedChildren.text, trailingContent, "</\(name)>"])
+            if !trailingContent.isEmpty { try output.append(trailingContent) }
+            try output.append("</\(name)>")
+            return
         }
 
         let significantChildren = children.filter { child in
             guard child.kind == .text else { return true }
-            return !(child.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return (child.stringValue ?? "").hasNonWhitespaceContent
         }
         let hasStructuredChild = significantChildren.contains { isStructuredContent($0.kind) }
         let hasSignificantText = significantChildren.contains { isTextContent($0.kind) }
@@ -582,48 +616,52 @@ public enum XMLFormatting {
         // Pretty-printing mixed content inserts new text-node whitespace. Keep
         // that subtree compact so visible text remains byte-for-byte meaningful.
         if hasStructuredChild && hasSignificantText {
-            return try boundedJoin([indent, elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace)])
+            if !indent.isEmpty { try output.append(indent) }
+            try output.append(elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace))
+            return
         }
 
         if !hasStructuredChild {
-            return try boundedJoin([indent, elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace)])
+            if !indent.isEmpty { try output.append(indent) }
+            try output.append(elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace))
+            return
         }
 
         guard let opening = openingTag(of: node, leadingText: preservedLeadingRaw),
               let name = node.name else {
-            return try boundedJoin([indent, elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace)])
+            if !indent.isEmpty { try output.append(indent) }
+            try output.append(elementXMLString(node, preservingLeadingWhitespace: preserveLeadingWhitespace))
+            return
         }
 
-        var renderedChildren = StructuredTextOutput(format: "XML")
-        for child in significantChildren {
-            if !minify, !renderedChildren.text.isEmpty { try renderedChildren.append("\n") }
-            try renderedChildren.append(try render(
+        if !indent.isEmpty { try output.append(indent) }
+        try output.append(opening)
+        if !minify { try output.append("\n") }
+
+        let childPrefix = layoutPrefixOverride == nil
+            ? nil
+            : layoutPrefix.appendingSpaces(indentWidth)
+        for (idx, child) in significantChildren.enumerated() {
+            if !minify, idx > 0 { try output.append("\n") }
+            try render(
                 child,
                 level: level + 1,
                 indentWidth: indentWidth,
                 minify: minify,
                 inheritedSpace: .default,
                 includeLeadingIndent: !minify,
-                layoutPrefixOverride: layoutPrefixOverride == nil
-                    ? nil
-                    : layoutPrefix.appendingSpaces(indentWidth)
-            ))
+                layoutPrefixOverride: childPrefix,
+                into: &output
+            )
         }
 
         if minify {
-            return try boundedJoin([indent, opening, renderedChildren.text, "</\(name)>"])
+            try output.append("</\(name)>")
+        } else {
+            try output.append("\n")
+            if !layoutIndent.isEmpty { try output.append(layoutIndent) }
+            try output.append("</\(name)>")
         }
-
-        // A default subtree can begin within an inherited `xml:space="preserve"`
-        // text node. Its opening tag must use that preserved prefix, while its
-        // generated closing tag returns to the preserved line's layout indent.
-        return try boundedJoin([indent, opening, "\n", renderedChildren.text, "\n", layoutIndent, "</\(name)>"])
-    }
-
-    private static func boundedJoin(_ parts: [String]) throws -> String {
-        var output = StructuredTextOutput(format: "XML")
-        for part in parts { try output.append(part) }
-        return output.text
     }
 
     private static func rawLeadingTextBeforeFirstTag(of node: XMLNode) -> String {
@@ -632,7 +670,7 @@ public enum XMLFormatting {
         return String(raw[..<elementStart])
     }
 
-    private static func preservedLinePrefix(after text: String) -> LayoutPrefix? {
+    private static func preservedLinePrefix<S: StringProtocol>(after text: S) -> LayoutPrefix? {
         guard let lineBreak = text.lastIndex(where: { $0 == "\n" || $0 == "\r" }) else {
             return nil
         }
@@ -659,49 +697,24 @@ public enum XMLFormatting {
         }
     }
 
-    /// 直接由节点名与属性表拼开标签。原实现把整棵子树序列化后截取前缀
-    /// （O(子树)），是格式化 O(n×depth) 的主因；属性转义与引号风格仍完全
-    /// 委托 Foundation 的逐属性 xmlString，字节级输出由黄金测试锁定。
-    /// 带 xmlns 声明的节点（Foundation 把声明放 namespace 节点而非属性表）
-    /// 保留原始的序列化截取路径，保证声明顺序字节级一致。
-    /// `leadingText` 复刻 preserve 子节点 xmlString 自带的前导空白。
+    /// 直接由节点名、namespace 声明表与属性表拼开标签，消除每层整棵子树 `xmlString`
+    /// 序列化导致的 O(n×depth) 退化；顺序对齐 Foundation（namespaces 在 attributes 之前）。
     private static func openingTag(of node: XMLNode, leadingText: String) -> String? {
         guard let element = node as? XMLElement,
               let name = node.name else {
             return nil
         }
-        if let namespaces = element.namespaces, !namespaces.isEmpty {
-            let compact = elementXMLString(node, preservingLeadingWhitespace: !leadingText.isEmpty)
-            return firstUnquotedTagEnd(of: compact)
-        }
         var tag = "\(leadingText)<\(name)"
+        for ns in element.namespaces ?? [] {
+            tag += " "
+            tag += ns.xmlString(options: [])
+        }
         for attribute in element.attributes ?? [] {
             tag += " "
             tag += attribute.xmlString(options: [])
         }
         tag += ">"
         return tag
-    }
-
-    private static func firstUnquotedTagEnd(of compact: String) -> String? {
-        var index = compact.startIndex
-        var quote: Character?
-
-        while index < compact.endIndex {
-            let character = compact[index]
-            if let activeQuote = quote {
-                if character == activeQuote {
-                    quote = nil
-                }
-            } else if character == "\"" || character == "'" {
-                quote = character
-            } else if character == ">" {
-                return String(compact[...index])
-            }
-            index = compact.index(after: index)
-        }
-
-        return nil
     }
 
     private static func elementXMLString(_ node: XMLNode, preservingLeadingWhitespace: Bool) -> String {

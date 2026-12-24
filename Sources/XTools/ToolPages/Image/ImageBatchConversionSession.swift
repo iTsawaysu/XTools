@@ -35,9 +35,9 @@ struct BatchConversionItem: Identifiable {
     let url: URL
     let filename: String
     let metadata: ImageMetadata
-    let thumbnail: NSImage
+    var thumbnail: NSImage
+    var thumbnailMaxPixelLength: Int = 1024
     var state: ItemConversionState = .idle
-
 }
 
 /// 页面拥有导入结果的展示动效：importPublisher 在会话内被调用，
@@ -56,12 +56,96 @@ struct OutputSpoolWriteFailure: Error {}
 
 @MainActor
 final class ImageBatchConversionSession: ObservableObject {
-    /// One background operation owns the source bytes until its overview or
-    /// spooled output is ready. Import and conversion can both stay queued.
+    /// 显式异步串行化的后台工作器：无论是单张 `run` 还是多图并发 `runBatch`，
+    /// 均通过 `activeTask` 串行链严格互斥，杜绝 actor reentrancy 导致导入与转换
+    /// 或多轮多图导入并发交叠击穿内存峰值契约。
     private actor Worker {
-        func run<Output: Sendable>(_ operation: @Sendable () throws -> Output) throws -> Output {
+        private var activeTask: Task<Void, Never>?
+
+        private func enqueueSerialized<Output: Sendable>(
+            _ body: @escaping @Sendable () async throws -> Output
+        ) async throws -> Output {
             try Task.checkCancellation()
-            return try operation()
+            let previous = activeTask
+            let task = Task<Result<Output, Error>, Never> {
+                await previous?.value
+                do {
+                    try Task.checkCancellation()
+                    return .success(try await body())
+                } catch {
+                    return .failure(error)
+                }
+            }
+            let completion = Task<Void, Never> { _ = await task.value }
+            activeTask = completion
+            let result = await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            return try result.get()
+        }
+
+        func run<Output: Sendable>(_ operation: @escaping @Sendable () throws -> Output) async throws -> Output {
+            try await enqueueSerialized {
+                try Task.checkCancellation()
+                return try operation()
+            }
+        }
+
+        func runBatch<Input: Sendable, Output: Sendable>(
+            _ inputs: [Input],
+            maxConcurrency: Int,
+            _ operation: @escaping @Sendable (Input) throws -> Output
+        ) async throws -> [Result<Output, Error>] {
+            try await enqueueSerialized {
+                try Task.checkCancellation()
+                guard inputs.count > 1, maxConcurrency > 1 else {
+                    var results: [Result<Output, Error>] = []
+                    results.reserveCapacity(inputs.count)
+                    for input in inputs {
+                        try Task.checkCancellation()
+                        do {
+                            results.append(.success(try operation(input)))
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            results.append(.failure(error))
+                        }
+                    }
+                    return results
+                }
+
+                let limit = min(maxConcurrency, inputs.count)
+                return try await withThrowingTaskGroup(of: (Int, Result<Output, Error>).self) { group in
+                    var results = Array<Result<Output, Error>?>(repeating: nil, count: inputs.count)
+                    var nextIndex = 0
+
+                    func enqueueNext() {
+                        guard nextIndex < inputs.count else { return }
+                        let idx = nextIndex
+                        let value = inputs[idx]
+                        nextIndex += 1
+                        group.addTask {
+                            try Task.checkCancellation()
+                            do {
+                                return (idx, .success(try operation(value)))
+                            } catch is CancellationError {
+                                throw CancellationError()
+                            } catch {
+                                return (idx, .failure(error))
+                            }
+                        }
+                    }
+
+                    for _ in 0..<limit { enqueueNext() }
+                    while let (idx, outcome) = try await group.next() {
+                        results[idx] = outcome
+                        enqueueNext()
+                    }
+                    return results.compactMap { $0 }
+                }
+            }
         }
     }
 
@@ -86,6 +170,7 @@ final class ImageBatchConversionSession: ObservableObject {
     private let panelRequests = PanelRequestBox()
     private var importTask: Task<Void, Never>?
     private var conversionTask: Task<Void, Never>?
+    private var previewUpgradeTask: Task<Void, Never>?
     private let importGate = AsyncWorkGate()
     private let renderGate = AsyncWorkGate()
     private let worker = Worker()
@@ -110,6 +195,7 @@ final class ImageBatchConversionSession: ObservableObject {
     deinit {
         importTask?.cancel()
         conversionTask?.cancel()
+        previewUpgradeTask?.cancel()
         try? FileManager.default.removeItem(at: spoolDirectory)
     }
 
@@ -185,56 +271,85 @@ final class ImageBatchConversionSession: ObservableObject {
         guard !urls.isEmpty else { return }
         panelRequests.cancel()
         cancelImport()
+        previewUpgradeTask?.cancel()
+        previewUpgradeTask = nil
         error = nil
         isImporting = true
         let generation = importGate.token
 
         importTask = Task(priority: .userInitiated) { @MainActor [weak self] in
+            guard let self else { return }
+            let acceptedCount = max(0, self.maximumItemCount - self.items.count)
+            let acceptedURLs = Array(urls.prefix(acceptedCount))
+            let overflowURLs = Array(urls.dropFirst(acceptedCount))
+            // 仅当导入后总数可能为单张时才解码 1024px 舞台预览；多图批量队列缩略图
+            // 仅展示 44×44pt，直接以 160px 解码可降 10x+ 解码与内存开销（删至单张时再按需升级）。
+            let willBeSingleItem = self.items.isEmpty && acceptedURLs.count == 1
+            let previewLimit = willBeSingleItem ? 1024 : 160
+            let maxConcurrency = min(6, max(1, ProcessInfo.processInfo.activeProcessorCount))
+
             var imported: [BatchConversionItem] = []
             var skipped: [(name: String, reason: String)] = []
-            let acceptedCount = max(0, (self?.maximumItemCount ?? 0) - (self?.items.count ?? 0))
 
-            for (index, url) in urls.enumerated() {
-                guard let self, self.importGate.isCurrent(generation) else { return }
-                guard index < acceptedCount else {
-                    skipped.append((name: url.lastPathComponent, reason: "超出 \(self.maximumItemCount) 张上限"))
-                    continue
-                }
+            if !acceptedURLs.isEmpty {
                 do {
-                    let overview = try await self.worker.run {
-                        try client.prepareImportOverview(from: url, allowedContentTypes: allowedContentTypes)
+                    let outcomes = try await self.worker.runBatch(
+                        acceptedURLs,
+                        maxConcurrency: maxConcurrency
+                    ) { url in
+                        try client.prepareDirectImportOverview(
+                            from: url,
+                            allowedContentTypes: allowedContentTypes,
+                            maxPreviewPixelLength: previewLimit
+                        )
                     }
                     try Task.checkCancellation()
                     guard self.importGate.isCurrent(generation) else { return }
-                    guard let thumbnail = NSImage(data: overview.previewData) else {
-                        skipped.append((
-                            name: url.lastPathComponent,
-                            reason: ImageWorkflowFailure.unreadableImage.errorDescription ?? "图片读取失败"
-                        ))
-                        continue
+
+                    for (url, outcome) in zip(acceptedURLs, outcomes) {
+                        switch outcome {
+                        case .success(let overview):
+                            let cgImage = overview.previewImage
+                            let thumbnail = NSImage(
+                                cgImage: cgImage,
+                                size: NSSize(width: cgImage.width, height: cgImage.height)
+                            )
+                            imported.append(
+                                BatchConversionItem(
+                                    id: UUID(),
+                                    url: url,
+                                    filename: url.lastPathComponent,
+                                    metadata: overview.metadata,
+                                    thumbnail: thumbnail,
+                                    thumbnailMaxPixelLength: previewLimit
+                                )
+                            )
+                        case .failure(let error):
+                            skipped.append((
+                                name: url.lastPathComponent,
+                                reason: ImageWorkflowFailure.diagnosticMessage(for: error, unknownFailure: .readFailed)
+                            ))
+                        }
                     }
-                    imported.append(
-                        BatchConversionItem(
-                            id: UUID(),
-                            url: url,
-                            filename: url.lastPathComponent,
-                            metadata: overview.metadata,
-                            thumbnail: thumbnail
-                        )
-                    )
                 } catch is CancellationError {
                     if self.importGate.isCurrent(generation) { self.cancelImport() }
                     return
                 } catch {
                     guard self.importGate.isCurrent(generation) else { return }
-                    skipped.append((
-                        name: url.lastPathComponent,
-                        reason: ImageWorkflowFailure.diagnosticMessage(for: error, unknownFailure: .readFailed)
-                    ))
+                    for url in acceptedURLs {
+                        skipped.append((
+                            name: url.lastPathComponent,
+                            reason: ImageWorkflowFailure.diagnosticMessage(for: error, unknownFailure: .readFailed)
+                        ))
+                    }
                 }
             }
 
-            guard let self, self.importGate.isCurrent(generation) else { return }
+            for url in overflowURLs {
+                skipped.append((name: url.lastPathComponent, reason: "超出 \(self.maximumItemCount) 张上限"))
+            }
+
+            guard self.importGate.isCurrent(generation) else { return }
             self.isImporting = false
             self.importTask = nil
             if !imported.isEmpty {
@@ -244,6 +359,7 @@ final class ImageBatchConversionSession: ObservableObject {
                 importPublisher(imported) {
                     self.items.append(contentsOf: imported)
                 }
+                self.upgradeSingleItemPreviewIfNeeded()
             }
             self.error = Self.importSkipSummary(skipped)
             if !imported.isEmpty {
@@ -334,6 +450,44 @@ final class ImageBatchConversionSession: ObservableObject {
             Self.removeSpooledFile(at: output.tempURL)
         }
         items.removeAll { $0.id == id }
+        upgradeSingleItemPreviewIfNeeded()
+    }
+
+    /// 当批量队列移除（或跳过失败项后）仅剩 1 张高分辨率原图时，异步将其缩略图从 160px
+    /// 升级为 1024px，确保切回单图对比舞台时预览清晰不模糊。
+    private func upgradeSingleItemPreviewIfNeeded() {
+        previewUpgradeTask?.cancel()
+        previewUpgradeTask = nil
+        guard items.count == 1 else { return }
+        let item = items[0]
+        guard item.thumbnailMaxPixelLength < 1024,
+              max(item.metadata.pixelWidth, item.metadata.pixelHeight) > item.thumbnailMaxPixelLength else {
+            return
+        }
+        let targetID = item.id
+        let url = item.url
+        let client = workflowClient
+        let allowedTypes = allowedInputContentTypes
+        let worker = self.worker
+        // 通过共享串行 Worker 排队执行，避免与 convertAll 同时读盘解码同一高分辨率原图。
+        previewUpgradeTask = Task(priority: .utility) { @MainActor [weak self] in
+            guard let overview = try? await worker.run({
+                try client.prepareDirectImportOverview(
+                    from: url,
+                    allowedContentTypes: allowedTypes,
+                    maxPreviewPixelLength: 1024
+                )
+            }) else { return }
+            guard let self, !Task.isCancelled,
+                  self.items.count == 1,
+                  self.items[0].id == targetID else { return }
+            let cgImage = overview.previewImage
+            self.items[0].thumbnail = NSImage(
+                cgImage: cgImage,
+                size: NSSize(width: cgImage.width, height: cgImage.height)
+            )
+            self.items[0].thumbnailMaxPixelLength = 1024
+        }
     }
 
     func reset() {
@@ -541,6 +695,8 @@ final class ImageBatchConversionSession: ObservableObject {
     private func cancelActiveWork() {
         cancelImport()
         cancelConversion()
+        previewUpgradeTask?.cancel()
+        previewUpgradeTask = nil
     }
 
     private func cancelImport() {

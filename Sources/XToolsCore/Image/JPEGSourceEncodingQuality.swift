@@ -105,6 +105,16 @@ enum JPEGSourceEncodingQuality {
     private struct Candidate: Sendable {
         let quality: Double
         let tables: JPEGQuantizationTables
+        /// 预计算 `log(Double(value) + 1)`，避免距离匹配时重复对 96×128 个表项求对数。
+        let logScalesByTableID: [UInt8: [Double]]
+
+        init(quality: Double, tables: JPEGQuantizationTables) {
+            self.quality = quality
+            self.tables = tables
+            self.logScalesByTableID = tables.valuesByTableID.mapValues { values in
+                values.map { log(Double($0) + 1) }
+            }
+        }
     }
 
     private static let candidates: [Candidate] = makeCandidates()
@@ -119,9 +129,13 @@ enum JPEGSourceEncodingQuality {
             return exact.quality
         }
 
+        let sourceLogScales = sourceTables.valuesByTableID.mapValues { values in
+            values.map { log(Double($0) + 1) }
+        }
+
         return candidates.min { lhs, rhs in
-            let lhsDistance = distance(from: sourceTables, to: lhs.tables)
-            let rhsDistance = distance(from: sourceTables, to: rhs.tables)
+            let lhsDistance = distance(from: sourceLogScales, to: lhs.logScalesByTableID)
+            let rhsDistance = distance(from: sourceLogScales, to: rhs.logScalesByTableID)
             if lhsDistance == rhsDistance {
                 return lhs.quality > rhs.quality
             }
@@ -131,15 +145,30 @@ enum JPEGSourceEncodingQuality {
 
     private static func makeCandidates() -> [Candidate] {
         guard let image = makeCalibrationImage() else { return [] }
-        var result: [Candidate] = []
+        let percentages = Array(5...100)
+        // 并发采集 1×1 标定图的 96 档 DQT 量化表（与 16×16 实测 96/96 逐字节一致），
+        // 保持跨 macOS 版本精确对齐的同时将冷态标定耗时降至毫秒级。
+        let storage = UnsafeMutableBufferPointer<JPEGQuantizationTables?>.allocate(capacity: percentages.count)
+        storage.initialize(repeating: nil)
+        defer {
+            storage.deinitialize()
+            storage.deallocate()
+        }
+        nonisolated(unsafe) let slots = storage
 
-        for percentage in 5...100 {
-            let quality = Double(percentage) / 100
-            guard let data = encodeCalibrationImage(image, quality: quality),
-                  let tables = JPEGQuantizationTables(data: data) else {
-                continue
+        DispatchQueue.concurrentPerform(iterations: percentages.count) { index in
+            let quality = Double(percentages[index]) / 100
+            if let data = encodeCalibrationImage(image, quality: quality),
+               let tables = JPEGQuantizationTables(data: data) {
+                slots[index] = tables
             }
+        }
 
+        var result: [Candidate] = []
+        result.reserveCapacity(percentages.count)
+        for index in percentages.indices {
+            guard let tables = storage[index] else { continue }
+            let quality = Double(percentages[index]) / 100
             if let existingIndex = result.firstIndex(where: { $0.tables == tables }) {
                 result[existingIndex] = Candidate(quality: quality, tables: tables)
             } else {
@@ -154,8 +183,8 @@ enum JPEGSourceEncodingQuality {
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let context = CGContext(
             data: nil,
-            width: 16,
-            height: 16,
+            width: 1,
+            height: 1,
             bitsPerComponent: 8,
             bytesPerRow: 0,
             space: colorSpace,
@@ -165,7 +194,7 @@ enum JPEGSourceEncodingQuality {
         }
 
         context.setFillColor(CGColor(red: 0.35, green: 0.55, blue: 0.75, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
         return context.makeImage()
     }
 
@@ -190,23 +219,21 @@ enum JPEGSourceEncodingQuality {
     }
 
     private static func distance(
-        from source: JPEGQuantizationTables,
-        to candidate: JPEGQuantizationTables
+        from sourceLogScales: [UInt8: [Double]],
+        to candidateLogScales: [UInt8: [Double]]
     ) -> Double {
         var total = 0.0
         var comparedValueCount = 0
 
-        for (tableID, sourceValues) in source.valuesByTableID {
-            guard let candidateValues = candidate.valuesByTableID[tableID],
+        for (tableID, sourceValues) in sourceLogScales {
+            guard let candidateValues = candidateLogScales[tableID],
                   candidateValues.count == sourceValues.count else {
                 total += 64
                 continue
             }
 
-            for (sourceValue, candidateValue) in zip(sourceValues, candidateValues) {
-                let sourceScale = Double(sourceValue) + 1
-                let candidateScale = Double(candidateValue) + 1
-                total += abs(log(sourceScale / candidateScale))
+            for index in sourceValues.indices {
+                total += abs(sourceValues[index] - candidateValues[index])
                 comparedValueCount += 1
             }
         }

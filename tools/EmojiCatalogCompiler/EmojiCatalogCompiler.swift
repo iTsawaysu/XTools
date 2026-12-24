@@ -14,16 +14,32 @@ package enum EmojiCatalogCompiler {
         sourceData: String,
         chineseAnnotationsXML: String? = nil
     ) throws -> Data {
+        let groups = buildSourceCatalog(
+            sourceData: sourceData,
+            chineseAnnotationsXML: chineseAnnotationsXML
+        )
+        return try encodePlistCatalogData(groups: groups)
+    }
+
+    package static func encodePlistCatalogData(groups: [EmojiGroup]) throws -> Data {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        return try encoder.encode(
-            EmojiCatalog.PrecompiledCatalog(
-                groups: buildSourceCatalog(
-                    sourceData: sourceData,
-                    chineseAnnotationsXML: chineseAnnotationsXML
-                )
-            )
+        return try encoder.encode(EmojiCatalog.PrecompiledCatalog(groups: groups))
+    }
+
+    package static func compileBinaryCatalogData(
+        sourceData: String,
+        chineseAnnotationsXML: String? = nil
+    ) -> Data {
+        let groups = buildSourceCatalog(
+            sourceData: sourceData,
+            chineseAnnotationsXML: chineseAnnotationsXML
         )
+        return EmojiBinaryCatalog.encode(groups: groups)
+    }
+
+    package static func encodeBinaryCatalogData(groups: [EmojiGroup]) -> Data {
+        EmojiBinaryCatalog.encode(groups: groups)
     }
 
     static func buildSourceCatalog(

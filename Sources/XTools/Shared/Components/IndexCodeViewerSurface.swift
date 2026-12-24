@@ -156,7 +156,8 @@ final class IndexCodeViewerSurface: ToolSurface {
         let ranges = selection.filter { $0.rangeValue.location != NSNotFound && $0.rangeValue.upperBound <= length }
         if !ranges.isEmpty { textView.selectedRanges = ranges }
         scrollView.synchronizeGeometryIfNeeded()
-        highlighting.contentChanged(text: plan.displayedText, syntax: syntax)
+        // applyContent 已整篇写入 baseAttributes，此处跳过冗余的全文档二次 setAttributes。
+        highlighting.contentChanged(text: plan.displayedText, syntax: syntax, alreadyHasBaseAttributes: true)
         scrollView.lineNumberGutter?.refresh()
         updateFooter()
     }
@@ -396,18 +397,20 @@ final class IndexViewportHighlighting {
         }
     }
 
-    func contentChanged(text: String, syntax: IndexSyntaxKind?) {
+    func contentChanged(text: String, syntax: IndexSyntaxKind?, alreadyHasBaseAttributes: Bool = false) {
         self.syntax = syntax
         rebuildLineRanges(for: text)
-        resetAppliedTokens()
+        resetAppliedTokens(skipBaseAttributeReset: alreadyHasBaseAttributes)
     }
 
     /// Wipes token colors (appearance flip, syntax change) and re-colors the
     /// visible window from the plain base attributes.
-    func resetAppliedTokens() {
+    func resetAppliedTokens(skipBaseAttributeReset: Bool = false) {
         guard let textView else { return }
-        let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
-        textView.textStorage?.setAttributes(baseAttributes, range: fullRange)
+        if !skipBaseAttributeReset {
+            let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
+            textView.textStorage?.setAttributes(baseAttributes, range: fullRange)
+        }
         highlightedLines = lineRanges.map { $0.length > IndexSyntaxHighlightBudget.maximumLineUTF16 }
         unhighlightedLineCount = highlightedLines.filter { !$0 }.count
         reportDegradation(syntax != nil && highlightedLines.contains(true))
@@ -415,21 +418,54 @@ final class IndexViewportHighlighting {
     }
 
     private func rebuildLineRanges(for text: String) {
-        let nsText = text as NSString
-        var ranges: [NSRange] = []
-        ranges.reserveCapacity(nsText.length / 32 + 1)
-
-        var searchRange = NSRange(location: 0, length: nsText.length)
-        var lineStart = 0
-        while searchRange.location < nsText.length {
-            let newline = nsText.range(of: "\n", options: [], range: searchRange)
-            guard newline.location != NSNotFound else { break }
-            ranges.append(NSRange(location: lineStart, length: newline.location - lineStart + 1))
-            lineStart = newline.location + 1
-            searchRange = NSRange(location: lineStart, length: nsText.length - lineStart)
+        guard !text.isEmpty else {
+            lineRanges = []
+            return
         }
-        if lineStart <= nsText.length, nsText.length > 0 {
-            ranges.append(NSRange(location: lineStart, length: nsText.length - lineStart))
+        var ranges: [NSRange] = []
+        ranges.reserveCapacity(text.utf8.count / 32 + 1)
+
+        var lineStart = 0
+        var offset = 0
+        let scannedUTF8: Bool = text.utf8.withContiguousStorageIfAvailable { bytes in
+            var i = 0
+            let count = bytes.count
+            while i < count {
+                let b = bytes[i]
+                if b < 0x80 {
+                    if b == 0x0A {
+                        ranges.append(NSRange(location: lineStart, length: offset - lineStart + 1))
+                        lineStart = offset + 1
+                    }
+                    offset += 1
+                    i += 1
+                } else if (b & 0xE0) == 0xC0 {
+                    offset += 1
+                    i += 2
+                } else if (b & 0xF0) == 0xE0 {
+                    offset += 1
+                    i += 3
+                } else {
+                    // 4-byte UTF-8 标量对应 UTF-16 代理对（2 code units）
+                    offset += 2
+                    i += 4
+                }
+            }
+            return true
+        } ?? false
+
+        if !scannedUTF8 {
+            for unit in text.utf16 {
+                if unit == 0x000A {
+                    ranges.append(NSRange(location: lineStart, length: offset - lineStart + 1))
+                    lineStart = offset + 1
+                }
+                offset += 1
+            }
+        }
+        let totalLength = offset
+        if lineStart <= totalLength {
+            ranges.append(NSRange(location: lineStart, length: totalLength - lineStart))
         }
         lineRanges = ranges
     }

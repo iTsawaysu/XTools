@@ -37,6 +37,12 @@ struct ImageImportOverview: Sendable {
     let previewData: Data
 }
 
+/// 直出 `CGImage` 的导入概览：免去中间 PNG 编码与主线程 PNG 解码往返。
+struct ImageDirectImportOverview: Sendable {
+    let metadata: ImageMetadata
+    let previewImage: CGImage
+}
+
 /// 批量保存的候选条目：转换输出已落盘临时目录，保存时按需读取后写入。
 struct BatchConversionSaveCandidate: Sendable {
     let basename: String
@@ -261,6 +267,54 @@ struct ImageWorkflowFileReader: Sendable {
 
 struct ImageWorkflowFileWriter: Sendable {
     var writeHandler: (@Sendable (Data, URL) throws -> Void)? = nil
+
+    var usesDefaultFileSystem: Bool { writeHandler == nil }
+
+    /// 当使用默认本地文件系统写入器且同卷支持 APFS 写时复制克隆时，直接从已打开的
+    /// 只读文件描述符执行零拷贝 `fclonefileat`（兼顾防 unlink 竞态与冲突检测）。
+    /// 返回 `true` 表示已完成克隆；返回 `false` 表示当前卷或配置不支持克隆，由调用方回退读写。
+    func cloneFromFileDescriptor(
+        _ sourceDescriptor: Int32,
+        to url: URL,
+        replacingExisting: Bool = true
+    ) throws -> Bool {
+        guard writeHandler == nil, sourceDescriptor >= 0 else { return false }
+        try Task.checkCancellation()
+
+        if !replacingExisting {
+            let status = url.withUnsafeFileSystemRepresentation { destination -> Int32 in
+                guard let destination else { return EINVAL }
+                return fclonefileat(sourceDescriptor, AT_FDCWD, destination, 0) == 0 ? 0 : errno
+            }
+            if status == 0 { return true }
+            // 仅将 EEXIST 上抛驱动批量保存自动重命名（" 2"、" 3"…）；EPERM/ENOTSUP/EXDEV 等
+            // 统一返回 false 回退至常规 write（真实权限不足或磁盘满仍由 write 精准上报）。
+            if status == EEXIST {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(status))
+            }
+            return false
+        }
+
+        let staged = url.deletingLastPathComponent()
+            .appendingPathComponent(".xtools-clone-\(UUID().uuidString)")
+        let cloneStatus = staged.withUnsafeFileSystemRepresentation { destination -> Int32 in
+            guard let destination else { return EINVAL }
+            return fclonefileat(sourceDescriptor, AT_FDCWD, destination, 0) == 0 ? 0 : errno
+        }
+        guard cloneStatus == 0 else {
+            return false
+        }
+        defer { try? FileManager.default.removeItem(at: staged) }
+        try Task.checkCancellation()
+        let renameStatus = staged.withUnsafeFileSystemRepresentation { source in
+            url.withUnsafeFileSystemRepresentation { destination -> Int32 in
+                guard let source, let destination else { return EINVAL }
+                return rename(source, destination) == 0 ? 0 : errno
+            }
+        }
+        if renameStatus == 0 { return true }
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(renameStatus))
+    }
 
     func write(_ data: Data, to url: URL, replacingExisting: Bool = true) throws {
         if let writeHandler {

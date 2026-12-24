@@ -6,7 +6,39 @@ struct IndexEmojiCollectionSnapshot: Equatable {
     struct Item: Equatable, Identifiable {
         let id: String
         let glyph: String
-        let helpText: String
+        private let entry: EmojiEntry?
+        private let explicitHelpText: String?
+
+        /// 仅在可见格渲染或悬停展示 tooltip 时按需格式化，避免切分类/肤色时
+        /// 为全部上千个不可见项预先拼接 `U+%04X` 与争用缓存锁。
+        var helpText: String {
+            explicitHelpText ?? entry?.helpText(for: glyph) ?? ""
+        }
+
+        init(id: String, glyph: String, helpText: String) {
+            self.id = id
+            self.glyph = glyph
+            self.entry = nil
+            self.explicitHelpText = helpText
+        }
+
+        init(id: String, glyph: String, entry: EmojiEntry) {
+            self.id = id
+            self.glyph = glyph
+            self.entry = entry
+            self.explicitHelpText = nil
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            guard lhs.id == rhs.id && lhs.glyph == rhs.glyph else { return false }
+            if let lExplicit = lhs.explicitHelpText, let rExplicit = rhs.explicitHelpText {
+                return lExplicit == rExplicit
+            }
+            if let lEntry = lhs.entry, let rEntry = rhs.entry {
+                return lEntry.base == rEntry.base && lEntry.name == rEntry.name
+            }
+            return lhs.helpText == rhs.helpText
+        }
     }
 
     struct Section: Equatable, Identifiable {
@@ -35,7 +67,7 @@ struct IndexEmojiCollectionSnapshot: Equatable {
                     return Item(
                         id: entry.base,
                         glyph: glyph,
-                        helpText: entry.helpText(for: glyph)
+                        entry: entry
                     )
                 }
             )
@@ -57,7 +89,7 @@ struct IndexEmojiCollectionSnapshot: Equatable {
                             return Item(
                                 id: "\(section.name)/\(subsection.name)/\(index)/\(entry.base)",
                                 glyph: glyph,
-                                helpText: entry.helpText(for: glyph)
+                                entry: entry
                             )
                         }
                     )
@@ -96,6 +128,7 @@ final class IndexEmojiCollectionView: NSScrollView {
         private var currentSnapshot: IndexEmojiCollectionSnapshot?
         private var lastScrollResetIdentity: String?
         private var hoveredIndexPath: IndexPath?
+        private let items = NSHashTable<IndexEmojiCollectionItem>.weakObjects()
         private let buttons = NSHashTable<IndexEmojiCollectionButton>.weakObjects()
         private var reduceMotion = false
         private var isLive = true
@@ -107,6 +140,8 @@ final class IndexEmojiCollectionView: NSScrollView {
         private var lastViewportWidth: CGFloat = 0
         private var lastViewportHeight: CGFloat = 0
         private var isRefreshingLayout = false
+        private var isLiveScrolling = false
+        private nonisolated(unsafe) var liveScrollObservers: [any NSObjectProtocol] = []
 
         init(
             onCopy: @escaping @MainActor (String) -> Void,
@@ -118,7 +153,14 @@ final class IndexEmojiCollectionView: NSScrollView {
             self.pointerLocationProvider = pointerLocationProvider
             super.init()
             collectionView.onPointerLocationChange = { [weak self] point in
-                self?.updatePointerLocation(point, animated: true)
+                guard let self, !self.isLiveScrolling else { return }
+                self.updatePointerLocation(point, animated: true)
+            }
+        }
+
+        deinit {
+            for observer in liveScrollObservers {
+                NotificationCenter.default.removeObserver(observer)
             }
         }
 
@@ -161,8 +203,30 @@ final class IndexEmojiCollectionView: NSScrollView {
                 self.reconcilePointerLocation(animated: false)
             }
             scrollView.onViewportBoundsChange = { [weak self] in
-                self?.reconcilePointerLocation(animated: true)
+                guard let self, !self.isLiveScrolling else { return }
+                self.reconcilePointerLocation(animated: true)
             }
+            let center = NotificationCenter.default
+            liveScrollObservers.append(center.addObserver(
+                forName: NSScrollView.willStartLiveScrollNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isLiveScrolling = true
+                    self?.setHoveredIndexPath(nil, animated: false)
+                }
+            })
+            liveScrollObservers.append(center.addObserver(
+                forName: NSScrollView.didEndLiveScrollNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isLiveScrolling = false
+                    self?.reconcilePointerLocation(animated: false)
+                }
+            })
 
             return scrollView
         }
@@ -191,14 +255,32 @@ final class IndexEmojiCollectionView: NSScrollView {
             configureLayout(for: snapshot)
 
             if liveChanged && !isLive {
+                // 惯性滚动中途切走页面可能收不到 didEndLiveScrollNotification，停靠时一并复位。
+                isLiveScrolling = false
                 // reloadData 可能让正在退场的按钮留到下一帧，停靠时同步停用它们。
                 for button in buttons.allObjects { button.park() }
             }
-            // 停靠时按钮已经同步停用，保留退场中的网格和滚动位置。
-            if changed || (isLive && (motionChanged || liveChanged)) {
+            // 仅在快照内容真正变化时全量 reloadData；切回停靠页或切换 reduceMotion
+            // 时同步恢复全部已挂载项（涵盖可见项与 preparedContentRect 屏幕外预渲染项），
+            // 避免屏幕外预渲染按钮在滑入视口后残留 park() 停用状态。
+            if changed {
                 collectionView.reloadData()
                 collectionView.collectionViewLayout?.invalidateLayout()
                 needsLayoutRefresh = true
+            } else if isLive && (motionChanged || liveChanged) {
+                for item in items.allObjects {
+                    guard let path = collectionView.indexPath(for: item),
+                          let model = currentSnapshot?.sections[safe: path.section]?.items[safe: path.item] else {
+                        continue
+                    }
+                    item.configure(
+                        model: model,
+                        isHovering: hoveredIndexPath == path,
+                        reduceMotion: reduceMotion,
+                        isLive: isLive,
+                        onCopy: self.onCopy
+                    )
+                }
             }
             resizeCollectionView(in: scrollView)
             if shouldResetScroll, scrollView.contentView.bounds.minY > 0 {
@@ -314,6 +396,7 @@ final class IndexEmojiCollectionView: NSScrollView {
                 withIdentifier: IndexEmojiCollectionItem.identifier,
                 for: indexPath
             ) as! IndexEmojiCollectionItem
+            items.add(item)
             buttons.add(item.emojiButton)
             if let model = currentSnapshot?.sections[safe: indexPath.section]?.items[safe: indexPath.item] {
                 item.configure(
@@ -505,9 +588,23 @@ private final class IndexEmojiCollectionItem: NSCollectionViewItem {
 
 @MainActor
 private final class IndexEmojiCollectionButton: NSButton {
+    private static let smoothTimingFunction: CAMediaTimingFunction = {
+        let smooth = ToolMotion.Curve.standardControlPoints
+        return CAMediaTimingFunction(
+            controlPoints: Float(smooth.x1), Float(smooth.y1), Float(smooth.x2), Float(smooth.y2)
+        )
+    }()
+
+    private struct VisualState: Equatable {
+        let isHighlighted: Bool
+        let isHovering: Bool
+        let appearanceName: NSAppearance.Name
+    }
+
     private(set) var isHovering = false
     private var reduceMotion = false
     private var onCopy: (@MainActor (String) -> Void)?
+    private var appliedVisualState: VisualState?
 
     override var isHighlighted: Bool {
         didSet {
@@ -585,6 +682,7 @@ private final class IndexEmojiCollectionButton: NSButton {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        appliedVisualState = nil
         updateAppearance(animated: false)
     }
 
@@ -599,16 +697,18 @@ private final class IndexEmojiCollectionButton: NSButton {
     }
 
     private func updateAppearance(animated: Bool) {
+        let state = VisualState(
+            isHighlighted: isHighlighted,
+            isHovering: isHovering,
+            appearanceName: effectiveAppearance.name
+        )
+        guard appliedVisualState != state else { return }
+        appliedVisualState = state
+
         let shouldAnimate = animated && !reduceMotion
         CATransaction.begin()
         CATransaction.setAnimationDuration(shouldAnimate ? ToolMotion.Duration.micro : 0)
-        // 与 ToolMotion.Curve.standard 同一条曲线（经 AppKit 桥）。
-        let smooth = ToolMotion.Curve.standardControlPoints
-        CATransaction.setAnimationTimingFunction(
-            CAMediaTimingFunction(
-                controlPoints: Float(smooth.x1), Float(smooth.y1), Float(smooth.x2), Float(smooth.y2)
-            )
-        )
+        CATransaction.setAnimationTimingFunction(Self.smoothTimingFunction)
         let fillColor: NSColor = isHighlighted ? ToolPalette.activeFill : (
             isHovering ? ToolPalette.hoverFill : .clear
         )

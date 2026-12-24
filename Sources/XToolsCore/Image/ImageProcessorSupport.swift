@@ -277,6 +277,14 @@ extension ImageProcessor {
         }
 
         let stripHeight = min(64, height)
+
+        // 16-bit 整数 RGBA/ARGB 非 mask 图像：直接零拷贝扫描 dataProvider 的 alpha 通道，
+        // 避免每 64 行触发一次同步 Metal CIContext 回读。经实机验证，Core Image .A8 量化
+        // 与 round(alpha / 65535.0 * 255.0) == 255（即 alpha >= 65407）逐值等价。
+        if let directResult = try directScan16BitAlpha(for: image, width: width, height: height, stripHeight: stripHeight) {
+            return directResult
+        }
+
         var alpha = [UInt8](repeating: 0, count: width * stripHeight)
         return try alpha.withUnsafeMutableBytes { buffer in
             guard let pixels = buffer.baseAddress else { return .unknown }
@@ -312,6 +320,80 @@ extension ImageProcessor {
                 // 首字节为 255 且相邻字节全部相等，即整块不透明。
                 if buffer[0] != 255 || memcmp(pixels, pixels.advanced(by: 1), width * rows - 1) != 0 {
                     return .transparent
+                }
+            }
+            return .opaque
+        }
+    }
+
+    /// 16-bit 整数 RGBA/ARGB 零拷贝直读：仅处理小端标准布局（macOS ImageIO 解码 16-bit PNG/TIFF
+    /// 的默认格式，与 Core Image `.A8` 量化阈值 65407 逐值完全一致），大端或非常规布局返回 `nil`
+    /// 回退至 `CIContext` `.A8`。
+    private static func directScan16BitAlpha(
+        for image: CGImage,
+        width: Int,
+        height: Int,
+        stripHeight: Int
+    ) throws -> ImageTransparencyState? {
+        guard image.bitsPerComponent == 16,
+              image.bitsPerPixel == 64,
+              !image.isMask,
+              image.decode == nil,
+              !image.bitmapInfo.contains(.floatComponents),
+              image.byteOrderInfo == .order16Little else {
+            return nil
+        }
+
+        let alphaChannelIndex: Int
+        switch image.alphaInfo {
+        case .premultipliedLast, .last:
+            alphaChannelIndex = 3
+        case .premultipliedFirst, .first:
+            alphaChannelIndex = 0
+        default:
+            return nil
+        }
+
+        let (rowByteWidth, rowWidthOverflow) = width.multipliedReportingOverflow(by: 8)
+        let bytesPerRow = image.bytesPerRow
+        guard !rowWidthOverflow, bytesPerRow >= rowByteWidth else {
+            return nil
+        }
+        let (lastRowOffset, lastRowOverflow) = (height - 1).multipliedReportingOverflow(by: bytesPerRow)
+        guard !lastRowOverflow else {
+            return nil
+        }
+
+        guard let cfData = image.dataProvider?.data else {
+            return nil
+        }
+
+        // 显式延长 cfData 生命周期覆盖整个裸指针读取循环，避免 Release ARC 缩短生命周期引发 UAF。
+        return try withExtendedLifetime(cfData) { () throws -> ImageTransparencyState? in
+            guard let basePtr = CFDataGetBytePtr(cfData) else {
+                return nil
+            }
+            let totalBytes = CFDataGetLength(cfData)
+            guard totalBytes >= rowByteWidth,
+                  lastRowOffset <= totalBytes - rowByteWidth else {
+                return nil
+            }
+
+            // Core Image .A8 精确不透明阈值：round(65407 / 65535 * 255) == 255，65406 -> 254。
+            let opaqueThreshold: UInt16 = 65_407
+            let alphaByteOffset = alphaChannelIndex * 2
+
+            for y in 0..<height {
+                if y % stripHeight == 0 {
+                    try checkCancellation()
+                }
+                var cursor = basePtr.advanced(by: y * bytesPerRow + alphaByteOffset)
+                for _ in 0..<width {
+                    let sample = UInt16(cursor[0]) | (UInt16(cursor[1]) << 8)
+                    if sample < opaqueThreshold {
+                        return .transparent
+                    }
+                    cursor = cursor.advanced(by: 8)
                 }
             }
             return .opaque

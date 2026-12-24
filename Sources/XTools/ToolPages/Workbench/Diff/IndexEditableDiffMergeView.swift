@@ -1002,20 +1002,23 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             applyDecorations(to: rightTextView, lineDecorations: decorations.right, syntax: currentSyntax, foldPlaceholders: rightFoldPlaceholders)
             leftLineNumberView?.lineStatuses = decorations.left.mapValues(\.status)
             rightLineNumberView?.lineStatuses = decorations.right.mapValues(\.status)
-            leftLineNumberView?.customLineNumbers = Dictionary(
-                currentRows.compactMap { row in
-                    guard let cell = row.left, let visualLine = cell.lineNumber else { return nil }
-                    return (visualLine, cell.originalLineNumber)
-                },
-                uniquingKeysWith: { first, _ in first }
-            )
-            rightLineNumberView?.customLineNumbers = Dictionary(
-                currentRows.compactMap { row in
-                    guard let cell = row.right, let visualLine = cell.lineNumber else { return nil }
-                    return (visualLine, cell.originalLineNumber)
-                },
-                uniquingKeysWith: { first, _ in first }
-            )
+            // 仅记录与视觉行号不同的自定义行号（折叠占位符或折叠偏移行），未折叠时保持空字典避免 O(N) 哈希表构建。
+            var leftCustom: [Int: Int?] = [:]
+            var rightCustom: [Int: Int?] = [:]
+            for row in currentRows {
+                if let cell = row.left, let visualLine = cell.lineNumber, cell.originalLineNumber != visualLine {
+                    if leftCustom[visualLine] == nil {
+                        leftCustom[visualLine] = cell.originalLineNumber
+                    }
+                }
+                if let cell = row.right, let visualLine = cell.lineNumber, cell.originalLineNumber != visualLine {
+                    if rightCustom[visualLine] == nil {
+                        rightCustom[visualLine] = cell.originalLineNumber
+                    }
+                }
+            }
+            leftLineNumberView?.customLineNumbers = leftCustom
+            rightLineNumberView?.customLineNumbers = rightCustom
         }
 
         private func clearDecorations() {
@@ -1168,10 +1171,17 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
         }
 
         @objc private func viewportDidChange(_ notification: Notification) {
-            refreshEditorLayout()
             refreshViewportDecorations()
             leftLineNumberView?.needsDisplay = true
             rightLineNumberView?.needsDisplay = true
+            // 仅当滚动触达未排版区域导致真实内容高度变化超过 0.5pt 时才触发整页几何同步，
+            // 避免每帧滚动重复执行 4 次几何同步与 2 次全视口装饰刷新。
+            if let hostView, !isRefreshingLayout {
+                let measured = max(measuredHeight(for: leftTextView), measuredHeight(for: rightTextView))
+                if abs(measured - hostView.contentHeight) > 0.5 {
+                    refreshEditorLayout()
+                }
+            }
         }
 
         private func viewportRect(for textView: NSTextView) -> NSRect {

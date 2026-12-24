@@ -205,7 +205,7 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
 
     private func reapplyHighlightsForViewportIfNeeded() {
         let current = appliedHighlights
-        guard var target = current,
+        guard let target = current,
               target.styledRanges.count > IndexTextAreaTemporaryHighlightRenderer.viewportCullingThreshold else {
             return
         }

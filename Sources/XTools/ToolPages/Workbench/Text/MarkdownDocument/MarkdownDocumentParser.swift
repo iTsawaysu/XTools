@@ -161,12 +161,70 @@ private typealias UnsafeNode = UnsafeMutablePointer<cmark_node>
 private extension UnsafeNode {
     /// 未知类型字符串返回 nil 并跳过节点：cmark 升级后新增节点类型时，
     /// 预览允许丢失该节点，不允许崩溃。
+    /// 直接按 cmark 静态 C 字符串指针首字节分流 + `strcmp` 匹配，避免为每个 AST
+    /// 节点构造临时 Swift `String` 进行 `NodeType(rawValue:)` 哈希/逐字比较。
     var knownNodeType: NodeType? {
-        guard let nodeType = NodeType(rawValue: nodeTypeString) else {
+        guard let cstr = cmark_node_get_type_string(self) else {
+            return nil
+        }
+        let resolved: NodeType?
+        switch UInt8(bitPattern: cstr[0]) {
+        case UInt8(ascii: "t"):
+            if strcmp(cstr, "text") == 0 { resolved = .text }
+            else if strcmp(cstr, "thematic_break") == 0 { resolved = .thematicBreak }
+            else if strcmp(cstr, "table") == 0 { resolved = .table }
+            else if strcmp(cstr, "table_header") == 0 { resolved = .tableHead }
+            else if strcmp(cstr, "table_row") == 0 { resolved = .tableRow }
+            else if strcmp(cstr, "table_cell") == 0 { resolved = .tableCell }
+            else if strcmp(cstr, "tasklist") == 0 { resolved = .taskListItem }
+            else { resolved = nil }
+        case UInt8(ascii: "p"):
+            resolved = strcmp(cstr, "paragraph") == 0 ? .paragraph : nil
+        case UInt8(ascii: "s"):
+            if strcmp(cstr, "softbreak") == 0 { resolved = .softBreak }
+            else if strcmp(cstr, "strong") == 0 { resolved = .strong }
+            else if strcmp(cstr, "strikethrough") == 0 { resolved = .strikethrough }
+            else { resolved = nil }
+        case UInt8(ascii: "l"):
+            if strcmp(cstr, "list") == 0 { resolved = .list }
+            else if strcmp(cstr, "link") == 0 { resolved = .link }
+            else if strcmp(cstr, "linebreak") == 0 { resolved = .lineBreak }
+            else { resolved = nil }
+        case UInt8(ascii: "i"):
+            if strcmp(cstr, "item") == 0 { resolved = .item }
+            else if strcmp(cstr, "image") == 0 { resolved = .image }
+            else { resolved = nil }
+        case UInt8(ascii: "h"):
+            if strcmp(cstr, "heading") == 0 { resolved = .heading }
+            else if strcmp(cstr, "html_inline") == 0 { resolved = .html }
+            else if strcmp(cstr, "html_block") == 0 { resolved = .htmlBlock }
+            else { resolved = nil }
+        case UInt8(ascii: "c"):
+            if strcmp(cstr, "code") == 0 { resolved = .code }
+            else if strcmp(cstr, "code_block") == 0 { resolved = .codeBlock }
+            else if strcmp(cstr, "custom_block") == 0 { resolved = .customBlock }
+            else if strcmp(cstr, "custom_inline") == 0 { resolved = .customInline }
+            else { resolved = nil }
+        case UInt8(ascii: "e"):
+            resolved = strcmp(cstr, "emph") == 0 ? .emphasis : nil
+        case UInt8(ascii: "b"):
+            resolved = strcmp(cstr, "block_quote") == 0 ? .blockquote : nil
+        case UInt8(ascii: "d"):
+            resolved = strcmp(cstr, "document") == 0 ? .document : nil
+        case UInt8(ascii: "a"):
+            resolved = strcmp(cstr, "attribute") == 0 ? .inlineAttributes : nil
+        case UInt8(ascii: "N"):
+            resolved = strcmp(cstr, "NONE") == 0 ? NodeType.none : nil
+        case UInt8(ascii: "<"):
+            resolved = strcmp(cstr, "<unknown>") == 0 ? .unknown : nil
+        default:
+            resolved = nil
+        }
+        guard let resolved else {
             assertionFailure("Unknown node type '\(nodeTypeString)' found.")
             return nil
         }
-        return nodeType
+        return resolved
     }
 
     var nodeTypeString: String {
@@ -226,6 +284,8 @@ private extension UnsafeNode {
         }
     }
 
+    private static let gfmExtensionNames = ["autolink", "strikethrough", "tagfilter", "tasklist", "table"]
+
     static func parseMarkdown<ResultType>(
         _ markdown: String,
         body: (UnsafeNode) throws -> ResultType
@@ -235,16 +295,22 @@ private extension UnsafeNode {
         let parser = cmark_parser_new(CMARK_OPT_DEFAULT)
         defer { cmark_parser_free(parser) }
 
-        let extensionNames: Set<String> = ["autolink", "strikethrough", "tagfilter", "tasklist", "table"]
-
-        for extensionName in extensionNames {
+        for extensionName in gfmExtensionNames {
             guard let syntaxExtension = cmark_find_syntax_extension(extensionName) else {
                 continue
             }
             cmark_parser_attach_syntax_extension(parser, syntaxExtension)
         }
 
-        cmark_parser_feed(parser, markdown, markdown.utf8.count)
+        var mutableMarkdown = markdown
+        mutableMarkdown.withUTF8 { bytes in
+            guard !bytes.isEmpty else { return }
+            bytes.withMemoryRebound(to: CChar.self) { chars in
+                if let base = chars.baseAddress {
+                    cmark_parser_feed(parser, base, bytes.count)
+                }
+            }
+        }
 
         guard let document = cmark_parser_finish(parser) else {
             return nil

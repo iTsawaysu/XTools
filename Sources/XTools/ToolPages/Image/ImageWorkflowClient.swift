@@ -74,6 +74,53 @@ struct ImageWorkflowClient {
         return ImageImportOverview(metadata: selection.metadata, previewData: selection.previewData)
     }
 
+    /// 直出 `CGImage` 的单遍导入入口：免去二次 `CGImageSource` 构造以及 PNG 编解码往返。
+    nonisolated func prepareDirectImportOverview(
+        from url: URL,
+        allowedContentTypes: [UTType],
+        maxPreviewPixelLength: Int = 1024
+    ) throws -> ImageDirectImportOverview {
+        try Task.checkCancellation()
+        do {
+            let accessedSecurityScope = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessedSecurityScope { url.stopAccessingSecurityScopedResource() }
+            }
+            guard try reader.isRegularFile(at: url) else {
+                throw ImageWorkflowFailure.notRegularFile
+            }
+            if let byteCount = try reader.byteCount(for: url) {
+                try ImageProcessingBudget.validateInputByteCount(byteCount)
+            }
+            let data = try reader.readData(from: url)
+            try ImageProcessingBudget.validateInputByteCount(data.count)
+            let filenameExtension = url.pathExtension
+            let inspected = try ImageProcessor.inspectAndPreviewCGImage(
+                data: data,
+                filenameExtension: filenameExtension,
+                maxPreviewPixelLength: maxPreviewPixelLength
+            )
+            guard let format = inspected.metadata.format,
+                  let actualContentType = UTType(format.utTypeIdentifier),
+                  allowedContentTypes.contains(where: { actualContentType.conforms(to: $0) }) else {
+                throw ImageWorkflowFailure.unsupportedInputType
+            }
+            try Task.checkCancellation()
+            return ImageDirectImportOverview(
+                metadata: inspected.metadata,
+                previewImage: inspected.previewImage
+            )
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let failure as ImageWorkflowFailure {
+            throw failure
+        } catch let processorError as ImageProcessorError {
+            throw processorError
+        } catch {
+            throw ImageWorkflowFailure.readFailed
+        }
+    }
+
     nonisolated private func prepareSelectionData(
         from url: URL,
         allowedContentTypes: [UTType]
@@ -185,18 +232,42 @@ struct ImageWorkflowClient {
         ))
         guard snapshot.isOpen else { throw ImageWorkflowFailure.saveFailed }
         defer { snapshot.close() }
-        return try await save(
-            data: { try snapshot.readData() },
-            defaultFilename: "\(defaultBasename).\(format.fileExtension)",
-            allowedContentTypes: [Self.utType(for: format)]
-        )
+        guard !Task.isCancelled,
+              let url = try await dialog.selectSaveURL(
+                defaultFilename: "\(defaultBasename).\(format.fileExtension)",
+                allowedContentTypes: [Self.utType(for: format)]
+              ), !Task.isCancelled else {
+            return false
+        }
+        let writer = self.writer
+        let work = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            if let fd = snapshot.fileDescriptor,
+               try writer.cloneFromFileDescriptor(fd, to: url, replacingExisting: true) {
+                return
+            }
+            let bytes = try snapshot.readData()
+            try Task.checkCancellation()
+            try writer.write(bytes, to: url)
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await work.value
+            } onCancel: {
+                work.cancel()
+            }
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            throw ImageWorkflowFailure.normalizedSaveFailure(error)
+        }
     }
 
-    /// 批量保存转换结果：先固定临时文件，再选目录逐张读取并写入
+    /// 批量保存转换结果：先固定临时文件，再选目录逐张克隆或写入
     /// `原名(去扩展).目标扩展`，目录内同名冲突自动追加 " 2"、" 3"…（含本批
     /// 已写入的文件），不覆盖；读取与写入失败均按该张失败计，沿用
-    /// partialSaveFailed 语义。临时文件由批量会话写出，不走输入预算的
-    /// reader 管线（输出可能合理地超过输入预算）。
+    /// partialSaveFailed 语义。同卷默认文件系统优先走 APFS `fclonefileat` 零拷贝克隆。
     func saveConvertedImages(_ candidates: [BatchConversionSaveCandidate]) async throws -> Bool {
         guard !Task.isCancelled else { return false }
         // Pin session-owned local spool inodes before the first suspension:
@@ -206,14 +277,7 @@ struct ImageWorkflowClient {
 
         let result: Result<Bool, Error>
         do {
-            result = .success(try await saveAll(
-                snapshots,
-                prompt: "保存",
-                message: "已转换的 \(candidates.count) 张图片将保存到所选文件夹"
-            ) { snapshot in
-                let stem = snapshot.candidate.basename.isEmpty ? "converted" : snapshot.candidate.basename
-                return (try snapshot.readData(), "\(stem).\(snapshot.candidate.format.fileExtension)")
-            })
+            result = .success(try await saveConvertedSnapshots(snapshots))
         } catch {
             result = .failure(error)
         }
@@ -221,6 +285,93 @@ struct ImageWorkflowClient {
         // writes and closes never overlap, and no output bytes remain resident.
         await Task.detached { snapshots.forEach { $0.close() } }.value
         return try result.get()
+    }
+
+    private func saveConvertedSnapshots(_ snapshots: [ConvertedImageSaveSnapshot]) async throws -> Bool {
+        guard !Task.isCancelled,
+              let directory = try await dialog.selectDirectory(
+                prompt: "保存",
+                message: "已转换的 \(snapshots.count) 张图片将保存到所选文件夹"
+              ),
+              !Task.isCancelled else {
+            return false
+        }
+
+        let writer = self.writer
+        let work = Task.detached(priority: .userInitiated) {
+            var savedCount = 0
+            var reservedFilenames: Set<String> = []
+            do {
+                for snapshot in snapshots {
+                    try Task.checkCancellation()
+                    let stem = snapshot.candidate.basename.isEmpty ? "converted" : snapshot.candidate.basename
+                    let filename = "\(stem).\(snapshot.candidate.format.fileExtension)"
+                    try Self.writeUniqueConvertedSnapshot(
+                        snapshot,
+                        filename: filename,
+                        in: directory,
+                        reservedFilenames: &reservedFilenames,
+                        writer: writer
+                    )
+                    savedCount += 1
+                }
+            } catch {
+                if savedCount > 0 {
+                    throw ImageWorkflowFailure.partialSaveFailed(savedCount: savedCount, totalCount: snapshots.count)
+                }
+                if error is CancellationError { throw error }
+                throw ImageWorkflowFailure.normalizedSaveFailure(error)
+            }
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await work.value
+            } onCancel: {
+                work.cancel()
+            }
+            return true
+        } catch is CancellationError {
+            return false
+        }
+    }
+
+    nonisolated private static func writeUniqueConvertedSnapshot(
+        _ snapshot: ConvertedImageSaveSnapshot,
+        filename: String,
+        in directory: URL,
+        reservedFilenames: inout Set<String>,
+        writer: ImageWorkflowFileWriter
+    ) throws {
+        if writer.usesDefaultFileSystem, let fd = snapshot.fileDescriptor {
+            let name = filename as NSString
+            var index = 1
+            while true {
+                try Task.checkCancellation()
+                let candidate = index == 1 ? filename : "\(name.deletingPathExtension) \(index).\(name.pathExtension)"
+                index += 1
+                let url = directory.appendingPathComponent(candidate)
+                guard !reservedFilenames.contains(candidate),
+                      !FileManager.default.fileExists(atPath: url.path) else { continue }
+                do {
+                    if try writer.cloneFromFileDescriptor(fd, to: url, replacingExisting: false) {
+                        reservedFilenames.insert(candidate)
+                        return
+                    }
+                    break
+                } catch let error as NSError where isDestinationCollision(error) {
+                    continue
+                }
+            }
+        }
+        let data = try snapshot.readData()
+        try Task.checkCancellation()
+        try writeUniqueConvertedImage(
+            data,
+            filename: filename,
+            in: directory,
+            reservedFilenames: &reservedFilenames,
+            writer: writer
+        )
     }
 
     /// 查重含目录内既有文件与本批已占用的名字（写入可能经缓冲 seam，
@@ -386,6 +537,7 @@ private final class ConvertedImageSaveSnapshot: @unchecked Sendable {
     let candidate: BatchConversionSaveCandidate
     private var handle: FileHandle?
     var isOpen: Bool { handle != nil }
+    var fileDescriptor: Int32? { handle?.fileDescriptor }
 
     init(_ candidate: BatchConversionSaveCandidate) {
         self.candidate = candidate

@@ -56,20 +56,43 @@ struct StructuredTextResourceError: FormatDiagnosticProviding, Equatable {
 /// Checks the remaining byte budget before extending storage. Rejected output
 /// is never published, so copying/exporting can only see a complete result.
 struct StructuredTextOutput {
+    private static let cachedSpaces: [String] = (0...128).map { String(repeating: " ", count: $0) }
+
     let format: String
     private(set) var text = ""
     private(set) var byteCount = 0
+    private var opCount = 0
+
+    init(format: String, expectedCapacity: Int = 0) {
+        self.format = format
+        if expectedCapacity > 0 {
+            text.reserveCapacity(min(expectedCapacity, StructuredTextExecution.outputByteLimit))
+        }
+    }
 
     mutating func append(_ value: String) throws {
-        try StructuredTextExecution.checkCancellation()
-        try reserve(value.utf8.count)
+        let len = value.utf8.count
+        if (opCount & 63) == 0 || len >= 4096 {
+            try StructuredTextExecution.checkCancellation()
+        }
+        opCount &+= 1
+        try reserve(len)
         text += value
     }
 
     mutating func spaces(_ count: Int) throws {
-        try StructuredTextExecution.checkCancellation()
-        try reserve(max(0, count))
-        text += String(repeating: " ", count: max(0, count))
+        let clamped = max(0, count)
+        if (opCount & 63) == 0 {
+            try StructuredTextExecution.checkCancellation()
+        }
+        opCount &+= 1
+        guard clamped > 0 else { return }
+        try reserve(clamped)
+        if clamped < Self.cachedSpaces.count {
+            text += Self.cachedSpaces[clamped]
+        } else {
+            text += String(repeating: " ", count: clamped)
+        }
     }
 
     mutating func reserve(_ count: Int) throws {

@@ -14,6 +14,15 @@ final class HTMLToMarkdownDOMRenderer {
     private let cancellation: CancellationChecker
     private var warnings: [HTMLToMarkdownWarning] = []
     private var renderedTableCellCount = 0
+    private var cancellationCounter = 0
+
+    @inline(__always)
+    private func checkCancellationPeriodically() throws {
+        if (cancellationCounter & 255) == 0 {
+            try cancellation.check()
+        }
+        cancellationCounter &+= 1
+    }
 
     init(
         options: HTMLToMarkdownOptions,
@@ -43,8 +52,7 @@ final class HTMLToMarkdownDOMRenderer {
             let document = try SwiftSoup.parseHTML(trimmed, baseURI)
             try cancellation.check()
             let root: Node = document.body() ?? document
-            try validateRenderDepth(of: root)
-            try recordDroppedUnsafeElements(in: document)
+            try validateRenderDepthAndRecordUnsafe(root: root, document: document)
             let rendered = escapeLineStartMarkers(
                 in: try renderChildren(of: root, context: .normal)
             )
@@ -72,10 +80,24 @@ final class HTMLToMarkdownDOMRenderer {
         }
     }
 
-    private func validateRenderDepth(of root: Node) throws {
+    /// 单遍同时校验 `root` 渲染深度并采集全文档（含 `<head>`）中的不安全标签，
+    /// 避免先遍全树验深、再遍全树查 `script`/`style`/`template` 的重复遍历。
+    private func validateRenderDepthAndRecordUnsafe(root: Node, document: Document) throws {
+        var foundScript = false
+        var foundStyle = false
+        var foundTemplate = false
+
         var pending: [(node: Node, depth: Int)] = [(root, 0)]
         while let (node, depth) = pending.popLast() {
-            try cancellation.check()
+            try checkCancellationPeriodically()
+            if let element = node as? Element {
+                switch element.tagNameNormal() {
+                case "script": foundScript = true
+                case "style": foundStyle = true
+                case "template": foundTemplate = true
+                default: break
+                }
+            }
             let children = node.getChildNodes()
             guard children.isEmpty || depth <= Self.maximumRenderDepth else {
                 throw HTMLToMarkdownConversionError.domDepthExceeded(Self.maximumRenderDepth)
@@ -84,6 +106,31 @@ final class HTMLToMarkdownDOMRenderer {
                 pending.append((child, depth + 1))
             }
         }
+
+        // 若 `root` 为 `<body>` 且仍有未命中的不安全标签，仅扫描 `document` 中除 `root` 外的分支（如 `<head>`）。
+        if root !== document, !(foundScript && foundStyle && foundTemplate) {
+            var extra: [Node] = [document]
+            while let node = extra.popLast() {
+                try checkCancellationPeriodically()
+                if node === root { continue }
+                if let element = node as? Element {
+                    switch element.tagNameNormal() {
+                    case "script": foundScript = true
+                    case "style": foundStyle = true
+                    case "template": foundTemplate = true
+                    default: break
+                    }
+                    if foundScript && foundStyle && foundTemplate { break }
+                }
+                for child in node.getChildNodes() where child !== root {
+                    extra.append(child)
+                }
+            }
+        }
+
+        if foundScript { appendWarning(.droppedUnsafeElement("script")) }
+        if foundStyle { appendWarning(.droppedUnsafeElement("style")) }
+        if foundTemplate { appendWarning(.droppedUnsafeElement("template")) }
     }
 
     private func renderNode(_ node: Node, context: HTMLToMarkdownRenderContext) throws -> String {
@@ -95,7 +142,7 @@ final class HTMLToMarkdownDOMRenderer {
             return context == .preformatted ? data.getWholeData() : ""
         }
 
-        try cancellation.check()
+        try checkCancellationPeriodically()
 
         guard let element = node as? Element else {
             return try renderChildren(of: node, context: context)
@@ -163,7 +210,7 @@ final class HTMLToMarkdownDOMRenderer {
     private func renderChildren(of node: Node, context: HTMLToMarkdownRenderContext) throws -> String {
         var parts: [String] = []
         for child in node.getChildNodes() {
-            try cancellation.check()
+            try checkCancellationPeriodically()
             let rendered = try renderNode(child, context: context)
             guard !rendered.isEmpty else { continue }
             if context != .preformatted, let previous = parts.last,
@@ -219,9 +266,9 @@ final class HTMLToMarkdownDOMRenderer {
         }
 
         let collapsed = collapseWhitespaceRuns(text)
-        if collapsed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return collapsed.isEmpty ? "" : " "
-        }
+        // collapseWhitespaceRuns 已把所有连续空白折叠为单个 ASCII 空格，因此纯空白结果只可能是 "" 或 " "。
+        if collapsed.isEmpty { return "" }
+        if collapsed == " " { return " " }
 
         return escapeMarkdownText(collapsed, context: context)
     }
@@ -449,28 +496,29 @@ final class HTMLToMarkdownDOMRenderer {
     }
 
     private func tableRows(in table: Element) -> [Element] {
-        do {
-            // `select("tr")` 是递归匹配，会把嵌套表格里的行也算进来，导致内层行
-            // 既出现在外层单元格里、又作为独立行重复渲染，列数还会错乱。
-            // 只保留最近祖先正是这个 table 的行（按引用同一性比较，避免结构相同的
-            // 两张表被误判为同一张）。
-            return try table.select("tr").filter { row in
-                closestTable(ancestorOf: row) === table
-            }
-        } catch {
-            return []
+        // 直接按 DOM 前序收集属于当前 table 的 tr，遇到嵌套 table 立刻剪枝，
+        // 避免 `table.select("tr")` CSS 解析与对每行回溯祖先。
+        var rows: [Element] = []
+        var stack: [Element] = []
+        let initialChildren = table.children().array()
+        for child in initialChildren.reversed() {
+            stack.append(child)
         }
-    }
-
-    private func closestTable(ancestorOf element: Element) -> Element? {
-        var current = element.parent()
-        while let node = current {
-            if node.tagNameNormal() == "table" {
-                return node
+        while let element = stack.popLast() {
+            let tag = element.tagNameNormal()
+            if tag == "table" {
+                continue
             }
-            current = node.parent()
+            if tag == "tr" {
+                rows.append(element)
+                continue
+            }
+            let children = element.children().array()
+            for child in children.reversed() {
+                stack.append(child)
+            }
         }
-        return nil
+        return rows
     }
 
     private func tableCells(in row: Element) -> [Element] {
@@ -527,7 +575,7 @@ final class HTMLToMarkdownDOMRenderer {
     }
 
     private func block(_ markdown: String) -> String {
-        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = trimWhitespaceAndNewlinesFast(markdown)
         guard !trimmed.isEmpty else { return "" }
         return "\n\n\(trimmed)\n\n"
     }
@@ -553,83 +601,178 @@ final class HTMLToMarkdownDOMRenderer {
     }
 
     private func normalizeDocumentMarkdown(_ markdown: String) -> String {
-        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .components(separatedBy: "\n")
-        var normalized: [(line: String, protected: Bool)] = []
-        normalized.reserveCapacity(lines.count)
-        var fenceLength: Int?
-
-        for line in lines {
-            if let activeLength = fenceLength {
-                normalized.append((line, true))
-                if closingFenceLength(line) >= activeLength {
-                    fenceLength = nil
-                }
-                continue
-            }
-
-            if let openingLength = fenceLengthLineLength(line), openingLength >= 3 {
-                fenceLength = openingLength
-                normalized.append((line, true))
-            } else if line.contains("<br>"), fenceContent(in: line).trimmingCharacters(in: .whitespaces) == "<br>" {
-                // On its own line a bare tag becomes an HTML block in CommonMark.
-                normalized.append((line + "<!-- -->", false))
-            } else {
-                normalized.append((
-                    line.trimmingCharacters(in: .whitespaces).isEmpty ? "" : line,
-                    false
-                ))
-            }
-        }
+        guard !markdown.isEmpty else { return "" }
+        // 单遍 UTF-8 物理行切分（处理 \r\n、\r、\n），延迟写出上一行分隔符，
+        // 消除两次整串 replacingOccurrences 与 components(separatedBy:) 数组分配。
+        let utf8 = markdown.utf8
+        let endIdx = utf8.endIndex
+        var lineStart = utf8.startIndex
 
         var result = ""
-        result.reserveCapacity(markdown.utf8.count)
+        result.reserveCapacity(utf8.count)
+        var fenceLength: Int?
+        var hasPrev = false
+        var prevProtected = false
+        var prevEmpty = true
         var newlineRun = 0
-        for index in normalized.indices {
-            result.append(contentsOf: normalized[index].line)
-            guard index < normalized.index(before: normalized.endIndex) else { continue }
 
-            let preserveSeparator = normalized[index].protected
-            if preserveSeparator {
-                result.append("\n")
-                newlineRun = normalized[index + 1].protected ? 0 : 1
-            } else if !normalized[index].line.isEmpty {
-                result.append("\n")
-                newlineRun = 1
+        func emitLine(_ rawLine: Substring) {
+            let curLine: Substring
+            let curProtected: Bool
+            var appendCommentSuffix = false
+
+            if let activeLength = fenceLength {
+                curLine = rawLine
+                curProtected = true
+                if closingFenceLength(rawLine) >= activeLength {
+                    fenceLength = nil
+                }
+            } else if let openingLength = fenceLengthLineLength(rawLine), openingLength >= 3 {
+                fenceLength = openingLength
+                curLine = rawLine
+                curProtected = true
+            } else if containsLiteralBR(rawLine), isBareBRLine(rawLine) {
+                // On its own line a bare tag becomes an HTML block in CommonMark.
+                curLine = rawLine
+                appendCommentSuffix = true
+                curProtected = false
+            } else if isASCIIOrUnicodeWhitespaceOnly(rawLine) {
+                curLine = rawLine[rawLine.startIndex..<rawLine.startIndex]
+                curProtected = false
             } else {
-                newlineRun += 1
-                if newlineRun <= 2 {
+                curLine = rawLine
+                curProtected = false
+            }
+
+            if hasPrev {
+                if prevProtected {
                     result.append("\n")
+                    newlineRun = curProtected ? 0 : 1
+                } else if !prevEmpty {
+                    result.append("\n")
+                    newlineRun = 1
+                } else {
+                    newlineRun += 1
+                    if newlineRun <= 2 {
+                        result.append("\n")
+                    }
                 }
             }
+
+            if !curLine.isEmpty {
+                result.append(contentsOf: curLine)
+            }
+            if appendCommentSuffix {
+                result.append("<!-- -->")
+            }
+
+            hasPrev = true
+            prevProtected = curProtected
+            prevEmpty = curLine.isEmpty && !appendCommentSuffix
         }
 
-        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cursor = lineStart
+        while cursor < endIdx {
+            let b = utf8[cursor]
+            if b == 0x0A || b == 0x0D {
+                emitLine(markdown[lineStart..<cursor])
+                var next = utf8.index(after: cursor)
+                if b == 0x0D, next < endIdx, utf8[next] == 0x0A {
+                    next = utf8.index(after: next)
+                }
+                lineStart = next
+                cursor = next
+            } else {
+                cursor = utf8.index(after: cursor)
+            }
+        }
+        emitLine(markdown[lineStart..<endIdx])
+
+        return trimWhitespaceAndNewlinesFast(result)
     }
 
-    private func fenceLengthLineLength(_ line: String) -> Int? {
+    @inline(__always)
+    private func containsLiteralBR(_ line: Substring) -> Bool {
+        let utf8 = line.utf8
+        guard utf8.count >= 4 else { return false }
+        var i = utf8.startIndex
+        let limit = utf8.index(utf8.endIndex, offsetBy: -3)
+        while i < limit {
+            if utf8[i] == UInt8(ascii: "<") {
+                let i1 = utf8.index(after: i)
+                let i2 = utf8.index(after: i1)
+                let i3 = utf8.index(after: i2)
+                if utf8[i1] == UInt8(ascii: "b") && utf8[i2] == UInt8(ascii: "r") && utf8[i3] == UInt8(ascii: ">") {
+                    return true
+                }
+            }
+            i = utf8.index(after: i)
+        }
+        return false
+    }
+
+    private func isBareBRLine(_ line: Substring) -> Bool {
         let content = fenceContent(in: line)
-        guard content.first == "`" else { return nil }
-        let length = content.prefix { $0 == "`" }.count
+        let trimmed = content.trimmingCharacters(in: .whitespaces)
+        return trimmed == "<br>"
+    }
+
+    private func isASCIIOrUnicodeWhitespaceOnly(_ line: Substring) -> Bool {
+        for b in line.utf8 {
+            if b == 0x20 || b == 0x09 { continue }
+            if b < 0x80 { return false }
+            return line.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        return true
+    }
+
+    private func trimWhitespaceAndNewlinesFast(_ text: String) -> String {
+        let utf8 = text.utf8
+        guard let first = utf8.first, let last = utf8.last else { return "" }
+        let firstNonWS = first < 0x80 && first != 0x20 && !(first >= 0x09 && first <= 0x0D)
+        let lastNonWS = last < 0x80 && last != 0x20 && !(last >= 0x09 && last <= 0x0D)
+        if firstNonWS && lastNonWS { return text }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func fenceLengthLineLength<S: StringProtocol>(_ line: S) -> Int? {
+        let content = fenceContent(in: line)
+        guard content.utf8.first == UInt8(ascii: "`") else { return nil }
+        var length = 0
+        var idx = content.utf8.startIndex
+        let end = content.utf8.endIndex
+        while idx < end && content.utf8[idx] == UInt8(ascii: "`") {
+            length += 1
+            idx = content.utf8.index(after: idx)
+        }
         guard length >= 3 else { return nil }
-        let suffix = content.dropFirst(length)
-        guard !suffix.contains("`") else {
-            return nil
+        while idx < end {
+            if content.utf8[idx] == UInt8(ascii: "`") { return nil }
+            idx = content.utf8.index(after: idx)
         }
         return length
     }
 
-    private func closingFenceLength(_ line: String) -> Int {
+    private func closingFenceLength<S: StringProtocol>(_ line: S) -> Int {
         let content = fenceContent(in: line)
-        guard content.first == "`" else { return 0 }
-        let length = content.prefix { $0 == "`" }.count
-        guard content.dropFirst(length).allSatisfy({ $0 == " " || $0 == "\t" }) else { return 0 }
+        guard content.utf8.first == UInt8(ascii: "`") else { return 0 }
+        var length = 0
+        var idx = content.utf8.startIndex
+        let end = content.utf8.endIndex
+        while idx < end && content.utf8[idx] == UInt8(ascii: "`") {
+            length += 1
+            idx = content.utf8.index(after: idx)
+        }
+        while idx < end {
+            let b = content.utf8[idx]
+            if b != 0x20 && b != 0x09 { return 0 }
+            idx = content.utf8.index(after: idx)
+        }
         return length
     }
 
-    private func fenceContent(in line: String) -> Substring {
-        var content = line[...]
+    private func fenceContent<S: StringProtocol>(in line: S) -> Substring {
+        var content = Substring(line)
         while true {
             content = content.drop { $0 == " " || $0 == "\t" }
             if content.first == ">" {
@@ -706,6 +849,26 @@ final class HTMLToMarkdownDOMRenderer {
 
     private func collapseWhitespaceRuns(_ text: String) -> String {
         guard !text.isEmpty else { return text }
+        var mutable = text
+        let needsCollapse: Bool = mutable.withUTF8 { bytes in
+            var prevSpace = false
+            for i in 0..<bytes.count {
+                let b = bytes[i]
+                if b == 0x20 {
+                    if prevSpace { return true }
+                    prevSpace = true
+                } else if b >= 0x09 && b <= 0x0D {
+                    return true
+                } else if b >= 0x80 {
+                    return true
+                } else {
+                    prevSpace = false
+                }
+            }
+            return false
+        }
+        guard needsCollapse else { return text }
+
         var output = ""
         output.reserveCapacity(text.utf8.count)
         var previousWasWhitespace = false
@@ -733,28 +896,70 @@ final class HTMLToMarkdownDOMRenderer {
     }
 
     private func escapeMarkdownText(_ text: String, context: HTMLToMarkdownRenderContext) -> String {
-        var escaped = ""
-        escaped.reserveCapacity(text.utf8.count)
-
-        for character in text {
-            switch character {
-            case "@":
-                // Split GFM email autolinks with a zero-text CommonMark HTML
-                // comment. The vendored MarkdownUI renderer intentionally
-                // ignores comments just like cmark's HTML renderer.
-                escaped.append("@<!-- -->")
-            case "\\", "[", "]", "*", "_", "~", ":", "`", "<", ">":
-                // Backslash escapes keep ordinary punctuation as the same
-                // copied/searchable text while preventing GFM from turning it
-                // into emphasis, code, raw HTML, or an automatic link.
-                escaped.append("\\")
-                escaped.append(character)
-            default:
-                escaped.append(character)
+        guard !text.isEmpty else { return text }
+        var mutable = text
+        let escaped: String = mutable.withUTF8 { bytes in
+            let count = bytes.count
+            // 快速预检：无特殊 Markdown 标点且无 `www.`/`WWW.` 时零拷贝直接返回原串。
+            var needsWork = false
+            var wRun = 0
+            for i in 0..<count {
+                let b = bytes[i]
+                switch b {
+                case UInt8(ascii: "@"), UInt8(ascii: "\\"), UInt8(ascii: "["), UInt8(ascii: "]"),
+                     UInt8(ascii: "*"), UInt8(ascii: "_"), UInt8(ascii: "~"), UInt8(ascii: ":"),
+                     UInt8(ascii: "`"), UInt8(ascii: "<"), UInt8(ascii: ">"):
+                    needsWork = true
+                case UInt8(ascii: "w"), UInt8(ascii: "W"):
+                    wRun += 1
+                    continue
+                case UInt8(ascii: "."):
+                    if wRun >= 3 { needsWork = true }
+                    wRun = 0
+                default:
+                    wRun = 0
+                }
+                if needsWork { break }
             }
+            guard needsWork else { return text }
+
+            // 单遍 UTF-8 合并完成 Markdown 标点转义、@ 邮箱注释阻断与 www. 自动链接转义。
+            var out: [UInt8] = []
+            out.reserveCapacity(count + 16)
+            var run = 0
+            for i in 0..<count {
+                let b = bytes[i]
+                switch b {
+                case UInt8(ascii: "@"):
+                    // Split GFM email autolinks with a zero-text CommonMark HTML
+                    // comment. The vendored MarkdownUI renderer intentionally
+                    // ignores comments just like cmark's HTML renderer.
+                    out.append(contentsOf: "@<!-- -->".utf8)
+                    run = 0
+                case UInt8(ascii: "\\"), UInt8(ascii: "["), UInt8(ascii: "]"),
+                     UInt8(ascii: "*"), UInt8(ascii: "_"), UInt8(ascii: "~"), UInt8(ascii: ":"),
+                     UInt8(ascii: "`"), UInt8(ascii: "<"), UInt8(ascii: ">"):
+                    out.append(UInt8(ascii: "\\"))
+                    out.append(b)
+                    run = 0
+                case UInt8(ascii: "w"), UInt8(ascii: "W"):
+                    out.append(b)
+                    run += 1
+                case UInt8(ascii: "."):
+                    if run >= 3 {
+                        out.append(UInt8(ascii: "\\"))
+                    }
+                    out.append(b)
+                    run = 0
+                default:
+                    out.append(b)
+                    run = 0
+                }
+            }
+            return String(decoding: out, as: UTF8.self)
         }
 
-        return escapeLineStartMarkers(in: escapeWWWAutolinks(in: escaped))
+        return escapeLineStartMarkers(in: escaped)
     }
 
     private func escapeImageAlt(_ text: String) -> String {
@@ -766,34 +971,6 @@ final class HTMLToMarkdownDOMRenderer {
         text
             .replacingOccurrences(of: "\n", with: "<br>")
             .replacingOccurrences(of: "|", with: "\\|")
-    }
-
-    private func escapeWWWAutolinks(in text: String) -> String {
-        var escaped = ""
-        escaped.reserveCapacity(text.utf8.count)
-
-        // 滚动窗口保存已追加标量的末尾至多 3 个：String.UnicodeScalarView 不是
-        // RandomAccessCollection，对增长的 escaped 反复取 suffix(3) 每次都要
-        // 整串遍历，整体退化为 O(n²)（大文本节点一次转义可达数十秒）。窗口
-        // 与「escaped 的末 3 标量」逐点一致（预置反斜杠紧跟 '.'，永远到不了
-        // 全 w 窗口，见 escapeWWWAutolinks 语义），行为与旧实现逐字节等价。
-        var trailing: [Unicode.Scalar] = []
-        trailing.reserveCapacity(3)
-
-        for character in text {
-            if character == ".",
-               trailing.count == 3,
-               trailing.allSatisfy({ $0 == "w" || $0 == "W" }) {
-                escaped.append("\\")
-            }
-            escaped.append(character)
-            for scalar in character.unicodeScalars {
-                if trailing.count == 3 { trailing.removeFirst() }
-                trailing.append(scalar)
-            }
-        }
-
-        return escaped
     }
 
     // 行首标记转义的 5 个模式是编译期常量：Foundation 的 regularExpression
@@ -944,10 +1121,10 @@ final class HTMLToMarkdownDOMRenderer {
     private func longestBacktickRun(in text: String) -> Int {
         var longest = 0
         var current = 0
-        for character in text {
-            if character == "`" {
+        for b in text.utf8 {
+            if b == 0x60 {
                 current += 1
-                longest = max(longest, current)
+                if current > longest { longest = current }
             } else {
                 current = 0
             }
@@ -998,11 +1175,21 @@ final class HTMLToMarkdownDOMRenderer {
     }
 
     private func resolvedAttribute(_ name: String, for element: Element) -> String {
-        let absolute = (try? element.attr("abs:\(name)")) ?? ""
-        if !absolute.isEmpty {
-            return absolute
+        if options.baseURL != nil || !element.getBaseUri().isEmpty {
+            let absolute = (try? element.attr("abs:\(name)")) ?? ""
+            if !absolute.isEmpty {
+                return absolute
+            }
+            return attribute(name, for: element)
         }
-        return attribute(name, for: element)
+        let raw = attribute(name, for: element)
+        if raw.utf8.contains(UInt8(ascii: ":")) {
+            let absolute = (try? element.attr("abs:\(name)")) ?? ""
+            if !absolute.isEmpty {
+                return absolute
+            }
+        }
+        return raw
     }
 
     private func firstNonEmptyAttribute(_ names: [String], for element: Element) -> String? {
@@ -1024,15 +1211,6 @@ final class HTMLToMarkdownDOMRenderer {
     private func appendWarning(_ warning: HTMLToMarkdownWarning) {
         if !warnings.contains(warning) {
             warnings.append(warning)
-        }
-    }
-
-    private func recordDroppedUnsafeElements(in document: Document) throws {
-        try cancellation.check()
-        for tagName in ["script", "style", "template"] {
-            if ((try? document.select(tagName).isEmpty) == false) {
-                appendWarning(.droppedUnsafeElement(tagName))
-            }
         }
     }
 }
