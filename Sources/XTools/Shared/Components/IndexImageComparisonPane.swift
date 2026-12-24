@@ -2,30 +2,23 @@ import AppKit
 
 final class IndexImageComparisonPane: ToolSurface {
     private let preview = IndexImagePreviewStage()
-    private let chip = ToolSurface()
-    private let title = NSTextField.toolLabel("", font: ToolFonts.label)
+    private let title = NSTextField.toolLabel("", font: ToolFonts.label, color: ToolPalette.textSecondary)
     private let badge = NSTextField.toolLabel("", font: ToolFonts.caption())
     private let processing = ToolResultStatus()
     private let footer = ImageInspectorFactRow()
     private let spinner = NSProgressIndicator()
-    private let divider = ToolSurface()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         fill = ToolPalette.editorBackground
-        chip.fill = ToolPalette.panelBackground
-        chip.radius = ToolMetrics.CornerRadius.nestedControl
-        chip.stroke = ToolPalette.border
-        chip.addSubview(title)
-        chip.addSubview(badge)
+        radius = ToolMetrics.CornerRadius.field
         preview.maximumWidth = 640
         processing.fill = ToolPalette.panelBackground
-        footer.fill = ToolPalette.panelBackground
-        divider.fill = ToolPalette.border
+        footer.fill = .clear
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.setAccessibilityLabel("正在更新水印预览")
-        [preview, chip, processing, footer, spinner, divider].forEach { addSubview($0) }
+        [title, badge, preview, processing, footer, spinner].forEach { addSubview($0) }
     }
 
     @available(*, unavailable)
@@ -51,17 +44,19 @@ final class IndexImageComparisonPane: ToolSurface {
     override func layout() {
         super.layout()
         let width = bounds.width
-        let stageHeight = max(0, bounds.height - 40)
-        preview.maximumHeight = max(120, stageHeight - 16)
-        preview.frame = CGRect(x: 8, y: 8, width: max(0, width - 16), height: max(0, stageHeight - 16))
-        let titleWidth = title.intrinsicContentSize.width
-        title.frame = CGRect(x: 8, y: 4, width: titleWidth, height: 16)
-        badge.frame = CGRect(x: titleWidth + 14, y: 4, width: badge.intrinsicContentSize.width, height: 16)
-        chip.frame = CGRect(x: 8, y: 8, width: badge.frame.maxX + 8, height: 24)
-        processing.frame = CGRect(x: bounds.midX - 56, y: stageHeight / 2 - 14, width: 112, height: 28)
+        let headerHeight: CGFloat = 28
+        let footerHeight: CGFloat = 36
+        let titleSize = title.toolFittingSize
+        title.frame = CGRect(x: 12, y: (headerHeight - titleSize.height) / 2, width: titleSize.width, height: titleSize.height)
+        let badgeSize = badge.toolFittingSize
+        badge.frame = CGRect(x: width - 12 - badgeSize.width, y: (headerHeight - badgeSize.height) / 2,
+                             width: badgeSize.width, height: badgeSize.height)
+        let stageHeight = max(0, bounds.height - headerHeight - footerHeight)
+        preview.maximumHeight = max(120, stageHeight - 12)
+        preview.frame = CGRect(x: 8, y: headerHeight + 4, width: max(0, width - 16), height: max(0, stageHeight - 8))
+        processing.frame = CGRect(x: bounds.midX - 56, y: headerHeight + stageHeight / 2 - 14, width: 112, height: 28)
         let inset: CGFloat = spinner.isHidden ? 12 : 34
-        footer.frame = CGRect(x: inset, y: stageHeight, width: max(0, width - inset - 12), height: 40)
-        spinner.frame = CGRect(x: 12, y: stageHeight + 12, width: 16, height: 16)
-        divider.frame = CGRect(x: 0, y: stageHeight, width: width, height: 0.5)
+        footer.frame = CGRect(x: inset, y: headerHeight + stageHeight, width: max(0, width - inset - 12), height: footerHeight)
+        spinner.frame = CGRect(x: 12, y: headerHeight + stageHeight + 10, width: 16, height: 16)
     }
 }

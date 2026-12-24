@@ -53,7 +53,8 @@ class IndexDropZone: ToolDiagnosticPanelContent {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
         ToolPalette.selectionFill.setFill()
         path.fill()
-        ToolPalette.accentBorder.setStroke()
+        ToolPalette.focusRing.setStroke()
+        path.lineWidth = ToolMetrics.BorderWidth.focus
         path.stroke()
     }
 }

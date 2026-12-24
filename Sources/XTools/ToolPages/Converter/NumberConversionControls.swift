@@ -1,14 +1,19 @@
 import AppKit
 
-/// 数值转换和 Emoji 肤色使用的分段栏。输入进制用着色底，其余用浮动游标。
+/// 全站统一的分段控件。无论是否带前置标签，均使用同一中性抬升游标与滑动手感。
 final class NumberConversionOptions: ToolSurface {
     private let tray = ToolSurface()
     private let cursor = ToolSurface()
+    private let compact: Bool
+    private let action: (String) -> Void
+    private var trayOriginX: CGFloat = 2
     private var segments: [(id: String, button: ToolActionButton)] = []
     private var selected: String?
 
     init(label: String? = nil, items: [(String, String)], compact: Bool = false,
          accessibilityLabel: String? = nil, action: @escaping (String) -> Void) {
+        self.compact = compact
+        self.action = action
         super.init(frame: .zero)
         var x: CGFloat = 2
         if let label {
@@ -18,53 +23,77 @@ final class NumberConversionOptions: ToolSurface {
             addSubview(title)
             x = title.frame.maxX + ToolMetrics.Spacing.sm
         }
-        tray.fill = ToolPalette.editorBackground
-        tray.stroke = ToolPalette.border
-        tray.strokeWidth = 1
+        trayOriginX = x
+        tray.fill = ToolPalette.segmentedTray
+        tray.stroke = .clear
+        tray.strokeWidth = 0
         tray.radius = ToolMetrics.CornerRadius.field
         tray.setAccessibilityRole(.group)
         tray.setAccessibilityElement(true)
         tray.setAccessibilityLabel(accessibilityLabel ?? label)
         addSubview(tray)
         cursor.radius = ToolMetrics.CornerRadius.nestedControl
-        cursor.fill = label == nil ? ToolPalette.elevatedBackground : ToolPalette.selectionFill
-        cursor.stroke = label == nil ? .clear : ToolPalette.selectionStroke
-        cursor.strokeWidth = label == nil ? 0 : 1
+        cursor.fill = ToolPalette.elevatedBackground
+        cursor.stroke = .clear
+        cursor.strokeWidth = 0
         cursor.setAccessibilityElement(false)
         cursor.wantsLayer = true
         tray.addSubview(cursor)
-        let itemHeight = compact ? ToolMetrics.ControlHeight.icon24 : ToolMetrics.ControlHeight.compact28
-        let widthAdjustment: CGFloat = compact ? 12 : (label == nil ? 0 : 4)
-        var offset: CGFloat = 2
-        for (id, title) in items {
-            let button = ToolActionButton(title, style: .segment) { action(id) }
-            button.setAccessibilityRole(.button)
-            let size = button.intrinsicContentSize
-            button.frame = NSRect(x: offset, y: 2, width: size.width - widthAdjustment, height: itemHeight)
-            offset = button.frame.maxX + 2
-            tray.addSubview(button)
-            segments.append((id, button))
-        }
-        tray.frame = NSRect(x: x, y: 1, width: offset, height: itemHeight + 4)
+        updateItems(items)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    func updateItems(_ items: [(String, String)]) {
+        for (_, button) in segments { button.removeFromSuperview() }
+        segments.removeAll(keepingCapacity: true)
+        let itemHeight = compact ? ToolMetrics.ControlHeight.icon24 : ToolMetrics.ControlHeight.compact28
+        let widthAdjustment: CGFloat = compact ? 12 : 0
+        var offset: CGFloat = 2
+        for (id, title) in items {
+            let button = ToolActionButton(title, style: .segment) { [action] in action(id) }
+            button.setAccessibilityRole(.button)
+            let size = button.intrinsicContentSize
+            button.frame = NSRect(x: offset, y: 2, width: max(28, size.width - widthAdjustment), height: itemHeight)
+            offset = button.frame.maxX + 2
+            tray.addSubview(button)
+            segments.append((id, button))
+        }
+        tray.frame = NSRect(x: trayOriginX, y: 1, width: max(4, offset), height: itemHeight + 4)
+        selected = nil
+        cursor.isHidden = true
+        invalidateIntrinsicContentSize()
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        for (_, button) in segments { button.isEnabled = enabled }
+    }
+
     override var intrinsicContentSize: NSSize { NSSize(width: tray.frame.maxX + 2, height: tray.frame.height + 2) }
 
     func select(_ id: String, reduceMotion: Bool) {
         guard selected != id else { return }
-        let animate = selected != nil && !reduceMotion && window != nil
+        let previous = selected
+        let animate = selected != nil && !reduceMotion && !ToolMotion.systemReduceMotionEnabled && window != nil
         selected = id
         cursor.isHidden = !segments.contains { $0.id == id }
         for (key, button) in segments {
             let active = id == key
+            if animate && (key == previous || active) {
+                let fade = CATransition()
+                fade.duration = ToolMotion.Duration.labelXfade
+                button.layer?.add(fade, forKey: "selection")
+            }
             button.state = active ? .on : .off
             button.setAccessibilitySelected(active)
-            if cursor.strokeWidth > 0 { button.font = active ? ToolFonts.groupHeader : ToolFonts.label }
             guard active else { continue }
             if animate {
+                let stretch = CAKeyframeAnimation(keyPath: "transform.scale.x")
+                stretch.duration = ToolMotion.Duration.base
+                stretch.values = [1, ToolMotion.SegmentedCursor.stretchPeak, 1]
+                stretch.calculationMode = .cubic
+                cursor.layer?.add(stretch, forKey: "stretch")
                 ToolMotion.AppKitPreset.segmentedCursor.animate { cursor.animator().frame = button.frame }
             } else { cursor.frame = button.frame }
         }
@@ -137,7 +166,7 @@ final class NumberConversionValue: ToolSurface {
         let incoming = CAAnimationGroup()
         incoming.animations = [rise, fade]
         incoming.duration = ToolMotion.Duration.quick
-        incoming.beginTime = CACurrentMediaTime() + 0.06
+        incoming.beginTime = CACurrentMediaTime() + ToolMotion.Duration.valueSwapDelay
         incoming.fillMode = .backwards
         value.layer?.add(incoming, forKey: "heroArrival")
     }

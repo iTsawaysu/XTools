@@ -157,13 +157,25 @@ private final class JSONFormatOptions: NSPopUpButton {
     private let workspace: JSONFormatterToolWorkspaceModel
     private let didChange: () -> Void
     private let keys: [ReferenceWritableKeyPath<JSONFormatterToolWorkspaceModel, Bool>]
+    private var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
+            needsDisplay = true
+        }
+    }
 
     init(workspace: JSONFormatterToolWorkspaceModel, didChange: @escaping () -> Void) {
         self.workspace = workspace
         self.didChange = didChange
         keys = [\.escape, \.unescape, \.sortKeys]
         super.init(frame: .zero, pullsDown: true)
-        font = ToolFonts.groupHeader
+        isBordered = false
+        focusRingType = .exterior
+        wantsLayer = true
+        font = ToolFonts.buttonSmall
+        contentTintColor = ToolPalette.textPrimary
+        (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         setAccessibilityLabel("处理选项")
         addItem(withTitle: "处理选项")
         let items = [("转义", "转义为字符串"), ("去转义", "去除转义"), ("Key 排序", "按字典序排序所有键")]
@@ -175,10 +187,44 @@ private final class JSONFormatOptions: NSPopUpButton {
             item.tag = index
             menu?.addItem(item)
         }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                       owner: self, userInfo: nil))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                     xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control).fill()
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = isEnabled }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override var intrinsicContentSize: NSSize {
+        let text = item(at: 0)?.title ?? "处理选项"
+        let width = ceil((text as NSString).size(withAttributes: [.font: font ?? ToolFonts.buttonSmall]).width)
+        return NSSize(width: max(84, width + 32), height: ToolMetrics.ControlHeight.compact28)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: ToolMetrics.CornerRadius.control,
+                                 yRadius: ToolMetrics.CornerRadius.control)
+        ((isHighlighted || hovering) && isEnabled ? ToolPalette.activeFill : ToolPalette.utilityBackground).setFill()
+        shape.fill()
+        let title = item(at: 0)?.title ?? "处理选项"
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font ?? ToolFonts.buttonSmall, .foregroundColor: isEnabled ? ToolPalette.textPrimary : ToolPalette.textTertiary
+        ]
+        let size = (title as NSString).size(withAttributes: attributes)
+        (title as NSString).draw(at: NSPoint(x: 10, y: (bounds.height - size.height) / 2), withAttributes: attributes)
+        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.micro, weight: .semibold)
+            .applying(.init(paletteColors: [ToolPalette.textSecondary]))
+        NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(config)?
+            .draw(in: NSRect(x: bounds.width - 18, y: bounds.midY - 3.5, width: 10, height: 7),
+                  from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
 
     func refresh() {
         for item in itemArray.dropFirst() where !item.isSeparatorItem {

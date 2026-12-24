@@ -43,6 +43,11 @@ APPKIT_MOTION_ALLOWLIST = {
     "Sources/XTools/AppShell/SidebarScrollIndicatorView.swift",
 }
 
+# Functional color-spectrum sliders may use NSGradient for color-space tracks.
+COLOR_GRADIENT_ALLOWLIST = {
+    "Sources/XTools/ToolPages/Workbench/Controls/IndexSliderAndNumberInput.swift",
+}
+
 
 def is_comment(line: str) -> bool:
     stripped = line.lstrip()
@@ -161,6 +166,21 @@ def scan(root: Path) -> list[Violation]:
                 if re.search(r"(?<!ToolMotion)\.animation\((?!minimumInterval:)", line):
                     add(violations, "raw-animation-modifier", path, root, number,
                         "use ToolMotion.AppKitPreset")
+                if re.search(r"\bCASpringAnimation\s*\(", line):
+                    add(violations, "raw-spring-animation", path, root, number,
+                        "define spring presets in ToolMotion.AppKitPreset")
+
+            if rel not in COLOR_GRADIENT_ALLOWLIST and re.search(r"\b(NSGradient|CAGradientLayer)\b", line):
+                add(violations, "decorative-gradient", path, root, number,
+                    "avoid decorative gradients; use the neutral surface ladder")
+
+            if page and re.search(r"\bToolTheme\.Shadow\.", line):
+                add(violations, "page-static-shadow", path, root, number,
+                    "static page surfaces separate by surface luminance, not shadow")
+
+            if re.search(r"\bNSSegmentedControl\s*\(", line):
+                add(violations, "raw-segmented-control", path, root, number,
+                    "use NumberConversionOptions for unified segmented control appearance and motion")
 
             if rel not in APPKIT_MOTION_ALLOWLIST and "NSAnimationContext.runAnimationGroup" in line:
                 add(violations, "raw-appkit-animation", path, root, number,

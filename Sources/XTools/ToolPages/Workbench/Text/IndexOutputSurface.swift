@@ -30,13 +30,19 @@ final class IndexOutputSurface: ToolSurface {
         }
         switch presentation {
         case .standard:
-            let code = mount { IndexCodeViewerSurface(text: text, syntax: syntax) }
+            let code = mount { IndexCodeViewerSurface(text: text, syntax: syntax, embedsFlat: true) }
             code.owner = owner
             code.reduceTransparency = reduceTransparency
             code.setAccessibilityLabel(label)
             code.display(text, syntax: syntax)
         case .nativeReadOnlyText:
-            let source = mount { IndexReadOnlyTextSurface(text: text, placeholder: placeholder, fillsHeight: true) }
+            let source: IndexReadOnlyTextSurface = mount {
+                let view = IndexReadOnlyTextSurface(text: text, placeholder: placeholder, fillsHeight: true)
+                view.fill = .clear
+                view.stroke = .clear
+                view.strokeWidth = 0
+                return view
+            }
             source.textView.setAccessibilityLabel(label)
             source.display(text)
         case .markdownPreview:

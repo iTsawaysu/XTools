@@ -16,7 +16,7 @@ final class SidebarSearchTextField: ToolSurface {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        fill = ToolPalette.editorBackground
+        fill = ToolPalette.panelBackground
         radius = ToolMetrics.CornerRadius.field
         setFocused(false)
         field.setAccessibilityIdentifier("sidebar.search")
@@ -63,8 +63,8 @@ final class SidebarSearchTextField: ToolSurface {
     }
 
     func setFocused(_ focused: Bool) {
-        stroke = focused ? ToolPalette.accentBorder : ToolPalette.border
-        strokeWidth = focused ? 1 : 0.5
+        stroke = focused ? ToolPalette.focusRing : .clear
+        strokeWidth = focused ? ToolMetrics.BorderWidth.focus : 0
     }
 
     func setEnabled(_ enabled: Bool) {

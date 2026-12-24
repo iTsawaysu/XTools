@@ -157,12 +157,9 @@ final class CommandPaletteRow: NSButton {
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         }
 
-        let box = NSRect(x: 8, y: bounds.midY - 12, width: 24, height: 24)
-        let radius = ToolMetrics.CornerRadius.nestedControl
-        (active ? ToolPalette.accentSoft : ToolPalette.chipBed).setFill()
-        NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
+        let box = NSRect(x: 10, y: bounds.midY - 10, width: 20, height: 20)
         if let image = Self.configuredSymbol(named: systemImageName, active: active, appearance: effectiveAppearance.name) {
-            let scale = min(1, 21 / max(1, image.size.width), 21 / max(1, image.size.height))
+            let scale = min(1, 18 / max(1, image.size.width), 18 / max(1, image.size.height))
             let width = image.size.width * scale
             let height = image.size.height * scale
             let target = NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
@@ -172,16 +169,12 @@ final class CommandPaletteRow: NSButton {
         let height = headingHeight
         let detailsHeight = detail != nil ? detailHeight + 1 : 0
         var line = NSRect(x: box.maxX + 10, y: bounds.midY - (height + detailsHeight) / 2,
-                          width: max(0, bounds.width - (active ? 74 : 50)), height: height)
+                          width: max(0, bounds.width - box.maxX - 24), height: height)
         heading.draw(in: line)
         if let detail {
             line.origin.y = line.maxY + 1
             line.size.height = detailHeight
             detail.draw(in: line)
-        }
-        if active {
-            ("↩" as NSString).draw(at: CGPoint(x: bounds.maxX - 20, y: bounds.midY - 7),
-                                   withAttributes: Self.returnGlyphAttributes)
         }
     }
 
@@ -200,7 +193,7 @@ final class CommandPaletteRow: NSButton {
         if let cached = configuredSymbolCache[key] {
             return cached
         }
-        let ink = active ? ToolPalette.accentHover : ToolPalette.textSecondary
+        let ink = active ? ToolPalette.textPrimary : ToolPalette.textSecondary
         let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.tool, weight: .regular)
             .applying(.init(paletteColors: [ink]))
         guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
@@ -240,8 +233,6 @@ final class CommandPaletteHintsBar: ToolSurface {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        ToolPalette.border.setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
         let labels: [NSAttributedString.Key: Any] = [.font: ToolFonts.caption(), .foregroundColor: ToolPalette.textTertiary]
         var x: CGFloat = 14
         for (key, title) in [("↑↓", "浏览"), ("↩", returnLabel), ("esc", "关闭")] {

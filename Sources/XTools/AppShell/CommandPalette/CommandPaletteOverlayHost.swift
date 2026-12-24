@@ -87,7 +87,7 @@ final class CommandPaletteOverlayView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.30).setFill()
+        ToolPalette.scrim.setFill()
         dirtyRect.fill()
     }
 

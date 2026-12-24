@@ -50,7 +50,7 @@ final class RandomPortPageController: ToolPageController {
     override func loadView() {
         let page = ToolPageView("随机端口", subtitle: "生成 1024-65535 范围内的随机端口号。",
                                 semantic: .naturalHeightShortResultPanel)
-        let refresh = ToolActionButton("重新生成", symbol: IndexActionSymbol.refresh, style: .secondary,
+        let refresh = ToolActionButton("重新生成", symbol: IndexActionSymbol.refresh, style: .primary,
                                        action: workspace.generate)
         let panel = ToolPanelView("结果", content: result, accessory: refresh)
         page.addSection(panel, height: ToolPanelView.height(forContent: result.contentHeight))
@@ -72,8 +72,8 @@ final class RandomPortPageController: ToolPageController {
 
 private final class RandomPortResult: ToolSurface {
     private let copyButton: ToolActionButton
-    private let value = NSTextField.toolLabel("", font: ToolFonts.heroValue(rounded: true), color: ToolPalette.accentHover)
-    private let outgoing = NSTextField.toolLabel("", font: ToolFonts.heroValue(rounded: true), color: ToolPalette.accentHover)
+    private let value = NSTextField.toolLabel("", font: ToolFonts.heroValue, color: ToolPalette.accentHover)
+    private let outgoing = NSTextField.toolLabel("", font: ToolFonts.heroValue, color: ToolPalette.accentHover)
     private let icon = NSImageView()
     private let title = NSTextField.toolLabel("等待生成", font: ToolFonts.bodyMedium())
     private let message = NSTextField.toolLabel("点击重新生成获取随机端口。", font: ToolFonts.body, color: ToolPalette.textSecondary)

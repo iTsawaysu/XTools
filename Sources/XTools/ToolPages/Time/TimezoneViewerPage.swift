@@ -249,7 +249,20 @@ private final class TimezoneHeader: NSButton {
     private let arrow = NSImageView()
     private let toggle: () -> Void
     private(set) var expanded = false
-    private var hovering = false { didSet { needsDisplay = true } }
+    private var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
+            needsDisplay = true
+        }
+    }
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            ToolMotion.AppKitPreset.applyPressScale(to: self, pressed: isHighlighted && isEnabled, reduceMotion: !isEnabled)
+            needsDisplay = true
+        }
+    }
     override var isFlipped: Bool { true }
 
     init(title: String, id: String, toggle: @escaping () -> Void) {
@@ -257,6 +270,8 @@ private final class TimezoneHeader: NSButton {
         super.init(frame: .zero)
         self.title = title
         isBordered = false
+        focusRingType = .exterior
+        wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityIdentifier("timezone." + id)
@@ -287,6 +302,12 @@ private final class TimezoneHeader: NSButton {
         }
     }
 
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                     xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control).fill()
+    }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func mouseEntered(with event: NSEvent) { hovering = isEnabled }
     override func mouseExited(with event: NSEvent) { hovering = false }
@@ -329,11 +350,12 @@ private final class TimezoneCard: ToolSurface {
         star = ToolActionButton(help, symbol: favorite ? "star.fill" : "star", style: .icon, action: toggle)
         super.init(frame: .zero)
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
         cities.lineBreakMode = .byWordWrapping
         cities.maximumNumberOfLines = 0
-        star.contentTintColor = favorite ? ToolPalette.warning : ToolPalette.textSecondary
+        star.contentTintColor = favorite ? ToolPalette.accent : ToolPalette.textSecondary
         star.setAccessibilitySelected(favorite)
         star.setAccessibilityValue(favorite ? "已开启" : "已关闭")
         for label in [offset, cities, time, date] { addSubview(label) }

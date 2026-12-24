@@ -72,7 +72,6 @@ class ToolPageController: NSViewController {
             return
         }
         updateInteraction()
-        (view as? ToolPageView)?.animateHeader(reduceMotion: reduceMotion)
         if let field = initialFocus as? NSTextField {
             ToolPageEntryTrace.inputFocusRequested(traceContext, placeholder: field.placeholderString ?? "")
         }

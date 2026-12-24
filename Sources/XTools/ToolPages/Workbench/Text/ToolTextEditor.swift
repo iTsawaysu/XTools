@@ -42,7 +42,8 @@ final class ToolTextEditor: ToolSurface, NSTextViewDelegate {
         }
         super.init(frame: .zero)
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
         if lineNumbers, let measured = scrollView as? IndexTextAreaScrollView {
             let column = IndexEditorLineNumberGutterView(scrollView: measured, textView: textView)

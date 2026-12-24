@@ -87,7 +87,20 @@ private final class CalendarDayButton: NSButton {
     private let selectedDay: Bool
     private let today: Bool
     private let onSelect: () -> Void
-    private var hovering = false { didSet { needsDisplay = true } }
+    private var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: false)
+            needsDisplay = true
+        }
+    }
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            ToolMotion.AppKitPreset.applyPressScale(to: self, pressed: isHighlighted && isEnabled, reduceMotion: false)
+            needsDisplay = true
+        }
+    }
 
     init(day: Int, selected: Bool, today: Bool, onSelect: @escaping () -> Void) {
         selectedDay = selected
@@ -98,6 +111,8 @@ private final class CalendarDayButton: NSButton {
         target = self
         action = #selector(choose)
         isBordered = false
+        focusRingType = .exterior
+        wantsLayer = true
         let base = ToolFonts.bodyLarge(weight: selected ? .semibold : .regular)
         font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: ToolMetrics.IconSize.medium) } ?? base
         setAccessibilityElement(true)
@@ -111,6 +126,13 @@ private final class CalendarDayButton: NSButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                     xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control).fill()
+    }
+
     @objc private func choose() {
         guard window != nil else { return }
         onSelect()
@@ -121,16 +143,22 @@ private final class CalendarDayButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let radius = ToolMetrics.CornerRadius.control
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        let highlighted = hovering || isHighlighted
-        let fill = selectedDay ? ToolPalette.accent : highlighted ? ToolPalette.hoverFill : today ? ToolPalette.accentSoft : .clear
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        let fill: NSColor
+        if selectedDay {
+            fill = isHighlighted ? ToolPalette.accentPressed : hovering ? ToolPalette.accentHover : ToolPalette.accent
+        } else if isHighlighted {
+            fill = ToolPalette.activeFill
+        } else if hovering {
+            fill = ToolPalette.hoverFill
+        } else if today {
+            fill = ToolPalette.accentSoft
+        } else {
+            fill = .clear
+        }
         fill.setFill()
         shape.fill()
-        if !selectedDay && highlighted {
-            ToolPalette.selectionStroke.setStroke()
-            shape.stroke()
-        }
-        let color = selectedDay ? ToolPalette.onAccent : today ? ToolPalette.accentHover : ToolPalette.textPrimary
+        let color = selectedDay ? ToolPalette.onAccent : today ? ToolPalette.accent : ToolPalette.textPrimary
         let attributes: [NSAttributedString.Key: Any] = [.font: font ?? ToolFonts.bodyLarge, .foregroundColor: color]
         let size = (title as NSString).size(withAttributes: attributes)
         (title as NSString).draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2),

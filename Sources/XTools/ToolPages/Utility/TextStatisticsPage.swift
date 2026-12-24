@@ -22,7 +22,7 @@ final class TextStatisticsPageController: ToolPageController {
 
     override func loadView() {
         let page = ToolPageView("文本统计", subtitle: "统计字符、单词、行数、字节等。", semantic: .fixedInputWorkspace)
-        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary) { [workspace] in
+        let clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) { [workspace] in
             workspace.text = ""
         }
         page.addSection(ToolPanelView("输入", content: editor, accessory: clear))
@@ -82,7 +82,9 @@ final class ToolStatGrid: ToolSurface {
         labels = titles.map { NSTextField.toolLabel($0, font: ToolFonts.caption(), color: ToolPalette.textSecondary) }
         values = titles.map { _ in NSTextField.toolLabel("0", font: ToolFonts.statValue, color: ToolPalette.accentHover) }
         super.init(frame: .zero)
-        stroke = ToolPalette.border
+        fill = ToolPalette.editorBackground
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
         for i in labels.indices {
             addSubview(values[i])
@@ -106,14 +108,6 @@ final class ToolStatGrid: ToolSurface {
             let h = values[i].intrinsicContentSize.height
             values[i].frame = CGRect(x: x, y: 13, width: max(0, width - 16), height: h)
             labels[i].frame = CGRect(x: x, y: 16 + h, width: max(0, width - 16), height: labels[i].intrinsicContentSize.height)
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        ToolPalette.border.setFill()
-        for label in labels.dropFirst() {
-            CGRect(x: label.frame.minX - 14, y: 0, width: 1, height: bounds.height).fill()
         }
     }
 }

@@ -48,8 +48,7 @@ final class HTTPStatusPageController: ToolPageController, NSTableViewDataSource,
             let button = ToolActionButton(name, style: .badge) { [workspace] in workspace.category = name }
             categories.addSubview(button)
         }
-        page.addSection(ToolPanelView("分类筛选", content: categories),
-                        height: ToolPanelView.height(forContent: ToolMetrics.ControlHeight.icon24))
+        page.addSection(categories, height: ToolMetrics.ControlHeight.icon24)
         page.addSection(panel)
         table.headerView = nil
         table.style = .plain
@@ -154,8 +153,7 @@ private final class HTTPResultsView: ToolSurface {
 }
 
 private final class HTTPRow: ToolSurface {
-    private let badge = ToolSurface()
-    private let code = NSTextField.toolLabel("", font: ToolFonts.monoValueSmall)
+    private let code = NSTextField.toolLabel("", font: ToolFonts.monoValueMedium)
     private let name = NSTextField.toolLabel("", font: ToolFonts.monoValueMedium)
     private let meaning = NSTextField.toolLabel("", font: ToolFonts.compactBody, color: ToolPalette.textSecondary)
     private let detail = NSTextField(wrappingLabelWithString: "")
@@ -163,20 +161,17 @@ private final class HTTPRow: ToolSurface {
         self?.copyStatus()
     }
     private var copy: ((String, ToolActionButton) -> Void)?
-    private static let textInset: CGFloat = 88
+    private static let textInset: CGFloat = 68
     private static let trailing: CGFloat = 48
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        badge.radius = ToolMetrics.CornerRadius.control
-        badge.strokeWidth = 1
+        wantsLayer = true
         radius = ToolMetrics.CornerRadius.control
-        code.alignment = .center
-        badge.addSubview(code)
         detail.font = ToolFonts.caption()
         detail.textColor = ToolPalette.textSecondary
         detail.maximumNumberOfLines = 0
-        for child in [badge, name, meaning, detail, copyButton] { addSubview(child) }
+        for child in [code, name, meaning, detail, copyButton] { addSubview(child) }
         copyButton.onPark = { [weak self] in self?.fill = .clear }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
                                        owner: self, userInfo: nil))
@@ -190,33 +185,24 @@ private final class HTTPRow: ToolSurface {
 
     private func setHovered(_ active: Bool) {
         guard !active || copyButton.isLive else { return }
-        if !ToolMotion.systemReduceMotionEnabled {
-            let transition = CATransition()
-            transition.duration = ToolMotion.Duration.micro
-            layer?.add(transition, forKey: "hover")
-        }
+        ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: false)
         fill = active ? ToolPalette.hoverFill : .clear
     }
 
     func display(_ row: HTTPStatusEntry, copy: @escaping (String, ToolActionButton) -> Void) {
         self.copy = copy
-        wantsLayer = true
         fill = .clear
         code.stringValue = String(row.code)
         name.stringValue = row.name
         meaning.stringValue = row.meaning
         detail.stringValue = row.detail
-        let colors: (NSColor, NSColor)
         switch row.family {
-        case 2: colors = (ToolPalette.success, ToolPalette.successSoft)
-        case 3: colors = (ToolPalette.warning, ToolPalette.warningSoft)
-        case 4: colors = (ToolPalette.accentHover, ToolPalette.accentSoft)
-        case 5: colors = (ToolPalette.error, ToolPalette.errorSoft)
-        default: colors = (ToolPalette.textSecondary, ToolPalette.editorBackground)
+        case 2: code.textColor = ToolPalette.success
+        case 3: code.textColor = ToolPalette.warning
+        case 4: code.textColor = ToolPalette.accent
+        case 5: code.textColor = ToolPalette.error
+        default: code.textColor = ToolPalette.textSecondary
         }
-        code.textColor = colors.0
-        badge.fill = colors.1
-        badge.stroke = row.family == 1 ? ToolPalette.border : colors.0.withAlphaComponent(0.26)
         copyButton.resetCopyFeedback()
         copyButton.setActionLabel("复制 \(code.stringValue) 状态码")
         copyButton.contentTintColor = ToolPalette.textSecondary
@@ -239,18 +225,11 @@ private final class HTTPRow: ToolSurface {
     override func layout() {
         super.layout()
         let width = max(0, bounds.width - Self.textInset - Self.trailing)
-        badge.frame = CGRect(x: 12, y: 10, width: 64, height: 21)
-        code.frame = CGRect(x: 0, y: 3, width: 64, height: 16)
+        code.frame = CGRect(x: 12, y: 10, width: 48, height: 16)
         let nameWidth = min(ceil(name.intrinsicContentSize.width) + 4, width)
         name.frame = CGRect(x: Self.textInset - 2, y: 10, width: nameWidth, height: 16)
         meaning.frame = CGRect(x: name.frame.maxX + 4, y: 10, width: max(0, width - nameWidth - 8), height: 16)
         detail.frame = CGRect(x: Self.textInset - 2, y: 28, width: width + 4, height: max(0, bounds.height - 34))
         copyButton.frame = CGRect(x: bounds.width - 36, y: 10, width: 24, height: 24)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        ToolPalette.border.setFill()
-        CGRect(x: 32, y: bounds.height - 1, width: max(0, bounds.width - 32), height: 1).fill()
     }
 }

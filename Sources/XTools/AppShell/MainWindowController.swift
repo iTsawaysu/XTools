@@ -32,6 +32,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.title = "Tools"
         window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = ToolPalette.workspaceBackground
         window.toolbarStyle = .unifiedCompact
         window.toolbar = titlebar.toolbar
         let container = NSViewController()

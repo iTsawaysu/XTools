@@ -15,15 +15,11 @@ final class DashboardContentView: ToolSurface {
     private let title = NSTextField.toolLabel("工作台", font: .systemFont(ofSize: 20, weight: .semibold))
     private let subtitle = NSTextField.toolLabel("搜索、最近与收藏——任何工具两步内到达。",
                                                font: ToolFonts.bodyLarge, color: ToolPalette.textSecondary)
-    private let lock = NSImageView()
-    private let privacy = NSTextField.toolLabel("内容只在当前页面处理", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
-    private let divider = ToolSurface()
     private let search = DashboardButton("搜索工具或命令…", style: .search, identifier: "dashboard.search",
                                          label: "搜索工具、命令或操作", hint: "打开命令面板（⌘K）")
     private let recent: DashboardPanel
     private let favoritesPanel: DashboardPanel
     private let categoryTitle = NSTextField.toolLabel("分类", font: ToolFonts.bodyLarge(weight: .semibold))
-    private let categoryCount: NSTextField
     private let categories: [DashboardButton]
     private let suggestionBar = SmartPasteSuggestionView(floating: false)
     private var observation: AnyCancellable?
@@ -40,8 +36,6 @@ final class DashboardContentView: ToolSurface {
         self.routing = routing
         let groups = registry.categoryGroups()
         knownToolIDs = Set(groups.flatMap { $0.tools.map(\.id) })
-        categoryCount = .toolLabel("\(groups.count) 个分类 · \(knownToolIDs.count) 个工具",
-                                   font: ToolFonts.caption(), color: ToolPalette.textTertiary)
         categories = groups.map { group in
             let category = group.category
             return DashboardButton(category.title, style: .category(category, count: group.tools.count),
@@ -59,15 +53,8 @@ final class DashboardContentView: ToolSurface {
         scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = document
         addSubview(scroll)
-        lock.image = NSImage(systemSymbolName: "lock", accessibilityDescription: nil)
-        lock.symbolConfiguration = .init(pointSize: ToolFonts.caption().pointSize, weight: .regular)
-        lock.contentTintColor = ToolPalette.textTertiary
-        lock.setAccessibilityElement(false)
-        divider.fill = ToolPalette.border
-        divider.strokeWidth = 0
-        divider.setAccessibilityElement(false)
-        for view in [title as NSView, subtitle, lock, privacy, divider] { header.addSubview(view) }
-        for view in [header as NSView, search, suggestionBar, recent, favoritesPanel, categoryTitle, categoryCount] {
+        for view in [title as NSView, subtitle] { header.addSubview(view) }
+        for view in [header as NSView, search, suggestionBar, recent, favoritesPanel, categoryTitle] {
             document.addSubview(view)
         }
 
@@ -146,7 +133,7 @@ final class DashboardContentView: ToolSurface {
         recent.update(store.recentTools(knownToolIDs: knownToolIDs).compactMap { item in
             guard let tool = registry.tool(for: item.toolID) else { return nil }
             let category = registry.categoryTitle(for: tool.categoryID) ?? tool.categoryID.rawValue
-            return DashboardPanel.Item(tool: tool, detail: "\(category) · \(Self.relativeTime(item.lastOpenedAt, now: now))")
+            return DashboardPanel.Item(tool: tool, detail: "\(category)  \(Self.relativeTime(item.lastOpenedAt, now: now))")
         })
         favoritesPanel.update(registry.tools(for: favorites.favoriteIDs).map {
             DashboardPanel.Item(tool: $0, detail: registry.categoryTitle(for: $0.categoryID) ?? $0.categoryID.rawValue)
@@ -187,14 +174,10 @@ final class DashboardContentView: ToolSurface {
         let subtitleSize = subtitle.toolFittingSize
         let titleHeight = titleSize.height
         let subtitleHeight = subtitleSize.height
-        let headerHeight = titleHeight + 6 + subtitleHeight + 18
+        let headerHeight = titleHeight + 6 + subtitleHeight + 6
         header.frame = NSRect(x: x, y: Metrics.topInset, width: width, height: headerHeight)
         title.frame = NSRect(x: -2, y: 0, width: titleSize.width, height: titleHeight)
         subtitle.frame = NSRect(x: -2, y: titleHeight + 6, width: width + 4, height: subtitleHeight)
-        let privacySize = privacy.toolFittingSize
-        privacy.frame = NSRect(x: width - privacySize.width + 2, y: 0, width: privacySize.width, height: privacySize.height)
-        lock.frame = NSRect(x: privacy.frame.minX - 18, y: 0, width: 12, height: privacySize.height)
-        divider.frame = NSRect(x: 0, y: headerHeight - 0.5, width: width, height: 0.5)
         search.frame = NSRect(x: x, y: header.frame.maxY + Metrics.sectionGap, width: width, height: Metrics.searchHeroHeight)
         var y = search.frame.maxY
         if !suggestionBar.isHidden {
@@ -207,12 +190,8 @@ final class DashboardContentView: ToolSurface {
         let right = favoritesPanel.place(x: x + panelWidth + 16, y: y, width: panelWidth)
         y = max(left, right) + 24
         let heading = categoryTitle.toolFittingSize
-        let count = categoryCount.toolFittingSize
         categoryTitle.frame = NSRect(x: x - 2, y: y, width: heading.width, height: heading.height)
-        categoryCount.frame = NSRect(x: x + width - count.width + 2,
-                                     y: y + categoryTitle.firstBaselineOffsetFromTop - categoryCount.firstBaselineOffsetFromTop,
-                                     width: count.width, height: count.height)
-        let bottom = layoutDashboardGrid(categories, x: x, y: categoryTitle.frame.maxY + 10, width: width,
+        let bottom = layoutDashboardGrid(categories, x: x, y: categoryTitle.frame.maxY + 12, width: width,
                                          minimum: 150, height: Metrics.categoryChipHeight)
         document.setFrameSize(NSSize(width: viewport, height: max(scroll.contentSize.height, bottom + ToolMetrics.Spacing.page)))
     }

@@ -15,7 +15,8 @@ class ToolOptionInput: ToolSurface, NSTextFieldDelegate {
         super.init(frame: .zero)
         radius = ToolMetrics.CornerRadius.field
         fill = flat ? .clear : ToolPalette.editorBackground
-        stroke = flat ? .clear : ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         AppKitTextEditingConfiguration.applyBorderlessBodyStyle(
             field, placeholder: placeholder, alignment: alignment, contentInsets: .init(leading: 4, trailing: 4)
         )
@@ -64,8 +65,8 @@ class ToolOptionInput: ToolSurface, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        stroke = flat ? .clear : ToolPalette.border
-        strokeWidth = 0.5
+        stroke = .clear
+        strokeWidth = 0
         if field.isEditable { commit() }
     }
 
@@ -181,5 +182,91 @@ final class ToolOptionSwitch: ToolSurface {
         let isOn = control.state == .on
         display(isOn)
         onChange(isOn)
+    }
+}
+
+/// 统一的胶囊开关组件：供设置面板与权限矩阵等基于 NSButton 的开关共用，
+/// 保持无描边轨道、.exterior 焦点环、hover 过渡与统一滑块动画。
+class ToolCapsuleSwitch: NSButton {
+    private let thumb = ToolSurface()
+    private var lastValue: Bool?
+    private let showsTitle: Bool
+    private var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
+            needsDisplay = true
+        }
+    }
+
+    init(title: String = "", accessibilityLabel: String, role: NSAccessibility.Role = .checkBox) {
+        showsTitle = !title.isEmpty
+        super.init(frame: .zero)
+        self.title = title
+        setButtonType(.switch)
+        isBordered = false
+        focusRingType = .exterior
+        wantsLayer = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(role)
+        setAccessibilityLabel(accessibilityLabel)
+        thumb.radius = 7
+        thumb.strokeWidth = 0
+        thumb.setAccessibilityElement(false)
+        addSubview(thumb)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                       owner: self, userInfo: nil))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    override var focusRingMaskBounds: NSRect { NSRect(x: 0, y: 2, width: 34, height: 20) }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 10, yRadius: 10).fill()
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = isEnabled }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+    override var intrinsicContentSize: NSSize {
+        guard showsTitle else { return NSSize(width: 34, height: 24) }
+        return NSSize(width: ceil((title as NSString).size(withAttributes: [.font: ToolFonts.body]).width) + 43, height: 24)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, window != nil, !isHiddenOrHasHiddenAncestor else { return false }
+        state = state == .on ? .off : .on
+        return sendAction(action, to: target)
+    }
+
+    func display(_ enabled: Bool, animated: Bool = true) {
+        state = enabled ? .on : .off
+        thumb.fill = enabled ? ToolPalette.onAccent : ToolTheme.dynamicNSColor(light: 0xFFFFFF, dark: 0xB4B4BC)
+        let next = NSRect(x: enabled ? 17 : 3, y: 5, width: 14, height: 14)
+        if animated && lastValue != nil && next != thumb.frame && !ToolMotion.systemReduceMotionEnabled {
+            ToolMotion.AppKitPreset.controlFeedback.animate { thumb.animator().frame = next }
+        } else {
+            thumb.frame = next
+        }
+        lastValue = enabled
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let track = NSBezierPath(roundedRect: NSRect(x: 0, y: 2, width: 34, height: 20), xRadius: 10, yRadius: 10)
+        let fill: NSColor
+        if state == .on {
+            fill = (hovering && isEnabled) ? ToolPalette.accentHover : ToolPalette.accent
+        } else {
+            fill = (hovering && isEnabled) ? ToolPalette.activeFill : ToolPalette.utilityBackground
+        }
+        fill.setFill()
+        track.fill()
+        guard showsTitle else { return }
+        let attributes: [NSAttributedString.Key: Any] = [.font: ToolFonts.body, .foregroundColor: ToolPalette.textSecondary]
+        let height = (title as NSString).size(withAttributes: attributes).height
+        (title as NSString).draw(at: NSPoint(x: 43, y: bounds.midY - height / 2), withAttributes: attributes)
     }
 }

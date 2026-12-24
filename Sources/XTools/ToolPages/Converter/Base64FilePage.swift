@@ -90,7 +90,7 @@ final class Base64FilePageController: ToolPageController {
                                               onEdit: { [session] in session.updateReverseInput($0) })
     private lazy var input = Base64FilePane(editor)
     private let inputCount = NSTextField.toolLabel("", font: ToolFonts.monoCaption, color: ToolPalette.textSecondary)
-    private lazy var decode = ToolActionButton("解码", symbol: "arrow.down.doc", style: .secondary) {
+    private lazy var decode = ToolActionButton("解码", symbol: "arrow.down.doc", style: .primary) {
         [session] in session.decodeReverseInput()
     }
     private lazy var importText = ToolActionButton("导入", symbol: "doc.badge.plus", style: .secondary) { [weak self] in
@@ -217,7 +217,7 @@ final class Base64FilePageController: ToolPageController {
         let truncated = session.outputPreview?.isTruncated == true
         let text = session.outputPreview?.visibleText ?? ""
         let count = state.outputCharacterCount
-        outputCount.stringValue = "\(count) 字符" + (truncated ? " · 截断" : "")
+        outputCount.stringValue = "\(count) 字符" + (truncated ? "（已截断）" : "")
         outputCount.setAccessibilityLabel(truncated ? "输出共 \(count) 字符，当前为截断预览，复制或保存会使用完整输出" : "输出共 \(count) 字符")
         outputCount.toolTip = truncated ? "当前只显示前后片段，复制或保存会使用完整输出" : "输出字符数"
         outputCount.isHidden = session.selectedFile == nil
@@ -357,13 +357,11 @@ private final class Base64FilePane: ToolDiagnosticPanelContent {
     var notice: NSTextField?
     private let status = NSTextField.toolLabel("", font: ToolFonts.caption())
     private let detail = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textSecondary)
-    private let divider = ToolSurface()
 
     init(_ body: NSView) {
         self.body = body
         super.init(frame: .zero)
-        divider.fill = ToolPalette.border
-        [body, status, detail, divider].forEach { addSubview($0) }
+        [body, status, detail].forEach { addSubview($0) }
     }
 
     @available(*, unavailable)
@@ -381,11 +379,10 @@ private final class Base64FilePane: ToolDiagnosticPanelContent {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let y = max(0, bounds.height - 26)
-        divider.frame = CGRect(x: 0, y: y, width: w, height: 0.5)
+        let y = max(0, bounds.height - 24)
         let trailing = min(w * 0.5, detail.intrinsicContentSize.width)
-        status.frame = CGRect(x: 0, y: y + 8, width: max(0, w - trailing - 8), height: 18)
-        detail.frame = CGRect(x: w - trailing, y: y + 8, width: trailing, height: 18)
+        status.frame = CGRect(x: 0, y: y + 6, width: max(0, w - trailing - 8), height: 18)
+        detail.frame = CGRect(x: w - trailing, y: y + 6, width: trailing, height: 18)
         let h = max(0, y - Base64FileLayout.footerTopSpacing)
         notice?.frame = CGRect(x: 0, y: h - 20, width: w, height: 20)
         body.frame = CGRect(x: 0, y: diagnosticHeight, width: w, height: max(0, h - diagnosticHeight - (notice == nil ? 0 : 24)))
@@ -414,7 +411,7 @@ private final class Base64FilePicker: IndexDropZone {
         setAccessibilityRole(.button)
         radius = ToolMetrics.CornerRadius.field
         fill = ToolPalette.editorBackground
-        icon.contentTintColor = ToolPalette.accent
+        icon.contentTintColor = ToolPalette.textSecondary
         icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.large, weight: .regular)
         progress.style = .spinning
         progress.isDisplayedWhenStopped = false

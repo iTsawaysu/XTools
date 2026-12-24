@@ -21,27 +21,22 @@ enum ToolMotion {
         static let fast: TimeInterval = base
         static let medium: TimeInterval = base
         /// 01 景深沉降 (PAGE-TRANSITIONS t-1): incoming page settles over
-        /// 300ms on smoothOut.
+        /// 260ms on enter curve.
         static let pageSinkEnter: TimeInterval = enter
         /// Outgoing page leaves on the v9 exit beat.
         static let pageSinkExit: TimeInterval = exit
-        /// Wave 2 output breath: the arc starts 80ms after the run so the
-        /// text swap lands first (prototype MOTION d.breathDelay).
-        static let outputBreathDelay: TimeInterval = 0.08
-        /// Half-arc of the single 640ms breath envelope (320 up + 320 down).
-        static let outputBreathHalfArc: TimeInterval = base
-        /// Wave 2 card-lift pane hover: enter 180ms, leave 240ms (prototype
-        /// MOTION d.hoverIn / d.hoverOut).
-        static let hoverIn: TimeInterval = quick
-        static let hoverOut: TimeInterval = base
-        /// Warning tint fade-in / fade-out.
-        static let errorTintIn: TimeInterval = base
-        static let errorTintOut: TimeInterval = micro
-        static let errorTintDelay: TimeInterval = 0.08
-        /// Wave 2 theme crossfade: 320ms single envelope (prototype d.themeXfade).
+        /// Press-down response: immediate tactile feedback.
+        static let pressDown: TimeInterval = 0.080
+        /// Hover transition: shared across all buttons and interactive rows.
+        static let hoverIn: TimeInterval = micro
+        static let hoverOut: TimeInterval = micro
+        /// Stagger interval for generated row list entries.
+        static let rowStagger: TimeInterval = 0.030
+        /// Subtle delay for secondary readout value hand-off.
+        static let valueSwapDelay: TimeInterval = 0.060
+        /// Theme crossfade envelope.
         static let themeCrossfade: TimeInterval = base
-        /// Wave 2 segmented-control active-label cross-fade (prototype
-        /// MOTION d.labelXfade).
+        /// Segmented-control active-label cross-fade.
         static let labelXfade: TimeInterval = quick
     }
 
@@ -230,25 +225,86 @@ enum ToolMotion {
         static var favoriteReducedMotion: AppKitMotion { motion(Duration.micro, Curve.standardControlPoints) }
         static var favoriteToggle: AppKitMotion { motion(Duration.base, Curve.standardControlPoints) }
 
-        static func applyErrorTint(to layer: CALayer, color: CGColor, active: Bool, animated: Bool) {
-            let now = layer.convertTime(CACurrentMediaTime(), from: nil)
-            let pending = (layer.animation(forKey: "borderColor")?.beginTime ?? 0) > now
-            let previous = layer.presentation()?.borderColor ?? layer.borderColor
+        /// 统一的控件悬停/状态切换微过渡，让按钮和行背景平滑切换而非瞬切。
+        static func applySurfaceTransition(to layer: CALayer?, reduceMotion: Bool) {
+            guard let layer, !reduceMotion, !systemReduceMotionEnabled else { return }
+            let transition = CATransition()
+            transition.type = .fade
+            transition.duration = Duration.hoverIn
+            transition.timingFunction = controlFeedback.timingFunction
+            layer.add(transition, forKey: "surfaceFeedback")
+        }
+
+        /// 统一的按钮按下微缩手感：按下 80ms 缩至 0.98，松开 100ms 弹回 1.0。
+        /// Reduce Motion 开启时跳过几何缩放，仅保留底色反馈。
+        @MainActor
+        static func applyPressScale(to view: NSView, pressed: Bool, reduceMotion: Bool) {
+            view.wantsLayer = true
+            guard let layer = view.layer else { return }
+            if reduceMotion || systemReduceMotionEnabled {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.removeAnimation(forKey: "pressScale")
+                layer.transform = CATransform3DIdentity
+                CATransaction.commit()
+                return
+            }
+            let target: CGFloat = pressed ? Scale.pressed : 1
+            let bounds = layer.bounds
+            guard bounds.width > 0, bounds.height > 0 else { return }
+            let centerTransform: CATransform3D = pressed
+                ? {
+                    var t = CATransform3DIdentity
+                    t = CATransform3DTranslate(t, bounds.midX, bounds.midY, 0)
+                    t = CATransform3DScale(t, target, target, 1)
+                    t = CATransform3DTranslate(t, -bounds.midX, -bounds.midY, 0)
+                    return t
+                }()
+                : CATransform3DIdentity
+            let current = layer.presentation()?.transform ?? layer.transform
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            defer { CATransaction.commit() }
-            layer.removeAnimation(forKey: "borderColor")
-            layer.borderColor = color
-            // 延迟期内纠正输入时，直接取消尚未出现的错误色。
-            guard animated, !pending, let previous else { return }
-            let fade = CABasicAnimation(keyPath: "borderColor")
-            fade.fromValue = previous
-            fade.toValue = layer.borderColor
-            fade.beginTime = now + (active ? Duration.errorTintDelay : 0)
-            fade.duration = active ? Duration.errorTintIn : Duration.errorTintOut
-            fade.timingFunction = controlFeedback.timingFunction
-            fade.fillMode = .backwards
-            layer.add(fade, forKey: "borderColor")
+            layer.transform = centerTransform
+            CATransaction.commit()
+            let anim = CABasicAnimation(keyPath: "transform")
+            anim.fromValue = NSValue(caTransform3D: current)
+            anim.toValue = NSValue(caTransform3D: centerTransform)
+            anim.duration = pressed ? Duration.pressDown : Duration.micro
+            anim.timingFunction = controlFeedback.timingFunction
+            layer.add(anim, forKey: "pressScale")
+        }
+
+        /// 收藏星标切换时的轻快回弹，统一图标反馈弹性。
+        static func favoriteBounce() -> CASpringAnimation {
+            let spring = CASpringAnimation(keyPath: "transform.scale")
+            spring.stiffness = 340
+            spring.damping = 26.6
+            spring.fromValue = Scale.iconInserted
+            spring.toValue = 1
+            spring.duration = spring.settlingDuration
+            return spring
+        }
+
+        /// 统一的列表行依次入场动画，供生成器结果等动态列表共用。
+        @MainActor
+        static func applyRowReveal(to view: NSView, index: Int, reduceMotion: Bool) {
+            guard !reduceMotion, !systemReduceMotionEnabled else { return }
+            view.wantsLayer = true
+            guard let layer = view.layer else { return }
+            let delay = Double(min(index, 6)) * Duration.rowStagger
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            let rise = CABasicAnimation(keyPath: "transform.translation.y")
+            rise.fromValue = 2
+            rise.toValue = 0
+            let group = CAAnimationGroup()
+            group.animations = [fade, rise]
+            group.duration = Duration.base
+            group.beginTime = CACurrentMediaTime() + delay
+            group.fillMode = .backwards
+            group.timingFunction = pageEnter.timingFunction
+            layer.add(group, forKey: "rowReveal")
         }
 
         /// 与原确认图标的弹性响应、阻尼比一致，仅作用于图标。

@@ -221,22 +221,20 @@ enum IndexPageChrome: Equatable {
 
     var sectionSpacing: CGFloat {
         switch self {
-        case .standard: return 10
-        case .compactWorkspace: return 9
+        case .standard: return ToolMetrics.Spacing.md
+        case .compactWorkspace: return ToolMetrics.Spacing.md
         }
     }
 
     var headerBottomPadding: CGFloat {
         switch self {
-        case .standard: return 5
-        case .compactWorkspace: return 4
+        case .standard: return ToolMetrics.Spacing.sm
+        case .compactWorkspace: return ToolMetrics.Spacing.sm
         }
     }
 
-    /// Small identity rail keeps the page title anchored without adding a
-    /// second toolbar or competing with the native window chrome.
-    var headerLeadingPadding: CGFloat { ToolMetrics.Spacing.sm - 2 }
-    var headerRailWidth: CGFloat { ToolMetrics.Spacing.xs / 2 }
+    /// Page titles align cleanly with the content column without decorative accent rails.
+    var headerLeadingPadding: CGFloat { 0 }
 }
 
 enum IndexPanelMetrics {

@@ -108,7 +108,8 @@ final class ToolToastCard: ToolSurface {
         }
         close.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.micro, weight: .bold)
         close.contentTintColor = ToolPalette.textSecondary
-        close.frame = NSRect(x: 290, y: 10, width: 18, height: 18)
+        close.frame = NSRect(x: 288, y: (frame.height - ToolMetrics.ControlHeight.icon24) / 2,
+                             width: ToolMetrics.ControlHeight.icon24, height: ToolMetrics.ControlHeight.icon24)
         addSubview(close)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited],
                                        owner: self, userInfo: nil))
@@ -119,14 +120,9 @@ final class ToolToastCard: ToolSurface {
 
     override func draw(_ dirtyRect: NSRect) {
         let radius = ToolMetrics.CornerRadius.modal
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: radius, yRadius: radius)
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         ToolPalette.popoverBackground.setFill()
         path.fill()
-        message.tone.nativeSoftFill.setFill()
-        path.fill()
-        message.tone.nativeTint.withAlphaComponent(0.34).setStroke()
-        path.lineWidth = 0.5
-        path.stroke()
     }
 
     override func mouseEntered(with event: NSEvent) { center?.pauseDismissal(for: message.id) }

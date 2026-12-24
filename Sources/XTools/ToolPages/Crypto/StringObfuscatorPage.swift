@@ -269,40 +269,30 @@ private final class ObfuscationControls: ToolSurface {
         first.field.setAccessibilityLabel("保留首")
         last.field.setAccessibilityLabel("保留尾")
         replacement.field.setAccessibilityLabel("替换字符")
-        group.fill = ToolPalette.utilityBackground
+        group.fill = ToolPalette.panelBackground
         group.radius = ToolMetrics.CornerRadius.field
-        group.stroke = ToolPalette.strongBorder
-        group.strokeWidth = 1
+        group.stroke = .clear
+        group.strokeWidth = 0
         addSubview(group)
         let height = ToolMetrics.ControlHeight.field38
-        var x: CGFloat = 8
-        func add(_ item: NSView, size: NSSize? = nil) {
+        var x: CGFloat = 12
+        func add(_ item: NSView, size: NSSize? = nil, gap: CGFloat = 12) {
             let size = size ?? item.intrinsicContentSize
             item.frame = NSRect(origin: NSPoint(x: x, y: (height - size.height) / 2), size: size)
             group.addSubview(item)
-            x += size.width + 10
+            x += size.width + gap
         }
         func label(_ title: String) {
-            add(NSTextField.toolLabel(title, font: ToolFonts.bodyPlain, color: ToolPalette.textSecondary))
-        }
-        func divider() {
-            let separator = ToolSurface()
-            separator.fill = ToolPalette.strongBorder
-            separator.strokeWidth = 0
-            separator.setAccessibilityElement(false)
-            add(separator, size: NSSize(width: 0.5, height: 20))
+            add(NSTextField.toolLabel(title, font: ToolFonts.bodyPlain, color: ToolPalette.textSecondary), gap: 6)
         }
         label("保留首")
-        add(first)
-        divider()
+        add(first, gap: 18)
         label("保留尾")
-        add(last)
-        divider()
-        add(spaces)
-        divider()
+        add(last, gap: 18)
+        add(spaces, gap: 18)
         label("替换字符")
-        add(replacement)
-        group.frame = NSRect(x: 0, y: 0, width: x - 2, height: height)
+        add(replacement, gap: 12)
+        group.frame = NSRect(x: 0, y: 0, width: x, height: height)
     }
 
     @available(*, unavailable)

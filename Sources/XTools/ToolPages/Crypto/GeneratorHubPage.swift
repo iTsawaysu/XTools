@@ -121,14 +121,9 @@ class GeneratorSegment: ToolHubContent {
         super.init(frame: .zero)
         for surface in [parameters, rows] {
             surface.fill = ToolPalette.panelBackground
-            surface.stroke = ToolPalette.border
-            surface.radius = ToolMetrics.CornerRadius.card
-            surface.wantsLayer = true
-            let shadow = NSShadow()
-            shadow.shadowColor = ToolPalette.cardShadow
-            shadow.shadowBlurRadius = ToolTheme.Shadow.card.radius
-            shadow.shadowOffset = NSSize(width: 0, height: -ToolTheme.Shadow.card.y)
-            surface.shadow = shadow
+            surface.stroke = .clear
+            surface.strokeWidth = 0
+            surface.radius = ToolMetrics.CornerRadius.panel
             addSubview(surface)
         }
         run.setActionLabel("生成" + noun + "（⌘↩）")

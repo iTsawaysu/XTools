@@ -5,7 +5,7 @@ final class ToolInputDiagnostic: ToolSurface {
     static let height: CGFloat = 36
     private let icon = NSImageView()
     private let summary = NSTextField.toolLabel("", font: ToolFonts.label)
-    private lazy var detail = ToolActionButton("详情", style: .secondary) { [weak self] in self?.showDetails() }
+    private lazy var detail = ToolActionButton("详情", style: .quiet) { [weak self] in self?.showDetails() }
     private var popover: NSPopover?
     private lazy var copyButton = ToolActionButton("复制诊断", style: .secondary) { [weak self] in self?.copyDiagnostic() }
     private var payload = ""
@@ -17,7 +17,8 @@ final class ToolInputDiagnostic: ToolSurface {
     override init(frame: NSRect) {
         super.init(frame: frame)
         fill = ToolPalette.errorSoft
-        stroke = ToolPalette.error.withAlphaComponent(0.30)
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
         icon.image = NSImage(systemSymbolName: ToolFeedbackTone.error.systemImage, accessibilityDescription: nil)
         icon.contentTintColor = ToolPalette.error
@@ -113,8 +114,8 @@ class ToolDiagnosticPanelContent: ToolSurface {
             diagnostic = nil
         }
         if let panel = superview as? ToolPanelView {
-            panel.stroke = diagnostic == nil ? .clear : ToolPalette.error.withAlphaComponent(0.55)
-            panel.strokeWidth = diagnostic == nil ? 0.5 : 1
+            panel.stroke = .clear
+            panel.strokeWidth = 0
         }
         needsLayout = true
     }

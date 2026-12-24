@@ -85,8 +85,6 @@ final class ToolPageView: ToolSurface {
     }
 
     private let header = ToolSurface()
-    private let rail = ToolSurface()
-    private let divider = ToolSurface()
     private let titleLabel: NSTextField
     private let subtitleLabel: NSTextField
     private let chrome: IndexPageChrome
@@ -108,8 +106,6 @@ final class ToolPageView: ToolSurface {
         titleLabel.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
         super.init(frame: .zero)
         fill = ToolPalette.workspaceBackground
-        rail.fill = ToolPalette.accent
-        rail.radius = chrome.headerRailWidth / 2
         if shell.layout == .scroll {
             let scroll = NSScrollView()
             scroll.drawsBackground = false
@@ -120,12 +116,7 @@ final class ToolPageView: ToolSurface {
             addSubview(scroll)
             scrollView = scroll
         }
-        divider.fill = ToolPalette.border
-        divider.strokeWidth = 0
-        divider.setAccessibilityElement(false)
         container.addSubview(header)
-        container.addSubview(divider)
-        header.addSubview(rail)
         header.addSubview(titleLabel)
         header.addSubview(subtitleLabel)
         setAccessibilityLabel(title)
@@ -200,13 +191,11 @@ final class ToolPageView: ToolSurface {
         let subtitleHeight = subtitleLabel.cell?.cellSize(
             forBounds: NSRect(x: 0, y: 0, width: subtitleWidth, height: .greatestFiniteMagnitude)
         ).height ?? subtitleLabel.toolFittingSize.height
-        let headerHeight = titleHeight + 2 + subtitleHeight
+        let headerHeight = titleHeight + 4 + subtitleHeight
         header.frame = CGRect(x: x, y: chrome.topPadding, width: width, height: headerHeight)
         titleLabel.frame = CGRect(x: leading, y: 0, width: max(0, width - leading), height: titleHeight)
-        subtitleLabel.frame = CGRect(x: leading, y: titleHeight + 2, width: subtitleWidth, height: subtitleHeight)
-        rail.frame = CGRect(x: 0, y: 4, width: chrome.headerRailWidth, height: max(0, headerHeight - 8))
+        subtitleLabel.frame = CGRect(x: leading, y: titleHeight + 4, width: subtitleWidth, height: subtitleHeight)
         var y = header.frame.maxY + chrome.headerBottomPadding
-        divider.frame = CGRect(x: x, y: y - 0.5, width: width, height: 0.5)
         // 普通弹性区从零开始，指定填充区从测量高度开始，共同平分剩余空间。
         let sizes = sections.map { section in
             let measured = section.height ?? section.measure?(width)
@@ -222,31 +211,6 @@ final class ToolPageView: ToolSurface {
             y += height
         }
         scrollView?.documentView?.setFrameSize(NSSize(width: viewportWidth, height: y + chrome.bottomPadding))
-    }
-
-    func animateHeader(reduceMotion: Bool) {
-        header.wantsLayer = true
-        rail.wantsLayer = true
-        guard let layer = header.layer, let accent = rail.layer else { return }
-        layer.removeAnimation(forKey: "arrival")
-        accent.removeAnimation(forKey: "rise")
-        guard !reduceMotion else { return }
-        let points = ToolMotion.Curve.enterControlPoints
-        let timing = CAMediaTimingFunction(controlPoints: Float(points.x1), Float(points.y1), Float(points.x2), Float(points.y2))
-        func animation(_ key: String, from: CGFloat, to: CGFloat) -> CABasicAnimation {
-            let result = CABasicAnimation(keyPath: key)
-            result.fromValue = from
-            result.toValue = to
-            result.duration = ToolMotion.Duration.enter
-            result.timingFunction = timing
-            return result
-        }
-        let group = CAAnimationGroup()
-        group.duration = ToolMotion.Duration.enter
-        group.animations = [animation("opacity", from: 0, to: 1),
-                            animation("transform.translation.y", from: ToolMotion.Distance.headerRise, to: 0)]
-        layer.add(group, forKey: "arrival")
-        accent.add(animation("transform.scale.y", from: 0, to: 1), forKey: "rise")
     }
 }
 
@@ -264,14 +228,9 @@ final class ToolPanelView: ToolSurface {
         self.accessory = accessory
         super.init(frame: .zero)
         fill = ToolPalette.panelBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = IndexPanelMetrics.cornerRadius
-        wantsLayer = true
-        let panelShadow = NSShadow()
-        panelShadow.shadowColor = ToolPalette.panelShadow
-        panelShadow.shadowBlurRadius = ToolTheme.Shadow.panel.radius
-        panelShadow.shadowOffset = NSSize(width: 0, height: -ToolTheme.Shadow.panel.y)
-        shadow = panelShadow
         addSubview(titleLabel)
         addSubview(content)
         if let accessory { addSubview(accessory) }
@@ -281,7 +240,7 @@ final class ToolPanelView: ToolSurface {
     required init?(coder: NSCoder) { fatalError() }
 
     static func height(forContent height: CGFloat) -> CGFloat {
-        IndexPanelMetrics.headerHeight + 2 * IndexPanelMetrics.contentPadding + height
+        IndexPanelMetrics.headerHeight + IndexPanelMetrics.contentPadding + height
     }
 
     override func layout() {
@@ -295,14 +254,8 @@ final class ToolPanelView: ToolSurface {
         titleLabel.frame = CGRect(x: x, y: (h - labelHeight) / 2,
                                   width: max(0, bounds.width - 2 * x - size.width - 8), height: labelHeight)
         let inset = contentPadding
-        content.frame = CGRect(x: inset, y: h + inset, width: max(0, bounds.width - 2 * inset),
-                               height: max(0, bounds.height - h - 2 * inset))
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        ToolPalette.border.setFill()
-        CGRect(x: 0, y: IndexPanelMetrics.headerHeight - 0.5, width: bounds.width, height: 0.5).fill()
+        content.frame = CGRect(x: inset, y: h, width: max(0, bounds.width - 2 * inset),
+                               height: max(0, bounds.height - h - inset))
     }
 }
 
@@ -336,7 +289,22 @@ final class ToolActionButton: NSButton {
     private let style: Style
     private let performAction: () -> Void
     private var hover: NSTrackingArea?
-    private var hovered = false { didSet { needsDisplay = true } }
+    private var hovered = false {
+        didSet {
+            guard hovered != oldValue else { return }
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isLive)
+            needsDisplay = true
+        }
+    }
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            if style != .segment {
+                ToolMotion.AppKitPreset.applyPressScale(to: self, pressed: isHighlighted && isEnabled, reduceMotion: !isLive)
+            }
+            needsDisplay = true
+        }
+    }
     private weak var page: ToolPageView?
     // 独立面板由窗口管理交互，工具页额外遵守自己的停靠状态。
     var isLive: Bool { window != nil && (page?.isLive ?? true) }
@@ -365,6 +333,7 @@ final class ToolActionButton: NSButton {
         self.action = #selector(activate)
         isBordered = false
         focusRingType = .exterior
+        wantsLayer = true
         switch style {
         case .snippet: font = ToolFonts.monoCaption
         case .badge: font = ToolFonts.monoValueSmall
@@ -542,12 +511,20 @@ final class ToolActionButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let selected = state == .on
-        let highlighted = (hovered || isHighlighted) && isEnabled
+        let pressed = isHighlighted && isEnabled
+        let highlighted = (hovered || pressed) && isEnabled
         if style == .primary || style == .segment {
             let primary = style == .primary
             let radius = primary ? ToolMetrics.CornerRadius.field : ToolMetrics.CornerRadius.nestedControl
             if primary || (highlighted && !selected) {
-                let fill = primary ? (highlighted ? ToolPalette.accentHover : ToolPalette.accent) : ToolPalette.hoverFill
+                let fill: NSColor
+                if primary {
+                    fill = !isEnabled ? ToolPalette.accent.withAlphaComponent(0.45)
+                        : pressed ? ToolPalette.accentPressed
+                        : hovered ? ToolPalette.accentHover : ToolPalette.accent
+                } else {
+                    fill = pressed ? ToolPalette.activeFill : ToolPalette.hoverFill
+                }
                 fill.setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
             }
@@ -557,29 +534,32 @@ final class ToolActionButton: NSButton {
         }
         let resting: NSColor
         switch style {
-        case .icon, .snippet, .quiet: resting = .clear
-        case .secondary: resting = ToolPalette.utilityBackground
-        default: resting = ToolPalette.editorBackground
+        case .icon, .quiet: resting = .clear
+        case .secondary, .snippet, .badge: resting = ToolPalette.utilityBackground
+        default: resting = .clear
         }
-        let color = selected ? ToolPalette.selectionFill : isHighlighted && isEnabled ? ToolPalette.activeFill : highlighted ? ToolPalette.hoverFill : resting
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: style == .badge ? 2 : 0.5),
+        let color: NSColor
+        if selected {
+            color = ToolPalette.selectionFill
+        } else if pressed {
+            color = ToolPalette.activeFill
+        } else if hovered && isEnabled {
+            color = resting == .clear ? ToolPalette.hoverFill : ToolPalette.activeFill
+        } else {
+            color = resting
+        }
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: style == .badge ? 1.5 : 0),
                                  xRadius: ToolMetrics.CornerRadius.control, yRadius: ToolMetrics.CornerRadius.control)
         let confirmed = originalLabel != nil && style == .secondary
         (confirmed ? ToolPalette.successSoft : color).setFill()
         shape.fill()
-        if style != .icon && style != .quiet {
-            let outline = selected ? ToolPalette.selectionStroke : ToolPalette.border
-            (confirmed ? ToolPalette.success.withAlphaComponent(0.35) : outline).setStroke()
-            shape.lineWidth = style == .badge ? 1 : 0.5
-            shape.stroke()
-        }
         if style == .icon {
             if progress == nil { super.draw(dirtyRect) }
             return
         }
         let ink: NSColor
         if originalLabel != nil { ink = ToolPalette.success }
-        else if selected { ink = ToolPalette.accentHover }
+        else if selected { ink = ToolPalette.accent }
         else if !isEnabled { ink = ToolPalette.textTertiary }
         else if style == .snippet || style == .badge || style == .quiet { ink = ToolPalette.textSecondary }
         else { ink = ToolPalette.textPrimary }
@@ -643,7 +623,8 @@ final class ToolResultStatus: ToolSurface {
         message.textColor = heading == nil && !busy ? ToolPalette.textTertiary : ToolPalette.textSecondary
         spinner.isHidden = !busy
         if busy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
-        stroke = heading == nil ? ToolPalette.border : .clear
+        stroke = .clear
+        strokeWidth = 0
         needsLayout = true
     }
 

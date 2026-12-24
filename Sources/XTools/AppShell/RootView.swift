@@ -73,7 +73,7 @@ final class RootView: ToolSurface {
             smartPaste: smartPaste, entryHint: hubSegmentEntryHint
         )
         super.init(frame: .zero)
-        fill = ToolPalette.windowBackground
+        fill = ToolPalette.workspaceBackground
         strokeWidth = 0
         wantsLayer = true
         detail.toastCenter = self.toastCenter
@@ -200,6 +200,7 @@ final class RootView: ToolSurface {
             let animate = sidebarVisible != nil && !reduced && !model.reduceSidebarMotion
             sidebarVisible = visible
             layoutColumns(animated: animate)
+            needsDisplay = true
         }
         let changed = lastTool != model.selectedToolID
         if changed || lastReduceMotion != reduced {
@@ -223,6 +224,15 @@ final class RootView: ToolSurface {
     override func layout() {
         super.layout()
         layoutColumns(animated: false)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        ToolPalette.workspaceBackground.setFill()
+        bounds.fill()
+        if sidebarVisible ?? true {
+            ToolPalette.sidebarBackground.setFill()
+            NSRect(x: 0, y: 0, width: SidebarView.idealWidth, height: bounds.height).fill()
+        }
     }
 
     private func layoutColumns(animated: Bool) {

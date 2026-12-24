@@ -214,8 +214,7 @@ final class IndexDiffEditorPaneView: NSView {
     override func updateLayer() {
         layer?.cornerRadius = IndexDiffEditorMetrics.paneCornerRadius
         layer?.backgroundColor = IndexDiffNSPalette.editorBackground(for: effectiveAppearance).cgColor
-        layer?.borderColor = ToolPalette.border.cgColor
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = 0
     }
 
     override func viewDidChangeEffectiveAppearance() {

@@ -195,7 +195,8 @@ private final class IntegerBaseResults: ToolSurface {
     func display(_ values: IntegerBaseConverter.Conversions?, error: String?, busy: Bool) {
         let hasRows = !busy && error == nil && values != nil
         status.isHidden = hasRows
-        stroke = hasRows ? ToolPalette.border : .clear
+        stroke = .clear
+        strokeWidth = 0
         for row in rows { row.isHidden = !hasRows }
         if busy {
             status.display("正在换算…", busy: true)
@@ -215,7 +216,7 @@ private final class IntegerBaseResults: ToolSurface {
 
     func height(forWidth width: CGFloat) -> CGFloat {
         if !status.isHidden { return status.intrinsicContentSize.height }
-        return rows.reduce(CGFloat(rows.count - 1)) { $0 + $1.height(forWidth: width) }
+        return rows.reduce(CGFloat(max(0, rows.count - 1)) * 4) { $0 + $1.height(forWidth: width) }
     }
 
     override func layout() {
@@ -225,16 +226,7 @@ private final class IntegerBaseResults: ToolSurface {
         var y: CGFloat = 0
         for row in rows {
             row.frame = NSRect(x: 0, y: y, width: bounds.width, height: row.height(forWidth: bounds.width))
-            y = row.frame.maxY + 1
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard status.isHidden else { return }
-        ToolPalette.border.setFill()
-        for row in rows.dropFirst() {
-            NSRect(x: 0, y: row.frame.minY - 1, width: bounds.width, height: 1).fill()
+            y = row.frame.maxY + 4
         }
     }
 }

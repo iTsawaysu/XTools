@@ -298,20 +298,19 @@ private final class BasicAuthResults: ToolSurface {
     private let empty = ToolResultStatus()
     private let username: BasicAuthResultRow
     private let password: BasicAuthResultRow
-    private let line = ToolSurface()
 
     init(owner: BasicAuthPageController, workspace: BasicAuthToolWorkspaceModel) {
         username = BasicAuthResultRow("用户名", owner: owner)
         password = BasicAuthResultRow("密码", owner: owner, secret: { workspace.session.parsedCredentials?.password })
         super.init(frame: .zero)
         radius = ToolMetrics.CornerRadius.field
-        line.fill = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         password.onHeightChange = { [weak self] in self?.onHeightChange?() }
         empty.display(IndexEmptyStateCopy.autoParse("Basic Auth 请求头或 Base64 凭据"),
                       title: IndexEmptyStateCopy.noParsedResult, icon: "lock.shield")
         addSubview(empty)
         addSubview(username)
-        addSubview(line)
         addSubview(password)
     }
 
@@ -324,9 +323,7 @@ private final class BasicAuthResults: ToolSurface {
         let absent = credentials == nil
         empty.isHidden = !absent
         username.isHidden = absent
-        line.isHidden = absent
         password.isHidden = absent
-        stroke = absent ? .clear : ToolPalette.border
         needsLayout = true
     }
 
@@ -334,7 +331,7 @@ private final class BasicAuthResults: ToolSurface {
 
     func height(for width: CGFloat) -> CGFloat {
         if !empty.isHidden { return max(70, empty.intrinsicContentSize.height) }
-        return username.height(for: width) + 1 + password.height(for: width)
+        return username.height(for: width) + 4 + password.height(for: width)
     }
 
     override func layout() {
@@ -343,8 +340,7 @@ private final class BasicAuthResults: ToolSurface {
         guard empty.isHidden else { return }
         let w = bounds.width
         username.frame = NSRect(x: 0, y: 0, width: w, height: username.height(for: w))
-        line.frame = NSRect(x: 0, y: username.frame.maxY, width: w, height: 1)
-        password.frame = NSRect(x: 0, y: line.frame.maxY, width: w, height: password.height(for: w))
+        password.frame = NSRect(x: 0, y: username.frame.maxY + 4, width: w, height: password.height(for: w))
     }
 }
 

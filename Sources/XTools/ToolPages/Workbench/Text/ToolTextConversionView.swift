@@ -14,8 +14,6 @@ final class ToolTextConversionView: ToolSurface {
     private let spinner = NSProgressIndicator()
     private let inputBackground = ToolSurface()
     private let outputBackground = ToolSurface()
-    private let divider = ToolSurface()
-    private var hoverPanes: [ConversionPaneHover] = []
     private let leadingControl: NSView?
     private let inputCount: IndexInputCountPresentation
     private let clear: ToolActionButton
@@ -45,27 +43,18 @@ final class ToolTextConversionView: ToolSurface {
         workspaceSemantic = semantic
         editor = ToolTextEditor(placeholder: placeholder, semantic: semantic, renderingMode: inputRenderingMode, onEdit: onEdit)
         output = ToolTextOutput(placeholder: IndexEmptyStateCopy.outputWillShowHere, semantic: semantic)
-        clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .secondary) { [weak editor] in
+        clear = ToolActionButton("清空", symbol: IndexActionSymbol.clear, style: .quiet) { [weak editor] in
             editor?.clear()
             onClear()
         }
         super.init(frame: .zero)
         for panel in [inputBackground, outputBackground] {
             panel.fill = ToolPalette.panelBackground
-            panel.stroke = ToolPalette.border
+            panel.stroke = .clear
+            panel.strokeWidth = 0
             panel.radius = IndexPanelMetrics.cornerRadius
-            panel.wantsLayer = true
-            let shadow = NSShadow()
-            shadow.shadowColor = ToolPalette.panelShadow
-            shadow.shadowBlurRadius = ToolTheme.Shadow.panel.radius
-            shadow.shadowOffset = NSSize(width: 0, height: -ToolTheme.Shadow.panel.y)
-            panel.shadow = shadow
             addSubview(panel)
         }
-        divider.fill = ToolPalette.border
-        divider.strokeWidth = 0
-        divider.setAccessibilityElement(false)
-        addSubview(divider)
         addSubview(diagnostic)
         for item in [self.inputTitle, self.outputTitle, count, clear, copy, editor, output, progress, spinner] as [NSView] {
             addSubview(item)
@@ -75,12 +64,6 @@ final class ToolTextConversionView: ToolSurface {
             outputBackground.isHidden = true
             copy.keyEquivalentModifierMask = [.command, .shift]
             copy.setAccessibilityHelp("复制全部 (⇧⌘C)")
-        }
-        let panes: [ToolSurface] = leadingControl == nil ? [inputBackground, outputBackground] : [editor, output]
-        for background in panes {
-            let hover = ConversionPaneHover(background: background)
-            hoverPanes.append(hover)
-            addSubview(hover)
         }
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -106,7 +89,6 @@ final class ToolTextConversionView: ToolSurface {
 
     func setLive(_ live: Bool) {
         self.live = live
-        for pane in hoverPanes { pane.setLive(live, reduceMotion: owner?.reduceMotion ?? false) }
         editor.textView.isEditable = live
         editor.textView.isSelectable = live
         output.setLive(live && progress.isHidden)
@@ -116,7 +98,7 @@ final class ToolTextConversionView: ToolSurface {
 
     func display(input: String, output: String, error: String? = nil, processing: String? = nil, clearDisabled: Bool) {
         editor.display(input)
-        count.stringValue = inputCount.label(for: input)
+        count.stringValue = input.isEmpty ? "" : inputCount.label(for: input)
         clear.isEnabled = !clearDisabled
         if !ExactUTF8Identity.isExactlyEqual(result, output) {
             result = output
@@ -161,17 +143,13 @@ final class ToolTextConversionView: ToolSurface {
 
     private func updateDiagnostic() {
         diagnostic.showError(rejection ?? message)
-        inputBackground.stroke = leadingControl != nil && message != nil
-            ? ToolPalette.error.withAlphaComponent(0.55)
-            : ToolPalette.border
-        inputBackground.strokeWidth = leadingControl != nil && message != nil ? 1 : 0.5
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
         let unified = leadingControl != nil
-        let gutter: CGFloat = unified ? ToolMetrics.Spacing.sm : 12
+        let gutter: CGFloat = unified ? ToolMetrics.Spacing.sm : ToolMetrics.Spacing.md
         let width = max(0, (bounds.width - gutter) / 2)
         let row = unified ? ToolMetrics.ControlHeight.bar44 : IndexPanelMetrics.headerHeight
         let inset = unified ? ToolMetrics.Spacing.md : IndexPanelMetrics.contentPadding
@@ -181,17 +159,13 @@ final class ToolTextConversionView: ToolSurface {
         let right = left.offsetBy(dx: width + gutter, dy: 0)
         inputBackground.frame = unified ? bounds : left
         outputBackground.frame = right
-        divider.frame = unified ? NSRect(x: 0, y: row - 0.5, width: bounds.width, height: 0.5)
-                                : NSRect(x: bounds.midX - 0.25, y: top, width: 0.5, height: left.height)
         let bannerY = unified ? row : 0
-        diagnostic.frame = NSRect(x: 0, y: bannerY, width: max(0, bounds.width - (dismissImport == nil ? 0 : 32)), height: errorHeight)
-        dismissImport?.frame = NSRect(x: bounds.width - 28, y: bannerY + 6, width: 24, height: 24)
-        let y = top + row + (unified ? errorHeight + ToolMetrics.Spacing.sm : inset)
+        diagnostic.frame = NSRect(x: unified ? inset : 0, y: bannerY, width: max(0, bounds.width - (unified ? 2 * inset : 0) - (dismissImport == nil ? 0 : 32)), height: errorHeight)
+        dismissImport?.frame = NSRect(x: bounds.width - (unified ? inset + 24 : 28), y: bannerY + 6, width: 24, height: 24)
+        let y = top + row + (unified ? (errorHeight > 0 ? errorHeight + ToolMetrics.Spacing.sm : 0) : 0)
         let half = max(0, width - (unified ? inset : inset * 2))
         editor.frame = NSRect(x: inset, y: y, width: half, height: max(0, bounds.height - inset - y))
         output.frame = NSRect(x: right.minX + (unified ? 0 : inset), y: y, width: half, height: editor.frame.height)
-
-        for pane in hoverPanes { pane.frame = pane.background.frame }
 
         func place(_ child: NSView, at x: CGFloat) {
             let size = child.intrinsicContentSize
@@ -208,7 +182,7 @@ final class ToolTextConversionView: ToolSurface {
         let inputEnd = leadingControl?.frame.maxX ?? inputTitle.frame.maxX
         let countX = unified ? inputEnd + 6 : clear.frame.minX - 8 - count.intrinsicContentSize.width
         place(count, at: countX)
-        count.isHidden = countX < inputEnd || (unified && count.frame.maxX > right.minX)
+        count.isHidden = count.stringValue.isEmpty || countX < inputEnd || (unified && count.frame.maxX > right.minX)
         place(outputTitle, at: max(output.frame.minX, inputEnd + 6))
         outputTitle.isHidden = outputTitle.frame.maxX > (unified ? clear.frame.minX : copy.frame.minX) - 6
 
@@ -219,18 +193,13 @@ final class ToolTextConversionView: ToolSurface {
     }
 }
 
+/// 栏头标题：保持干净中文标题，不强加 STDIN/STDOUT 胶囊标签。
 final class ToolConversionTitle: ToolSurface {
     let title = NSTextField.toolLabel("", font: ToolFonts.bodyMedium(), color: ToolPalette.textSecondary)
-    private let badge = ToolSurface()
-    private let tagLabel: NSTextField
 
-    init(_ tag: String) {
-        tagLabel = .toolLabel(tag, font: ToolFonts.keycap, color: ToolPalette.accent)
+    init(_ tag: String = "") {
+        _ = tag
         super.init(frame: .zero)
-        badge.fill = ToolPalette.accentSoft
-        badge.radius = 9
-        badge.addSubview(tagLabel)
-        addSubview(badge)
         addSubview(title)
     }
 
@@ -238,67 +207,12 @@ final class ToolConversionTitle: ToolSurface {
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: 20 + tagLabel.toolFittingSize.width + title.toolFittingSize.width, height: 20)
+        NSSize(width: title.toolFittingSize.width, height: 20)
     }
 
     override func layout() {
         super.layout()
-        let size = tagLabel.toolFittingSize
-        badge.frame = NSRect(x: 0, y: 1, width: size.width + 14, height: 18)
-        tagLabel.frame = NSRect(origin: NSPoint(x: 7, y: 9 - size.height / 2), size: size)
-        let height = title.toolFittingSize.height
-        title.frame = NSRect(x: badge.frame.maxX + 6, y: 10 - height / 2,
-                             width: title.toolFittingSize.width, height: height)
-    }
-}
-
-
-/// 只绘制卡片的悬停效果，鼠标选择、拖放和辅助功能始终交给下方编辑器。
-final class ConversionPaneHover: ToolSurface {
-    let background: ToolSurface
-    private var live = false
-    private var reduceMotion = false
-
-    init(background: ToolSurface) {
-        self.background = background
-        super.init(frame: .zero)
-        wantsLayer = true
-        radius = background.radius
-        fill = ToolPalette.hoverFill
-        stroke = ToolPalette.strongBorder
-        strokeWidth = 1
-        setAccessibilityElement(false)
-        background.addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited], owner: self, userInfo: nil
-        ))
-        displayHover(false)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func mouseEntered(with event: NSEvent) { if live { displayHover(true) } }
-    override func mouseExited(with event: NSEvent) { displayHover(false) }
-
-    func setLive(_ live: Bool, reduceMotion: Bool) {
-        self.live = live
-        self.reduceMotion = reduceMotion
-        if !live { displayHover(false) }
-    }
-
-    private func displayHover(_ hovered: Bool) {
-        let shadow = NSShadow()
-        let recipe = hovered ? ToolTheme.Shadow.paneHoverLifted : ToolTheme.Shadow.paneHoverResting
-        shadow.shadowColor = hovered ? ToolPalette.paneHoverShadowLifted : ToolPalette.paneHoverShadowResting
-        shadow.shadowBlurRadius = recipe.radius
-        shadow.shadowOffset = NSSize(width: 0, height: -recipe.y)
-        background.shadow = shadow
-        let opacity: CGFloat = hovered ? 1 : 0
-        if live && !reduceMotion && !ToolMotion.systemReduceMotionEnabled {
-            ToolMotion.AppKitPreset.paneHover(hovered).animate {
-                animator().alphaValue = opacity
-            }
-        } else { alphaValue = opacity }
+        let size = title.toolFittingSize
+        title.frame = NSRect(x: 0, y: 10 - size.height / 2, width: size.width, height: size.height)
     }
 }

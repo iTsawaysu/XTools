@@ -7,7 +7,7 @@ final class DeviceInfoPageController: ToolPageController {
     private var session: DeviceInformationSession?
     private lazy var results = ToolKeyValueScroll(layout: .table, controller: self)
     private lazy var copyAll: ToolActionButton = ToolActionButton(
-        "复制全部", symbol: IndexActionSymbol.copy, style: .quiet
+        "复制全部", symbol: IndexActionSymbol.copy, style: .secondary
     ) { [weak self] in
         guard let self, let snapshot = self.session?.snapshot else { return }
         self.copyText(DeviceInformationProjection.copySummary(from: snapshot), from: self.copyAll)
@@ -25,7 +25,7 @@ final class DeviceInfoPageController: ToolPageController {
 
     override func loadView() {
         let page = ToolPageView("设备信息", subtitle: "读取 macOS 系统、硬件与显示器信息。", semantic: .queryListWorkspace)
-        let refresh = ToolActionButton("刷新", symbol: IndexActionSymbol.refresh, style: .secondary) { [weak self] in
+        let refresh = ToolActionButton("刷新", symbol: IndexActionSymbol.refresh, style: .quiet) { [weak self] in
             self?.session?.refresh()
         }
         refresh.setActionLabel("刷新设备信息")
@@ -61,7 +61,7 @@ private final class DeviceActions: ToolSurface {
     init(refresh: ToolActionButton, copy: ToolActionButton) {
         super.init(frame: .zero)
         refresh.frame = NSRect(origin: .zero, size: refresh.intrinsicContentSize)
-        copy.frame = NSRect(origin: NSPoint(x: refresh.frame.maxX + 8, y: 0), size: copy.intrinsicContentSize)
+        copy.frame = NSRect(origin: NSPoint(x: refresh.frame.maxX + 6, y: 0), size: copy.intrinsicContentSize)
         addSubview(refresh)
         addSubview(copy)
     }

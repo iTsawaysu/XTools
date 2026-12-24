@@ -199,6 +199,9 @@
     " · 截断": {
       "extractionState": "manual"
     },
+    "（已截断）": {
+      "extractionState": "manual"
+    },
     "\" \"（空格）": {
       "extractionState": "manual"
     },

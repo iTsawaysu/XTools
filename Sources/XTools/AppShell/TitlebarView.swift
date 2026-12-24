@@ -32,6 +32,19 @@ final class WindowToolbarController: NSObject, NSToolbarDelegate {
         favorite.action = #selector(toggleFavorite)
         command.target = self
         command.action = #selector(toggleCommand)
+        for button in [sidebar, favorite] {
+            button.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                button.widthAnchor.constraint(equalToConstant: 28),
+                button.heightAnchor.constraint(equalToConstant: 28)
+            ])
+        }
+        command.translatesAutoresizingMaskIntoConstraints = false
+        let commandSize = command.intrinsicContentSize
+        NSLayoutConstraint.activate([
+            command.widthAnchor.constraint(equalToConstant: commandSize.width),
+            command.heightAnchor.constraint(equalToConstant: commandSize.height)
+        ])
         model.$sidebarVisibility.sink { [weak self] visibility in
             let presentation = visibility == .visible ? SidebarTogglePresentation.hide : .show
             self?.sidebar.updateLabel(presentation.title)

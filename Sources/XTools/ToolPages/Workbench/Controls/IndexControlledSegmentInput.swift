@@ -117,7 +117,8 @@ final class IndexControlledSegmentInput<Source: IndexControlledSegmentInputSourc
         super.init(frame: .zero)
         radius = ToolMetrics.CornerRadius.field
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         AppKitTextEditingConfiguration.applyBorderlessBodyStyle(
             field, placeholder: placeholder, alignment: .left, contentInsets: .init(leading: 11, trailing: trailingInset)
         )
@@ -167,8 +168,8 @@ final class IndexControlledSegmentInput<Source: IndexControlledSegmentInputSourc
     func controlTextDidEndEditing(_ notification: Notification) {
         commit()
         display(input)
-        stroke = ToolPalette.border
-        strokeWidth = 0.5
+        stroke = .clear
+        strokeWidth = 0
     }
 
     func controlTextDidChange(_ notification: Notification) {

@@ -106,12 +106,8 @@ final class DateCalcPageController: ToolPageController {
     }
 
     private func present(_ mode: Mode) {
+        let replacing = content != nil
         content?.setLive(false)
-        if content != nil && canAnimate {
-            let transition = CATransition()
-            transition.duration = ToolMotion.Duration.base
-            panelHost.layer?.add(transition, forKey: "mode")
-        }
         panelHost.subviews.forEach { $0.removeFromSuperview() }
         let body: ToolDiagnosticPanelContent & DateCalculationContent
         switch mode {
@@ -125,6 +121,7 @@ final class DateCalcPageController: ToolPageController {
         panelHost.addSubview(panel)
         body.display(workspace.session, animated: false)
         body.setLive(entryGeneration > 0)
+        if replacing { settleContent(panel) }
         view.needsLayout = true
     }
 
@@ -239,6 +236,33 @@ private final class DateIntervalPanel: ToolDiagnosticPanelContent, DateCalculati
 }
 
 private final class DateEndCheckbox: NSButton {
+    private var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
+            needsDisplay = true
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        focusRingType = .exterior
+        wantsLayer = true
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                       owner: self, userInfo: nil))
+    }
+
+    required init?(coder: NSCoder) { super.init(coder: coder) }
+
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    override var focusRingMaskBounds: NSRect { NSRect(x: 0, y: bounds.midY - 8, width: 16, height: 16) }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: ToolMetrics.CornerRadius.keycap,
+                     yRadius: ToolMetrics.CornerRadius.keycap).fill()
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = isEnabled }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled, window != nil, !isHiddenOrHasHiddenAncestor else { return false }
         state = state == .on ? .off : .on
@@ -253,11 +277,16 @@ private final class DateEndCheckbox: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let checked = state == .on
         let box = NSRect(x: 0, y: bounds.midY - 7, width: 14, height: 14)
-        let shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
-        (checked ? ToolPalette.accent : ToolPalette.panelBackground).setFill()
+        let shape = NSBezierPath(roundedRect: box, xRadius: ToolMetrics.CornerRadius.keycap,
+                                 yRadius: ToolMetrics.CornerRadius.keycap)
+        let fill: NSColor
+        if checked {
+            fill = hovering ? ToolPalette.accentHover : ToolPalette.accent
+        } else {
+            fill = hovering ? ToolPalette.activeFill : ToolPalette.utilityBackground
+        }
+        fill.setFill()
         shape.fill()
-        (checked ? ToolPalette.accent : ToolPalette.strongBorder).setStroke()
-        shape.stroke()
         if checked {
             let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.micro, weight: .bold)
                 .applying(.init(paletteColors: [ToolPalette.onAccent]))
@@ -354,7 +383,8 @@ private final class DateOffsetAmount: ToolSurface, NSTextFieldDelegate {
         super.init(frame: .zero)
         radius = ToolMetrics.CornerRadius.field
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         AppKitTextEditingConfiguration.applyBorderlessBodyStyle(
             field, placeholder: "0", alignment: .center, contentInsets: .init(leading: 4, trailing: 4)
         )
@@ -407,8 +437,8 @@ private final class DateOffsetAmount: ToolSurface, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        stroke = ToolPalette.border
-        strokeWidth = 0.5
+        stroke = .clear
+        strokeWidth = 0
         let number = Int(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) ?? workspace.session.amount
         let normalized = min(limit, max(0, number))
         if workspace.session.amount != normalized { workspace.session.amount = normalized }
@@ -431,7 +461,8 @@ private final class DateCalculationResult: ToolSurface {
         super.init(frame: frame)
         radius = ToolMetrics.CornerRadius.field
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         value.font = ToolFonts.heroValue
         value.textColor = ToolPalette.accentHover
         value.wantsLayer = true

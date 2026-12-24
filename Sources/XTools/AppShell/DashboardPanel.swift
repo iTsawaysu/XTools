@@ -22,7 +22,6 @@ final class DashboardPanel: ToolSurface {
 
     private let recent: Bool
     private let title: NSTextField
-    private let detail = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
     private let toggle = DashboardButton("")
     private let empty = ToolSurface()
     private let icon = NSImageView()
@@ -46,10 +45,10 @@ final class DashboardPanel: ToolSurface {
         browse = DashboardButton(recent ? "打开命令面板" : "浏览全部工具")
         super.init(frame: .zero)
         fill = ToolPalette.panelBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.panel
         addSubview(title)
-        addSubview(detail)
         addSubview(toggle)
         addSubview(empty)
         icon.image = NSImage(systemSymbolName: recent ? "clock" : "star", accessibilityDescription: nil)
@@ -91,7 +90,6 @@ final class DashboardPanel: ToolSurface {
     }
 
     private func updateCards() {
-        detail.stringValue = recent ? "本机使用记录" : items.isEmpty ? "收藏工具" : "\(items.count) 个收藏"
         empty.isHidden = !items.isEmpty
         toggle.isHidden = items.isEmpty
         toggle.title = expanded ? "收起" : "查看全部 \(items.count) \(recent ? "条" : "个")"
@@ -119,7 +117,7 @@ final class DashboardPanel: ToolSurface {
         if cards != next {
             cards = next
             // 保持子视图和辅助功能遍历顺序与收藏移动后的视觉顺序一致。
-            subviews = [title as NSView, detail, toggle, empty] + cards
+            subviews = [title as NSView, toggle, empty] + cards
         }
         onResize?()
     }
@@ -133,12 +131,7 @@ final class DashboardPanel: ToolSurface {
         title.frame = NSRect(x: 12, y: center - heading.height / 2, width: heading.width, height: heading.height)
         let size = toggle.intrinsicContentSize
         toggle.frame = NSRect(x: width - 14 - size.width, y: center - size.height / 2, width: size.width, height: size.height)
-        let right = toggle.isHidden ? width - 12 : toggle.frame.minX - 6
-        let detailSize = detail.toolFittingSize
-        let detailWidth = min(detailSize.width, max(0, right - title.frame.maxX - 8))
-        detail.frame = NSRect(x: right - detailWidth, y: title.frame.minY + title.firstBaselineOffsetFromTop - detail.firstBaselineOffsetFromTop,
-                              width: detailWidth, height: detailSize.height)
-        let top = 14 + headerHeight + 12
+        let top = 14 + headerHeight + 10
         let bottom: CGFloat
         if cards.isEmpty {
             icon.frame = NSRect(x: innerWidth / 2 - 16, y: 12, width: 32, height: 32)

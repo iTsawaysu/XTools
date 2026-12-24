@@ -169,11 +169,7 @@ struct NativeEncodingPageTests {
     @Test func encodingPaneHoverTracksBothColumnsAcrossResizingAndParking() async throws {
         try await mount(EncodingHubWorkspaceModel.toolID) { page, _, _ in
             let window = try #require(page.view.window)
-            let event = try #require(NSEvent.enterExitEvent(
-                with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
-            ))
-            for (index, segment) in EncodingHubWorkspaceModel.Segment.allCases.enumerated() {
+            for segment in EncodingHubWorkspaceModel.Segment.allCases {
                 let view = try workbench(page, selecting: segment.label)
                 let output = try #require(all(ToolTextOutput.self, in: view).first)
                 let panes: [ToolSurface] = [view.editor, output]
@@ -181,17 +177,8 @@ struct NativeEncodingPageTests {
                     window.setContentSize(NSSize(width: width, height: 588))
                     window.layoutIfNeeded()
                     for pane in panes {
-                        let hover = try #require(pane.trackingAreas.compactMap { $0.owner as? ToolSurface }.first)
-                        #expect(hover.frame == pane.frame)
-                        #expect(hover.hitTest(.zero) == nil)
-                        hover.mouseEntered(with: event)
-                        #expect(hover.alphaValue == 1)
-                        #expect(pane.shadow?.shadowBlurRadius == ToolTheme.Shadow.paneHoverLifted.radius)
-                        page.setEntryGeneration(0)
-                        #expect(hover.alphaValue == 0)
-                        hover.mouseEntered(with: event)
-                        #expect(hover.alphaValue == 0)
-                        page.setEntryGeneration(index + 2)
+                        #expect(pane.shadow == nil)
+                        #expect(pane.stroke == .clear)
                     }
                 }
             }

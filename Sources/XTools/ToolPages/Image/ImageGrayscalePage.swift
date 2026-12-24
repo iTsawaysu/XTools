@@ -38,7 +38,7 @@ final class ImageComparison: ToolSurface {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        fill = ToolPalette.border
+        fill = .clear
         addSubview(before)
         addSubview(after)
     }
@@ -48,9 +48,10 @@ final class ImageComparison: ToolSurface {
 
     override func layout() {
         super.layout()
-        let width = max(0, bounds.midX - 0.5)
+        let gap = ToolMetrics.Spacing.sm
+        let width = max(0, (bounds.width - gap) / 2)
         before.frame = CGRect(x: 0, y: 0, width: width, height: bounds.height)
-        after.frame = CGRect(x: bounds.midX + 0.5, y: 0, width: width, height: bounds.height)
+        after.frame = CGRect(x: width + gap, y: 0, width: width, height: bounds.height)
     }
 
     func display(_ session: ImageProcessedOutputSession, assessment: ImageOutputAssessment?,

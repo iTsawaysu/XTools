@@ -28,7 +28,8 @@ final class IndexMarkdownPreviewSurface: ToolSurface {
         self.makeSession = makeSession
         super.init(frame: .zero)
         fill = ToolPalette.editorBackground
-        stroke = ToolPalette.border
+        stroke = .clear
+        strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
@@ -39,7 +40,8 @@ final class IndexMarkdownPreviewSurface: ToolSurface {
         addSubview(self.placeholder)
         addSubview(scroll)
         banner.fill = ToolPalette.accentSoft
-        banner.stroke = ToolPalette.accentBorder
+        banner.stroke = .clear
+        banner.strokeWidth = 0
         banner.radius = ToolMetrics.CornerRadius.control
         icon.image = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
         icon.contentTintColor = ToolPalette.textSecondary

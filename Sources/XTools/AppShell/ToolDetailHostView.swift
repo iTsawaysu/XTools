@@ -97,15 +97,25 @@ final class ToolDetailHostView: ToolSurface {
                           onDismiss: smartPaste.dismiss)
             if banner.isHidden && !reduceMotion {
                 banner.alphaValue = 0
+                banner.isHidden = false
                 ToolMotion.AppKitPreset.toastEnter.animate { banner.animator().alphaValue = 1 }
-            } else if reduceMotion {
+            } else {
                 banner.alphaValue = 1
+                banner.isHidden = false
             }
-            banner.isHidden = false
             needsLayout = true
         } else {
             banner.setLive(false)
-            banner.isHidden = true
+            if !banner.isHidden && !reduceMotion && window != nil {
+                ToolMotion.AppKitPreset.toastExit.animate {
+                    banner.animator().alphaValue = 0
+                } completion: { [weak self] in
+                    guard let self, self.selectedToolID == nil || self.smartPaste.suggestion == nil else { return }
+                    self.banner.isHidden = true
+                }
+            } else {
+                banner.isHidden = true
+            }
         }
     }
 

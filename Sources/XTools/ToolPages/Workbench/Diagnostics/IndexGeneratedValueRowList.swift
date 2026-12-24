@@ -87,6 +87,7 @@ private final class GeneratedValueRow: ToolSurface {
         number = .toolLabel(String(index + 1), font: ToolFonts.monoCaption, color: ToolPalette.textTertiary)
         super.init(frame: .zero)
         wantsLayer = true
+        radius = ToolMetrics.CornerRadius.control
         number.alignment = .right
         value.font = ToolFonts.codeBody
         value.textColor = ToolPalette.textPrimary
@@ -109,24 +110,9 @@ private final class GeneratedValueRow: ToolSurface {
         resetFeedback()
         value.stringValue = text
         setAccessibilityLabel("\(index + 1) \(text)")
-        layer?.removeAnimation(forKey: "arrival")
+        layer?.removeAnimation(forKey: "rowReveal")
         guard animate else { return }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        let scale = CABasicAnimation(keyPath: "transform.scale")
-        scale.fromValue = 0.96
-        scale.toValue = 1
-        let rise = CABasicAnimation(keyPath: "transform.translation.y")
-        rise.fromValue = 2
-        rise.toValue = 0
-        let group = CAAnimationGroup()
-        group.animations = [fade, scale, rise]
-        group.duration = ToolMotion.Duration.base
-        group.timingFunction = ToolMotion.AppKitPreset.segmentedCursor.timingFunction
-        group.beginTime = CACurrentMediaTime() + 0.03 * Double(min(index, 8))
-        group.fillMode = .backwards
-        layer?.add(group, forKey: "arrival")
+        ToolMotion.AppKitPreset.applyRowReveal(to: self, index: index, reduceMotion: false)
     }
 
     private func textSize(for width: CGFloat) -> NSSize {
@@ -145,12 +131,6 @@ private final class GeneratedValueRow: ToolSurface {
         let size = textSize(for: bounds.width)
         value.frame = NSRect(x: 44, y: bounds.midY - size.height / 2, width: size.width, height: size.height)
         copy.frame = NSRect(x: bounds.width - 38, y: bounds.midY - 12, width: 24, height: 24)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        ToolPalette.border.setFill()
-        NSRect(x: 0, y: bounds.height - 0.5, width: bounds.width, height: 0.5).fill()
     }
 
     override func updateTrackingAreas() {
@@ -194,6 +174,7 @@ private final class GeneratedValueRow: ToolSurface {
     }
 
     private func updateAppearance() {
+        ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !copy.isLive)
         fill = hovered ? ToolPalette.hoverFill : .clear
         copy.alphaValue = hovered || feedback != nil ? 1 : 0
     }

@@ -11,7 +11,20 @@ final class DashboardButton: NSButton {
 
     var style: Style { didSet { needsDisplay = true } }
     var onPress: ((DashboardButton) -> Void)?
-    private var hovering = false { didSet { needsDisplay = true } }
+    private var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
+            needsDisplay = true
+        }
+    }
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            ToolMotion.AppKitPreset.applyPressScale(to: self, pressed: isHighlighted && isEnabled, reduceMotion: !isEnabled)
+            needsDisplay = true
+        }
+    }
     private let hint: String?
 
     init(_ title: String, style: Style = .quiet(), identifier: String? = nil, label: String? = nil, hint: String? = nil) {
@@ -20,7 +33,8 @@ final class DashboardButton: NSButton {
         super.init(frame: .zero)
         self.title = title
         isBordered = false
-        focusRingType = .none
+        focusRingType = .exterior
+        wantsLayer = true
         target = self
         action = #selector(activate)
         // 默认由 NSButtonCell 代发 AX，使用自绘标签时需让按钮自身保留名称和标识。
@@ -58,19 +72,20 @@ final class DashboardButton: NSButton {
         onPress?(self)
     }
 
-    override func mouseEntered(with event: NSEvent) { hovering = isEnabled }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-    override func becomeFirstResponder() -> Bool {
-        guard super.becomeFirstResponder() else { return false }
-        needsDisplay = true
-        return true
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        let radius: CGFloat
+        switch style {
+        case .quiet, .tool: radius = ToolMetrics.CornerRadius.control
+        case .search, .category: radius = ToolMetrics.CornerRadius.field
+        }
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius).fill()
     }
 
-    override func resignFirstResponder() -> Bool {
-        guard super.resignFirstResponder() else { return false }
-        needsDisplay = true
-        return true
-    }
+    override func mouseEntered(with event: NSEvent) { hovering = isEnabled }
+    override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -78,58 +93,49 @@ final class DashboardButton: NSButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let quiet: Bool
-        if case .quiet = style { quiet = true } else { quiet = false }
-        let isSearch: Bool
-        if case .search = style { isSearch = true } else { isSearch = false }
-        let thickness: CGFloat = isSearch ? 1.5 : 0.5
-        let radius = quiet ? ToolMetrics.CornerRadius.control : ToolMetrics.CornerRadius.field
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: thickness / 2, dy: thickness / 2),
-                                 xRadius: radius, yRadius: radius)
-        if quiet {
-            (isHighlighted ? ToolPalette.activeFill : hovering ? ToolPalette.hoverFill : .clear).setFill()
-            shape.fill()
+        let radius: CGFloat
+        let restingFill: NSColor
+        switch style {
+        case .quiet, .tool:
+            radius = ToolMetrics.CornerRadius.control
+            restingFill = .clear
+        case .search, .category:
+            radius = ToolMetrics.CornerRadius.field
+            restingFill = ToolPalette.panelBackground
+        }
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        let fill: NSColor
+        if isHighlighted && isEnabled {
+            fill = ToolPalette.activeFill
+        } else if hovering && isEnabled {
+            fill = restingFill == .clear ? ToolPalette.hoverFill : ToolPalette.utilityBackground
         } else {
-            (hovering || isHighlighted ? ToolPalette.utilityBackground : ToolPalette.panelBackground).setFill()
-            shape.fill()
-            (isSearch ? ToolPalette.accentBorder : ToolPalette.border).setStroke()
-            shape.lineWidth = thickness
-            shape.stroke()
+            fill = restingFill
         }
-        if window?.firstResponder === self && isEnabled {
-            let line = ToolMetrics.BorderWidth.focus
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: line / 2, dy: line / 2),
-                                    xRadius: radius, yRadius: radius)
-            ToolPalette.focusRing.setStroke()
-            ring.lineWidth = line
-            ring.stroke()
-        }
+        fill.setFill()
+        shape.fill()
         let mid = bounds.midY
         switch style {
         case .search:
-            symbol("magnifyingglass", x: 22, size: ToolMetrics.IconSize.large, color: ToolPalette.accent)
+            symbol("magnifyingglass", x: 22, size: ToolMetrics.IconSize.large, color: ToolPalette.textSecondary)
             text(title, font: ToolFonts.bodyMedium(), color: ToolPalette.textSecondary, x: 40, y: mid, right: bounds.width - 54)
             AppKitKeycap.draw("⌘K", in: NSRect(x: bounds.width - 47, y: mid - 9, width: 33, height: 18))
         case let .tool(icon, detail):
-            let size = ToolMetrics.Workbench.toolCardIconBox
-            let box = NSRect(x: 10, y: mid - size / 2, width: size, height: size)
-            ToolPalette.selectionFill.setFill()
-            NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
-            symbol(icon, x: box.midX, size: ToolMetrics.IconSize.medium, color: ToolPalette.accent)
+            symbol(icon, x: 20, size: ToolMetrics.IconSize.large,
+                   color: hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary)
             text(title, font: .systemFont(ofSize: ToolFonts.body.pointSize, weight: .semibold),
-                 color: ToolPalette.textPrimary, x: box.maxX + 10, y: mid - 8, right: bounds.width - 24)
+                 color: ToolPalette.textPrimary, x: 38, y: mid - 8, right: bounds.width - 22)
             text(detail, font: ToolFonts.caption(), color: ToolPalette.textTertiary,
-                 x: box.maxX + 10, y: mid + 9, right: bounds.width - 24)
-            symbol("chevron.right", x: bounds.width - 13, size: 9, color: ToolPalette.textTertiary)
+                 x: 38, y: mid + 9, right: bounds.width - 22)
+            symbol("chevron.right", x: bounds.width - 12, size: 9, color: ToolPalette.textTertiary)
         case let .category(category, count):
-            symbol(category.systemImage, x: 18, size: ToolMetrics.IconSize.small, color: ToolPalette.textSecondary)
+            symbol(category.systemImage, x: 18, size: ToolMetrics.IconSize.small,
+                   color: hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary)
             let digits = NSFont.monospacedDigitSystemFont(ofSize: ToolFonts.caption().pointSize, weight: .regular)
             let countWidth = ceil(("\(count)" as NSString).size(withAttributes: [.font: digits]).width)
-            let countX = bounds.width - 10 - countWidth
-            text(title, font: ToolFonts.body, color: ToolPalette.textPrimary, x: 34, y: mid, right: countX - 21)
+            let countX = bounds.width - 12 - countWidth
+            text(title, font: ToolFonts.body, color: ToolPalette.textPrimary, x: 34, y: mid, right: countX - 10)
             text("\(count)", font: digits, color: ToolPalette.textTertiary, x: countX, y: mid, right: bounds.width)
-            let dot = NSBezierPath(ovalIn: NSRect(x: countX - 13, y: mid - 2.5, width: 5, height: 5))
-            ToolTheme.categoryNSGradient(category.id)?.draw(in: dot, angle: 45)
         case let .quiet(icon):
             if let icon {
                 symbol(icon, x: 16, size: ToolMetrics.IconSize.small, color: ToolPalette.textSecondary)

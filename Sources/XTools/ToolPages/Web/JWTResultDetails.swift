@@ -5,7 +5,6 @@ import XToolsCore
 final class JWTResultDetails: ToolSurface {
     private let empty = ToolResultStatus()
     private let table = ToolSurface()
-    private let divider = ToolSurface()
     private let heading = NSTextField.toolLabel("检查明细", font: ToolFonts.bodyMedium(), color: ToolPalette.textSecondary)
     private let footer = NSTextField(wrappingLabelWithString: "")
     private var rows: [JWTDetailRow] = []
@@ -16,13 +15,12 @@ final class JWTResultDetails: ToolSurface {
     override init(frame: NSRect) {
         super.init(frame: frame)
         table.radius = ToolMetrics.CornerRadius.field
-        table.stroke = ToolPalette.border
-        divider.fill = ToolPalette.border
-        divider.strokeWidth = 0
+        table.stroke = .clear
+        table.strokeWidth = 0
         footer.font = ToolFonts.caption()
         footer.textColor = ToolPalette.textSecondary
         footer.maximumNumberOfLines = 0
-        for view in [empty, table, divider, heading, footer] as [NSView] {
+        for view in [empty, table, heading, footer] as [NSView] {
             view.isHidden = true
             addSubview(view)
         }
@@ -92,8 +90,7 @@ final class JWTResultDetails: ToolSurface {
         rows.removeAll(keepingCapacity: true)
         empty.isHidden = !isEmpty
         table.isHidden = isEmpty || claims == nil
-        divider.isHidden = check?.details.isEmpty != false
-        heading.isHidden = divider.isHidden
+        heading.isHidden = check?.details.isEmpty != false
         footer.isHidden = isEmpty
         footer.stringValue = ""
         footer.setAccessibilityLabel(nil)
@@ -111,10 +108,9 @@ final class JWTResultDetails: ToolSurface {
         }
         var y: CGFloat = 0
         for (index, row) in rows.enumerated() {
-            if index > 0 { y += isTable ? 1 : 10 }
+            if index > 0 { y += isTable ? 6 : 10 }
             if index == 2 && !heading.isHidden {
-                divider.frame = NSRect(x: 0, y: y, width: width, height: 0.5)
-                heading.frame = NSRect(x: 0, y: divider.frame.maxY + 10, width: width, height: heading.intrinsicContentSize.height)
+                heading.frame = NSRect(x: 0, y: y + 6, width: width, height: heading.intrinsicContentSize.height)
                 y = heading.frame.maxY + 10
             }
             row.frame = NSRect(x: 0, y: y, width: width, height: row.height(for: width))
@@ -124,15 +120,6 @@ final class JWTResultDetails: ToolSurface {
         footer.preferredMaxLayoutWidth = max(1, width)
         footer.frame = NSRect(x: 0, y: y + (isTable ? 8 : 10), width: width, height: ceil(footer.intrinsicContentSize.height))
         return max(minimum, footer.frame.maxY)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard !table.isHidden else { return }
-        ToolPalette.border.setFill()
-        for row in rows.dropFirst() {
-            NSRect(x: 0, y: row.frame.minY - 1, width: bounds.width, height: 1).fill()
-        }
     }
 }
 

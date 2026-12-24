@@ -395,28 +395,18 @@ final class SidebarSelectionIndicatorView: NSView {
 
     private enum Layout {
         static let pillCornerRadius: CGFloat = SidebarMetrics.rowCornerRadius
-        static let railWidth: CGFloat = 3
-        static let railHeight: CGFloat = 17
-        static let railCornerRadius: CGFloat = ToolMetrics.CornerRadius.nestedControl
-        /// The rail sits at the row pill's left edge minus the row's horizontal
-        /// padding, i.e. at the sidebar gutter (document x = 1) — same place
-        /// the row-level overlay painted it before the indicator took over.
-        static let railLeadingOffset: CGFloat = -SidebarMetrics.toolRowHorizontalPadding
     }
 
     private static let slideAnimationKey = "sidebar.selection.slide"
 
     private let pillLayer = CALayer()
-    private let railLayer = CALayer()
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         pillLayer.cornerRadius = Layout.pillCornerRadius
-        railLayer.cornerRadius = Layout.railCornerRadius
         layer?.addSublayer(pillLayer)
-        layer?.addSublayer(railLayer)
         alphaValue = 0
         updateColors()
     }
@@ -431,12 +421,6 @@ final class SidebarSelectionIndicatorView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         pillLayer.frame = CGRect(origin: .zero, size: bounds.size)
-        railLayer.frame = CGRect(
-            x: Layout.railLeadingOffset,
-            y: (bounds.height - Layout.railHeight) / 2,
-            width: Layout.railWidth,
-            height: Layout.railHeight
-        )
         CATransaction.commit()
     }
 
@@ -448,7 +432,6 @@ final class SidebarSelectionIndicatorView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         pillLayer.backgroundColor = ToolTheme.SelectionNSColor.fill.cgColor
-        railLayer.backgroundColor = ToolTheme.SelectionNSColor.rail.cgColor
         CATransaction.commit()
     }
 

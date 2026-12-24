@@ -17,7 +17,8 @@ class ToolInputView: ToolSurface, NSTextFieldDelegate {
         self.onChange = onChange
         self.maxWidth = maxWidth
         super.init(frame: .zero)
-        box.stroke = ToolPalette.border
+        box.stroke = .clear
+        box.strokeWidth = 0
         box.fill = ToolPalette.editorBackground
         box.radius = ToolMetrics.CornerRadius.field
         AppKitTextEditingConfiguration.applyBorderlessBodyStyle(
@@ -55,8 +56,9 @@ class ToolInputView: ToolSurface, NSTextFieldDelegate {
     }
 
     private func applyOutline() {
-        panel?.stroke = diagnostic == nil ? .clear : ToolPalette.error.withAlphaComponent(0.55)
-        panel?.strokeWidth = diagnostic == nil ? 0.5 : 1
+        // 错误态由内联 ToolInputDiagnostic 表达，不再篡改父面板外框。
+        panel?.stroke = .clear
+        panel?.strokeWidth = 0
     }
 
     override func viewDidMoveToWindow() {
@@ -80,8 +82,8 @@ class ToolInputView: ToolSurface, NSTextFieldDelegate {
     }
 
     func setFocused(_ focused: Bool) {
-        box.stroke = focused ? ToolPalette.focusRing : ToolPalette.border
-        box.strokeWidth = focused ? 1.5 : 0.5
+        box.stroke = focused ? ToolPalette.focusRing : .clear
+        box.strokeWidth = focused ? ToolMetrics.BorderWidth.focus : 0
         if focused { AppKitTextEditingConfiguration.configureCurrentFieldEditor(for: field) }
     }
 
@@ -143,13 +145,18 @@ final class ToolSearchView: ToolInputView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func display(_ query: String) {
-        clear.isHidden = query.isEmpty
+        let shouldHide = query.isEmpty
+        if clear.isHidden != shouldHide {
+            clear.isHidden = shouldHide
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: clear.layer, reduceMotion: window == nil)
+        }
         super.display(query)
     }
 
     override func layout() {
         super.layout()
-        box.frame = CGRect(x: 2, y: 1, width: min(maxWidth, max(0, bounds.width - 4)), height: ToolMetrics.ControlHeight.field38)
+        let top = box.frame.minY
+        box.frame = CGRect(x: 0, y: top, width: min(maxWidth, bounds.width), height: ToolMetrics.ControlHeight.field38)
         field.frame = box.bounds
         glass.frame = CGRect(x: 11, y: 12, width: 14, height: 14)
         clear.frame = CGRect(x: box.bounds.width - 28, y: 7, width: 24, height: 24)
