@@ -1,98 +1,77 @@
-# Xcode 编译产物与缓存
-build/
-DerivedData/
-*.hmap
-*.ipa
-*.dSYM*
-*.xcresult
-*.xccovreport
-*.xccovarchive
-*.xctest
-*.playground/
-
-# Swift 包管理器
-.build*
-.swift*
-.Package.test.resolved
-
-# 构建与打包输出
-dist/
-build-verify/
-
-# Xcode 用户配置与个人工作区偏好
+# Xcode / SwiftPM
+.DS_Store
 xcuserdata/
 *.xcuserstate
-Timeline.xctimeline
+DerivedData/
+build/
+.build/
+**/.swiftpm/cache/
+**/.swiftpm/security/
+**/.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+*.xcarchive/
+*.xcresult/
+*.xccovreport
+*.xccovarchive
+*.dSYM/
+*.dSYM.zip
+*.ipa
+.build-*/
+dist/
+*.app/
+*.dmg
+*.pkg
+*.xctest
+*.hmap
+/build-verify/
 
-# 主流编辑器与 IDE 配置
-.vscode/
-*.code-workspace
-.idea/
-*.iml
-*.sublime-project
-*.sublime-workspace
-*.swp
-*.swo
-*~
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
 
-# macOS 系统文件
-.DS_Store
-.DS_Store?
-.AppleDouble
-.AppleDesktop
-._*
-.Spotlight-V100
-.Trashes
-Network Trash Folder
-Temporary Items
-.apdisk
-
-# 环境变量、私钥与敏感文件
+# 本地环境与密钥
 .env
 .env.*
-*.env
+!.env.example
+!.env.template
+!.env.*.example
+!.env.*.template
 *.pem
 *.key
 *.p12
+*.pfx
+*.p8
 *.cer
+*.mobileprovision
+*.provisionprofile
+.xcode.env.local
+Local.xcconfig
+Secrets.xcconfig
+*.local.xcconfig
+*.private.xcconfig
+*.secrets.xcconfig
+*.env
+*.local.toml
 
-# 日志与临时产物
+# 临时输出
 *.log
-scratch/
-.scratch/
-tmp/
-temp/
+/tmp/
+/temp/
+/scratch/
+/.scratch/
 
-# AI 相关
-.claude/
-CLAUDE.md
-.codex/
-.agents/
-.workbuddy/
-.trellis/
-.mimosa/
-.zcode/
-.cursor/
-.cursorrules
-.windsurf/
-.cline/
-.roo/
-.gemini/
-.antigravity/
-AGENTS.md
-CONTEXT.md
-.gitattributes
+# 本地工作资料
+.codegraph/
+/.agents/
+/AGENTS.md
+/PROJECT_INDEX.md
+/openspec/
+/docs/agent/
+/CONTEXT.md
+/.claude/settings.json
+/docs/adr/DECISIONS.md
+/docs/DESIGN.md
 
-# 文档相关
-docs/
-.dsh-vision-router
-openspec
-PROJECT_INDEX.md
-*.toml
-
-# Python 工具模块缓存
-__pycache__/
-
-# generate.sh 生成的中间图，打包只读取 XTools.icns
+# 图标生成中间文件
 /Assets/AppIcon/XTools.iconset/
 /Assets/AppIcon/XToolsIcon.png
