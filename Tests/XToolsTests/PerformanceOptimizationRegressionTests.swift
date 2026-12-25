@@ -712,23 +712,28 @@ struct PerformanceOptimizationRegressionTests {
         coordinator.update(scrollView: scrollView, snapshot: snapshot, scrollResetIdentity: "all", reduceMotion: false, isLive: true)
         scrollView.layoutSubtreeIfNeeded()
 
-        let collectionView = try #require(scrollView.documentView as? NSCollectionView)
+        let canvas = try #require(scrollView.documentView as? IndexEmojiCollectionDocumentView)
+        #expect(canvas.subviews.isEmpty)
         coordinator.setInteraction(in: scrollView, isLive: false, reduceMotion: false)
+        #expect(!canvas.acceptsFirstResponder)
+        #expect(canvas.visibleIndexPaths().isEmpty)
         coordinator.setInteraction(in: scrollView, isLive: true, reduceMotion: false)
 
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: 200))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         scrollView.layoutSubtreeIfNeeded()
 
-        let visibleButtons = collectionView.visibleItems().compactMap { $0.view.subviews.first as? NSButton }
-        #expect(!visibleButtons.isEmpty)
-        for button in visibleButtons {
-            #expect(!button.refusesFirstResponder)
-            #expect(button.toolTip?.isEmpty == false)
+        let visiblePaths = canvas.visibleIndexPaths()
+        #expect(!visiblePaths.isEmpty)
+        #expect(canvas.acceptsFirstResponder)
+        #expect(canvas.subviews.isEmpty)
+        for path in visiblePaths {
+            #expect(canvas.helpText(at: path)?.isEmpty == false)
         }
-        let sampleButton = try #require(visibleButtons.first)
-        #expect(sampleButton.accessibilityPerformPress())
-        #expect(copied == [sampleButton.title])
+        let samplePath = try #require(visiblePaths.first)
+        let sampleElement = try #require(canvas.accessibilityElement(for: samplePath) as? IndexEmojiCanvasCellAccessibilityElement)
+        #expect(sampleElement.accessibilityPerformPress())
+        #expect(copied == [sampleElement.glyph])
     }
 
     @Test func structuredSyntaxHighlighterASCIIMatchesGeneralPath() {
