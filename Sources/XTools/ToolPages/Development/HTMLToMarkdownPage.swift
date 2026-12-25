@@ -1,9 +1,9 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class HTMLToMarkdownToolWorkspaceModel: ObservableObject {
+final class HTMLToMarkdownToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "html-to-markdown"
 
     static let key = ToolWorkspaceKey<HTMLToMarkdownToolWorkspaceModel>(toolID: toolID) { preferences in
@@ -12,7 +12,7 @@ final class HTMLToMarkdownToolWorkspaceModel: ObservableObject {
 
     let session = HTMLToMarkdownSession()
 
-    @Published var showsRenderedPreview: Bool {
+    @ObservedState var showsRenderedPreview: Bool {
         didSet {
             guard showsRenderedPreview != oldValue else { return }
             preferences.set(showsRenderedPreview, for: TextDevelopmentToolPreferenceKeys.htmlMarkdownRenderedPreview)

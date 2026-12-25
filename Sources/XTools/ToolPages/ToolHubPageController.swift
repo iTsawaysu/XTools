@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 @MainActor
 protocol ToolHubEntryReceiving: AnyObject {
@@ -7,7 +6,7 @@ protocol ToolHubEntryReceiving: AnyObject {
 }
 
 class ToolHubContent: ToolSurface {
-    var observations = Set<AnyCancellable>()
+    var observations = Set<ObservationToken>()
     var initialFocus: NSView? { nil }
     func setLive(_ live: Bool) {}
     func height(for width: CGFloat) -> CGFloat { 0 }
@@ -19,7 +18,7 @@ class ToolHubContent: ToolSurface {
 class ToolHubPageController<Segment: HubSegmentIdentifier>: ToolPageController, ToolHubEntryReceiving {
     var entryHint: HubSegmentEntryHint?
     private let toolID: ToolID
-    private let selection: Published<Segment>.Publisher
+    private let selection: ObservedStream<Segment>
     private let select: (Segment) -> Void
     private let page: ToolPageView
     private let container = ToolSurface()
@@ -31,7 +30,7 @@ class ToolHubPageController<Segment: HubSegmentIdentifier>: ToolPageController, 
     }
 
     init(title: String, toolID: ToolID, semantic: IndexWorkspaceSemantic,
-         selection: Published<Segment>.Publisher, select: @escaping (Segment) -> Void) {
+         selection: ObservedStream<Segment>, select: @escaping (Segment) -> Void) {
         self.toolID = toolID
         self.selection = selection
         self.select = select

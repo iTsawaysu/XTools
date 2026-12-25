@@ -1,18 +1,18 @@
 import AppKit
-import Combine
 import XToolsCore
 
 @MainActor
-final class RegexToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicting {
+final class RegexToolWorkspaceModel: ObservableModel, ToolWorkspacePayloadEvicting {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "regex-tester"
 
     static let key = ToolWorkspaceKey<RegexToolWorkspaceModel>(toolID: toolID) { _ in
         RegexToolWorkspaceModel()
     }
 
-    @Published var pattern = ""
-    @Published var flags = "g"
-    @Published var text = ""
+    @ObservedState var pattern = ""
+    @ObservedState var flags = "g"
+    @ObservedState var text = ""
     let debouncer = IndexDebouncer()
     var inputDebounce = InputDebounce(IndexDebouncer.keystrokeDebounce)
     let execution = RegexExecutionSession()

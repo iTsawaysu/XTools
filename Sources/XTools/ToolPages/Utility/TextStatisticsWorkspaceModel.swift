@@ -1,4 +1,3 @@
-import Combine
 import XToolsCore
 import Foundation
 
@@ -8,22 +7,23 @@ typealias TextStatisticsAnalysisOperation = @Sendable (
 ) throws -> TextStatistics.Stats
 
 @MainActor
-final class TextStatisticsWorkspaceModel: ObservableObject {
+final class TextStatisticsWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "text-statistics"
 
     static let key = ToolWorkspaceKey<TextStatisticsWorkspaceModel>(toolID: toolID) { _ in
         TextStatisticsWorkspaceModel()
     }
 
-    @Published var text = "" {
+    @ObservedState var text = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(text, oldValue) else { return }
             scheduleAnalysis()
         }
     }
 
-    @Published private(set) var stats = TextStatistics.Stats.zero
-    @Published private(set) var isAnalyzing = false
+    @ObservedState private(set) var stats = TextStatistics.Stats.zero
+    @ObservedState private(set) var isAnalyzing = false
 
     private let execution = SupersedingExecutionSession(cancelInFlight: true)
     private let analysisOperation: TextStatisticsAnalysisOperation

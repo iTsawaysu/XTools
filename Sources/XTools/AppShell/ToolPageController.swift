@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 @MainActor
 class ToolPageController: NSViewController {
@@ -8,7 +7,7 @@ class ToolPageController: NSViewController {
     var fileInputPanelClient: FileInputPanelClient = .unavailable
     var fileOutputPanelClient: FileOutputPanelClient = .unavailable
     var reduceMotion = false
-    var observations = Set<AnyCancellable>()
+    var observations = Set<ObservationToken>()
     private(set) var entryGeneration = 0
     var traceContext: ToolPageEntryTraceContext?
     private(set) var focusRequest: Task<Void, Never>?

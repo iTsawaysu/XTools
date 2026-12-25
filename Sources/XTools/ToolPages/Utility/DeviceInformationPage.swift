@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 final class DeviceInfoPageController: ToolPageController {
     private let capture: @MainActor () async -> DeviceInformationSnapshot
@@ -46,11 +45,10 @@ final class DeviceInfoPageController: ToolPageController {
                 self?.results.values.display(DeviceInformationProjection.fields(from: snapshot).map { ($0.label, $0.value) })
                 self?.copyAll.isEnabled = true
             }.store(in: &observations)
-            notifications.publisher(for: NSApplication.didChangeScreenParametersNotification)
-                .sink { [weak self] _ in
-                    guard let self, self.entryGeneration > 0 else { return }
-                    self.session?.refresh()
-                }.store(in: &observations)
+            notifications.observe(NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
+                guard let self, self.entryGeneration > 0 else { return }
+                self.session?.refresh()
+            }.store(in: &observations)
         }
         session?.enterPage(generation: generation)
     }

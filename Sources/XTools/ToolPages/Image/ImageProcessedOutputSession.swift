@@ -1,23 +1,23 @@
 import AppKit
-import Combine
 import XToolsCore
 import Foundation
 import UniformTypeIdentifiers
 
 @MainActor
-final class ImageProcessedOutputSession: ObservableObject {
+final class ImageProcessedOutputSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let grayscaleWorkspaceKey = ToolWorkspaceKey<ImageProcessedOutputSession>(
         toolID: ImageHubWorkspaceModel.toolID, slot: "grayscale"
     ) { _ in
         ImageProcessedOutputSession()
     }
 
-    @Published private(set) var source: ImageInputSelection?
-    @Published private(set) var output: ProcessedImage?
-    @Published private(set) var outputImage: NSImage?
-    @Published private(set) var error: String?
-    @Published private(set) var isProcessing = false
-    @Published private(set) var isSaving = false
+    @ObservedState private(set) var source: ImageInputSelection?
+    @ObservedState private(set) var output: ProcessedImage?
+    @ObservedState private(set) var outputImage: NSImage?
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var isProcessing = false
+    @ObservedState private(set) var isSaving = false
 
     private let panelRequests = PanelRequestBox()
     private var selectionTask: Task<Void, Never>?

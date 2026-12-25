@@ -1,21 +1,21 @@
 import AppKit
-import Combine
 import XToolsCore
 
 @MainActor
-final class DateTimeToolWorkspaceModel: ObservableObject {
+final class DateTimeToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "date-time-converter"
 
     static let key = ToolWorkspaceKey<DateTimeToolWorkspaceModel>(toolID: toolID) { _ in
         DateTimeToolWorkspaceModel()
     }
 
-    @Published var timestamp: String
-    @Published var humanTimeInput: ControlledHumanTimeInput
-    @Published var rows: [(label: String, value: String)]
-    @Published var timestampError: String?
-    @Published var humanError: String?
-    @Published var activeDate: Date?
+    @ObservedState var timestamp: String
+    @ObservedState var humanTimeInput: ControlledHumanTimeInput
+    @ObservedState var rows: [(label: String, value: String)]
+    @ObservedState var timestampError: String?
+    @ObservedState var humanError: String?
+    @ObservedState var activeDate: Date?
 
     init(date: Date = Date()) {
         if let canonicalDate = TimestampInterpreter.canonicalWholeSecondDate(for: date) {

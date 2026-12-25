@@ -1,18 +1,18 @@
 import AppKit
 import XToolsCore
-import Combine
 
 @MainActor
-final class EmojiToolWorkspaceModel: ObservableObject {
+final class EmojiToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "emoji-picker"
 
     static let key = ToolWorkspaceKey<EmojiToolWorkspaceModel>(toolID: toolID) { preferences in
         EmojiToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var query = ""
-    @Published var category = EmojiCatalog.mappedBinaryCatalog?.groupName(at: 0) ?? EmojiCatalog.groups.first?.name ?? ""
-    @Published var toneIndex: Int {
+    @ObservedState var query = ""
+    @ObservedState var category = EmojiCatalog.mappedBinaryCatalog?.groupName(at: 0) ?? EmojiCatalog.groups.first?.name ?? ""
+    @ObservedState var toneIndex: Int {
         didSet { preferences.set(toneIndex, for: TextDevelopmentToolPreferenceKeys.emojiToneIndex) }
     }
     private let preferences: ToolPreferenceStore

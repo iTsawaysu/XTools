@@ -1,6 +1,5 @@
 import XToolsCore
 import AppKit
-import Combine
 
 typealias CaseConversionStyleRow = (label: String, value: String)
 
@@ -13,7 +12,8 @@ typealias CaseConversionBackgroundRenderer = @Sendable (
 ) async -> [CaseConversionStyleRow]
 
 @MainActor
-final class CaseConverterToolWorkspaceModel: ObservableObject {
+final class CaseConverterToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "case-converter"
 
     static let synchronousInputByteLimit = IndexConverterToolWorkspaceModel.defaultSynchronousInputByteLimit
@@ -23,14 +23,14 @@ final class CaseConverterToolWorkspaceModel: ObservableObject {
         CaseConverterToolWorkspaceModel()
     }
 
-    @Published var text = "" {
+    @ObservedState var text = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(text, oldValue) else { return }
             refresh()
         }
     }
-    @Published private(set) var styles: [CaseConversionStyleRow] = []
-    @Published private(set) var isProcessing = false
+    @ObservedState private(set) var styles: [CaseConversionStyleRow] = []
+    @ObservedState private(set) var isProcessing = false
 
     private let synchronousInputByteLimit: Int
     private let backgroundDebounce: Duration

@@ -1,8 +1,8 @@
 import AppKit
-import Combine
 
 @MainActor
-final class GeneratorHubWorkspaceModel: ObservableObject {
+final class GeneratorHubWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "generator"
 
     static let key = ToolWorkspaceKey<GeneratorHubWorkspaceModel>(toolID: toolID) { preferences in
@@ -36,7 +36,7 @@ final class GeneratorHubWorkspaceModel: ObservableObject {
         }
     }
 
-    @Published var segment: Segment {
+    @ObservedState var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
             preferences.set(segment, for: Self.segmentPreference)

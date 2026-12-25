@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 @MainActor
 final class TimezoneViewerDisclosureExpansionStore: PersistentDisclosureExpansionStore {
@@ -11,10 +10,11 @@ final class TimezoneViewerDisclosureExpansionStore: PersistentDisclosureExpansio
 }
 
 @MainActor
-final class TimezoneViewerFavoriteStore: ObservableObject {
+final class TimezoneViewerFavoriteStore: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let storageKey = "tools.timezoneViewer.favorites.v1"
 
-    @Published private(set) var favoriteKeys: Set<String>
+    @ObservedState private(set) var favoriteKeys: Set<String>
 
     private let defaults: UserDefaults
 
@@ -44,7 +44,7 @@ final class TimezoneViewerFavoriteStore: ObservableObject {
 
 final class TimezoneViewerPageController: ToolPageController {
     private let list: TimezoneList
-    private var ticks: AnyCancellable?
+    private var ticks: ObservationToken?
 
     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         list = TimezoneList(defaults: defaults, now: now)
@@ -86,7 +86,7 @@ final class TimezoneViewerPageController: ToolPageController {
         }
         list.refresh()
         guard ticks == nil else { return }
-        ticks = Timer.publish(every: 1, on: .main, in: .common).autoconnect().sink { [weak list] _ in
+        ticks = MainTimer.every(1) { [weak list] in
             list?.refresh()
         }
     }

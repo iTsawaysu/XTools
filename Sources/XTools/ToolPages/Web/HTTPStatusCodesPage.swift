@@ -1,17 +1,17 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class HTTPStatusToolWorkspaceModel: ObservableObject {
+final class HTTPStatusToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "http-status-codes"
 
     static let key = ToolWorkspaceKey<HTTPStatusToolWorkspaceModel>(toolID: toolID) { _ in
         HTTPStatusToolWorkspaceModel()
     }
 
-    @Published var query = ""
-    @Published var category = "全部"
+    @ObservedState var query = ""
+    @ObservedState var category = "全部"
 
     func clearSearch() {
         query = ""

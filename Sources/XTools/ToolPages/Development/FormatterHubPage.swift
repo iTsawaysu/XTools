@@ -1,8 +1,8 @@
 import AppKit
-import Combine
 
 @MainActor
-final class FormatterHubWorkspaceModel: ObservableObject {
+final class FormatterHubWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "formatter"
 
     static let key = ToolWorkspaceKey<FormatterHubWorkspaceModel>(toolID: toolID) { preferences in
@@ -39,7 +39,7 @@ final class FormatterHubWorkspaceModel: ObservableObject {
         }
     }
 
-    @Published var segment: Segment {
+    @ObservedState var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
             preferences.set(segment, for: Self.segmentPreference)

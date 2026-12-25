@@ -1,6 +1,5 @@
 import AppKit
 import XToolsCore
-import Combine
 
 typealias ImageWatermarkPreviewRenderer = @Sendable (
     _ previewData: Data,
@@ -10,11 +9,12 @@ typealias ImageWatermarkPreviewRenderer = @Sendable (
 ) throws -> Data
 
 @MainActor
-final class ImageWatermarkPreviewSession: ObservableObject {
-    @Published private(set) var image: NSImage?
-    @Published private(set) var data: Data?
-    @Published private(set) var error: String?
-    @Published private(set) var isRendering = false
+final class ImageWatermarkPreviewSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState private(set) var image: NSImage?
+    @ObservedState private(set) var data: Data?
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var isRendering = false
 
     private let workGate = AsyncWorkGate()
 
@@ -151,7 +151,8 @@ final class ImageWatermarkPreviewSession: ObservableObject {
 }
 
 @MainActor
-final class ImageWatermarkToolWorkspaceModel: ObservableObject {
+final class ImageWatermarkToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<ImageWatermarkToolWorkspaceModel>(toolID: ImageHubWorkspaceModel.toolID, slot: "watermark") { preferences in
         ImageWatermarkToolWorkspaceModel(preferences: preferences)
     }
@@ -161,17 +162,17 @@ final class ImageWatermarkToolWorkspaceModel: ObservableObject {
     let previewDebouncer = IndexDebouncer()
     let finalDebouncer = IndexDebouncer()
 
-    @Published var watermarkText = "Watermark"
-    @Published var opacity: Double {
+    @ObservedState var watermarkText = "Watermark"
+    @ObservedState var opacity: Double {
         didSet { preferences.set(opacity, for: MediaToolPreferenceKeys.imageWatermarkOpacity) }
     }
-    @Published var sizeRatio: Double {
+    @ObservedState var sizeRatio: Double {
         didSet { preferences.set(sizeRatio, for: MediaToolPreferenceKeys.imageWatermarkSizeRatio) }
     }
-    @Published var position: ImageWatermarkPosition {
+    @ObservedState var position: ImageWatermarkPosition {
         didSet { preferences.set(position, for: MediaToolPreferenceKeys.imageWatermarkPosition) }
     }
-    @Published var textColor: ImageWatermarkTextColor {
+    @ObservedState var textColor: ImageWatermarkTextColor {
         didSet { preferences.set(textColor, for: MediaToolPreferenceKeys.imageWatermarkColor) }
     }
 

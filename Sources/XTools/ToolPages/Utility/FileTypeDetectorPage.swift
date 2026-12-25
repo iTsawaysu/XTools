@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 final class FileTypeDetectorPageController: ToolPageController {
     private let session: FileTypeDetectorSession
@@ -43,7 +42,7 @@ final class FileTypeDetectorPageController: ToolPageController {
             warning.frame = CGRect(x: 0, y: h + 12, width: w, height: warning.intrinsicContentSize.height)
             return ToolPanelView.height(forContent: warning.isHidden ? h : warning.frame.maxY)
         }
-        session.objectWillChange.debounce(for: .zero, scheduler: RunLoop.main).sink { [weak self] in self?.refresh() }
+        session.objectWillChange.coalescedOnMain().sink { [weak self] in self?.refresh() }
             .store(in: &observations)
         refresh()
     }

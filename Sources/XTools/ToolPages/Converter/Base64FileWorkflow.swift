@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import XToolsCore
 import Foundation
 import ImageIO
@@ -411,7 +410,8 @@ struct SheetBase64FileWorkflowDialog: Sendable {
 }
 
 @MainActor
-final class Base64FileWorkflowSession: ObservableObject {
+final class Base64FileWorkflowSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "base64-file-converter"
 
     static let workspaceKey = ToolWorkspaceKey<Base64FileWorkflowSession>(
@@ -431,8 +431,8 @@ final class Base64FileWorkflowSession: ObservableObject {
         UTType(filenameExtension: "data-url")
     ].compactMap { $0 }
 
-    @Published private(set) var state: Base64FileWorkspaceSessionState
-    @Published private(set) var previewImage: NSImage?
+    @ObservedState private(set) var state: Base64FileWorkspaceSessionState
+    @ObservedState private(set) var previewImage: NSImage?
 
     var direction: Base64FileWorkflowDirection { state.direction }
     var outputMode: Base64Conversion.FileOutputMode { state.outputMode }

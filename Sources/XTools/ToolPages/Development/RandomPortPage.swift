@@ -1,9 +1,9 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class RandomPortToolWorkspaceModel: ObservableObject {
+final class RandomPortToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "random-port-generator"
 
     typealias Generator = () -> Int
@@ -12,8 +12,8 @@ final class RandomPortToolWorkspaceModel: ObservableObject {
         RandomPortToolWorkspaceModel()
     }
 
-    @Published private(set) var output: String?
-    @Published private(set) var hasAttemptedGeneration = false
+    @ObservedState private(set) var output: String?
+    @ObservedState private(set) var hasAttemptedGeneration = false
 
     private let generatePort: Generator
 

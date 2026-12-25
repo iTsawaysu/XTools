@@ -1,28 +1,28 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class ImageCompressorToolWorkspaceModel: ObservableObject {
+final class ImageCompressorToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<ImageCompressorToolWorkspaceModel>(toolID: ImageHubWorkspaceModel.toolID, slot: "compressor") { preferences in
         ImageCompressorToolWorkspaceModel(preferences: preferences)
     }
 
     let session = ImageProcessedOutputSession()
 
-    @Published var compressionPreference: ImageCompressionPreference {
+    @ObservedState var compressionPreference: ImageCompressionPreference {
         didSet {
             preferences.set(compressionPreference, for: MediaToolPreferenceKeys.imageCompressorPreference)
             if oldValue != compressionPreference { renderIfLoaded() }
         }
     }
-    @Published var limitsDimensions: Bool {
+    @ObservedState var limitsDimensions: Bool {
         didSet {
             preferences.set(limitsDimensions, for: MediaToolPreferenceKeys.imageCompressorLimitsDimensions)
             if oldValue != limitsDimensions { renderIfLoaded() }
         }
     }
-    @Published var maxPixelLength: Int {
+    @ObservedState var maxPixelLength: Int {
         didSet {
             preferences.set(maxPixelLength, for: MediaToolPreferenceKeys.imageCompressorMaxPixelLength)
             if limitsDimensions, oldValue != maxPixelLength { renderIfLoaded() }

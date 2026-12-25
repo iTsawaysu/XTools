@@ -1,9 +1,9 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class DateCalcToolWorkspaceModel: ObservableObject {
+final class DateCalcToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "date-calculator"
 
     static let key = ToolWorkspaceKey<DateCalcToolWorkspaceModel>(toolID: toolID) { preferences in
@@ -34,14 +34,14 @@ final class DateCalcToolWorkspaceModel: ObservableObject {
         }
     }
 
-    @Published var mode: Mode {
+    @ObservedState var mode: Mode {
         didSet {
             guard mode != oldValue else { return }
             preferences.set(mode, for: Self.modePreference)
         }
     }
 
-    @Published var session = DateCalcWorkspace()
+    @ObservedState var session = DateCalcWorkspace()
 
     private let preferences: ToolPreferenceStore
 

@@ -1,16 +1,16 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class KeycodeToolWorkspaceModel: ObservableObject {
+final class KeycodeToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "keycode-info"
 
     static let key = ToolWorkspaceKey<KeycodeToolWorkspaceModel>(toolID: toolID) { _ in
         KeycodeToolWorkspaceModel()
     }
 
-    @Published var snapshot: KeyboardEventSnapshot?
+    @ObservedState var snapshot: KeyboardEventSnapshot?
 }
 
 final class KeycodePageController: ToolPageController {

@@ -1,4 +1,3 @@
-import Combine
 import XToolsCore
 import Foundation
 
@@ -20,8 +19,9 @@ private actor ManualHTMLParser {
 }
 
 @MainActor
-final class HTMLToMarkdownSession: ObservableObject {
-    @Published var urlText = "" {
+final class HTMLToMarkdownSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState var urlText = "" {
         didSet {
             guard urlText != oldValue else { return }
             revokeRemoteImageAuthorization()
@@ -33,17 +33,17 @@ final class HTMLToMarkdownSession: ObservableObject {
             }
         }
     }
-    @Published private(set) var extractArticleOnly = true
-    @Published private(set) var inputHTML = ""
-    @Published private(set) var markdown = ""
-    @Published private(set) var error: String?
-    @Published private(set) var warning: String? {
+    @ObservedState private(set) var extractArticleOnly = true
+    @ObservedState private(set) var inputHTML = ""
+    @ObservedState private(set) var markdown = ""
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var warning: String? {
         didSet { if warning == nil { diagnostic = nil } }
     }
-    @Published private(set) var diagnostic: FormatDiagnostic?
-    @Published private(set) var phase: HTMLToMarkdownSessionPhase = .idle
-    @Published private(set) var formatAttempt = 0
-    @Published private(set) var previewAuthorizationGeneration = 0
+    @ObservedState private(set) var diagnostic: FormatDiagnostic?
+    @ObservedState private(set) var phase: HTMLToMarkdownSessionPhase = .idle
+    @ObservedState private(set) var formatAttempt = 0
+    @ObservedState private(set) var previewAuthorizationGeneration = 0
 
     private let urlOperation: HTMLToMarkdownURLOperation
     private let manualOperation: HTMLToMarkdownManualOperation

@@ -1,4 +1,3 @@
-import Combine
 import XToolsCore
 import Foundation
 
@@ -8,7 +7,8 @@ typealias HashDigestOperation = @Sendable (
 ) -> [HashDigestPipeline.DigestItem]?
 
 @MainActor
-final class HashTextToolWorkspaceModel: ObservableObject {
+final class HashTextToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "hash-text"
 
     static let realtimeUTF8ByteLimit = 64 * 1_024
@@ -17,22 +17,22 @@ final class HashTextToolWorkspaceModel: ObservableObject {
         HashTextToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(input, oldValue) else { return }
             inputDidChange()
         }
     }
 
-    @Published var encoding: DigestEncoding.Mode {
+    @ObservedState var encoding: DigestEncoding.Mode {
         didSet {
             preferences.set(encoding, for: SensitiveToolPreferenceKeys.hashDigestEncoding)
         }
     }
 
-    @Published private(set) var digests: [HashDigestPipeline.DigestItem] = []
-    @Published private(set) var isComputing = false
-    @Published private(set) var usesExplicitComputation = false
+    @ObservedState private(set) var digests: [HashDigestPipeline.DigestItem] = []
+    @ObservedState private(set) var isComputing = false
+    @ObservedState private(set) var usesExplicitComputation = false
 
     private let preferences: ToolPreferenceStore
     private let execution: SupersedingExecutionSession

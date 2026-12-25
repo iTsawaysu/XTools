@@ -1,20 +1,20 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class YAMLPrettifyToolWorkspaceModel: ObservableObject {
+final class YAMLPrettifyToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<YAMLPrettifyToolWorkspaceModel>(toolID: FormatterHubWorkspaceModel.toolID, slot: "yaml") { preferences in
         YAMLPrettifyToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(input, oldValue) else { return }
             execution.sourceDidChange()
         }
     }
-    @Published var sortKeys: Bool = false {
+    @ObservedState var sortKeys: Bool = false {
         didSet {
             guard sortKeys != oldValue else { return }
             execution.sourceDidChange()

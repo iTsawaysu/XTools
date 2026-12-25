@@ -1,27 +1,27 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class SQLPrettifyToolWorkspaceModel: ObservableObject {
+final class SQLPrettifyToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<SQLPrettifyToolWorkspaceModel>(toolID: FormatterHubWorkspaceModel.toolID, slot: "sql") { preferences in
         SQLPrettifyToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(input, oldValue) else { return }
             execution.sourceDidChange()
         }
     }
-    @Published var keywordCase: SQLFormatting.KeywordCase {
+    @ObservedState var keywordCase: SQLFormatting.KeywordCase {
         didSet {
             guard keywordCase != oldValue else { return }
             execution.sourceDidChange()
             preferences.set(keywordCase, for: TextDevelopmentToolPreferenceKeys.sqlKeywordCase)
         }
     }
-    @Published var formatMode: FormatterIndentMode {
+    @ObservedState var formatMode: FormatterIndentMode {
         didSet {
             guard formatMode != oldValue else { return }
             execution.sourceDidChange()

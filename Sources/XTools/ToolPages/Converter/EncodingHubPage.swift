@@ -1,8 +1,8 @@
 import AppKit
-import Combine
 
 @MainActor
-final class EncodingHubWorkspaceModel: ObservableObject {
+final class EncodingHubWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "text-encoding"
 
     static let key = ToolWorkspaceKey<EncodingHubWorkspaceModel>(toolID: toolID) { preferences in
@@ -39,7 +39,7 @@ final class EncodingHubWorkspaceModel: ObservableObject {
         }
     }
 
-    @Published var segment: Segment {
+    @ObservedState var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
             preferences.set(segment, for: Self.segmentPreference)

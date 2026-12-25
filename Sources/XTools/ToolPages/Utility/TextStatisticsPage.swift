@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import XToolsCore
 
 final class TextStatisticsPageController: ToolPageController {

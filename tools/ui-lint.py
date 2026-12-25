@@ -70,9 +70,9 @@ def scan(root: Path) -> list[Violation]:
     facts = []
     for fact in scan_syntax(files + tests):
         path = Path(fact.path)
-        if fact.kind == "import" and fact.name in {"SwiftUI", "SwiftUICore", "WebKit", "NaturalLanguage", "CoreImage", "Yams", "cmark_gfm", "cmark_gfm_extensions"}:
+        if fact.kind == "import" and fact.name in {"SwiftUI", "SwiftUICore", "WebKit", "NaturalLanguage", "CoreImage", "Yams", "cmark_gfm", "cmark_gfm_extensions", "Combine"}:
             add(violations, "ui-forbidden-import", path, root, fact.line,
-                f"use native AppKit + CoreRust instead of importing {fact.name}")
+                f"use native AppKit + StateObservation + CoreRust instead of importing {fact.name}")
         if fact.kind == "ui-bridge":
             add(violations, "ui-bridge", path, root, fact.line,
                 f"replace {fact.name} with a native view or controller")
@@ -164,6 +164,10 @@ def scan(root: Path) -> list[Violation]:
             if page and re.search(r"\bToolTheme\.Shadow\.", line):
                 add(violations, "page-static-shadow", path, root, number,
                     "static page surfaces separate by surface luminance, not shadow")
+
+            if re.search(r"\b(ObservableObject|AnyCancellable)\b|@Published\b", line):
+                add(violations, "combine-symbol", path, root, number,
+                    "use ObservableModel / @ObservedState / ObservationToken instead of Combine")
 
             if re.search(r"\bNSSegmentedControl\s*\(", line):
                 add(violations, "raw-segmented-control", path, root, number,

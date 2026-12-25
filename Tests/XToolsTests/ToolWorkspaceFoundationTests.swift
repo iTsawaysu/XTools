@@ -1,5 +1,4 @@
 @testable import XTools
-import Combine
 import Foundation
 import Testing
 
@@ -153,8 +152,9 @@ struct ToolWorkspaceRepositoryTests {
 }
 
 @MainActor
-private final class WorkspaceTestModel: ObservableObject {
-    @Published var value: String
+private final class WorkspaceTestModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState var value: String
 
     init(value: String) {
         self.value = value

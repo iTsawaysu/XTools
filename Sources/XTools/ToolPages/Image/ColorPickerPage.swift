@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import XToolsCore
 
 func colorSliderValueText(_ value: Double, suffix: String) -> String {
@@ -7,14 +6,15 @@ func colorSliderValueText(_ value: Double, suffix: String) -> String {
 }
 
 @MainActor
-final class ColorToolWorkspaceModel: ObservableObject {
+final class ColorToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "color-picker"
 
     static let key = ToolWorkspaceKey<ColorToolWorkspaceModel>(toolID: toolID) { _ in
         ColorToolWorkspaceModel()
     }
 
-    @Published private(set) var state = CSSColorWorkspaceState()
+    @ObservedState private(set) var state = CSSColorWorkspaceState()
 
     func send(_ action: CSSColorWorkspaceAction) {
         var next = state

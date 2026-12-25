@@ -896,8 +896,9 @@ struct TextDevelopmentWorkspaceRetentionTests {
 }
 
 @MainActor
-private final class RetentionDraftProbeModel: ObservableObject {
-    @Published var text: String
+private final class RetentionDraftProbeModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState var text: String
 
     init(text: String = "") {
         self.text = text
@@ -905,8 +906,9 @@ private final class RetentionDraftProbeModel: ObservableObject {
 }
 
 @MainActor
-private final class RetentionTransformProbeModel: ObservableObject {
-    @Published var input = ""
+private final class RetentionTransformProbeModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState var input = ""
     let execution = IndexFormatExecutionSession()
 
     var output: String { execution.binding.output }

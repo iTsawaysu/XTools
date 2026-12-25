@@ -1,6 +1,5 @@
 import XToolsCore
 import AppKit
-import Combine
 
 enum IndexConverterFailure: Error, Sendable {
     case invalidInput
@@ -53,27 +52,28 @@ typealias IndexConverterBackgroundExecutor = @Sendable (
 ) async -> IndexConverterExecutionResult
 
 @MainActor
-final class IndexConverterToolWorkspaceModel: ObservableObject {
+final class IndexConverterToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let defaultSynchronousInputByteLimit = 4 * 1024
     static let defaultBackgroundDebounce: Duration = .milliseconds(120)
 
-    @Published var mode: String {
+    @ObservedState var mode: String {
         didSet {
             guard mode != oldValue, !isApplyingControlledMutation else { return }
             refresh()
         }
     }
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(input, oldValue), !isApplyingControlledMutation else { return }
             inputReplacementToken = 0
             refresh()
         }
     }
-    @Published private(set) var output = ""
-    @Published private(set) var error: String?
-    @Published private(set) var isProcessing = false
-    @Published private(set) var inputReplacementToken = 0
+    @ObservedState private(set) var output = ""
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var isProcessing = false
+    @ObservedState private(set) var inputReplacementToken = 0
 
     private let synchronousInputByteLimit: Int
     private let backgroundDebounce: Duration

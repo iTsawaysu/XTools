@@ -1,6 +1,5 @@
 import XToolsCore
 import AppKit
-import Combine
 
 struct StringObfuscationRequest: Equatable, Sendable {
     let input: String
@@ -24,7 +23,8 @@ typealias StringObfuscationBackgroundRenderer = @Sendable (
 ) async -> String?
 
 @MainActor
-final class StringObfuscatorToolWorkspaceModel: ObservableObject {
+final class StringObfuscatorToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "string-obfuscator"
 
     static let synchronousInputByteLimit = 64 * 1_024
@@ -34,37 +34,37 @@ final class StringObfuscatorToolWorkspaceModel: ObservableObject {
         StringObfuscatorToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(input, oldValue) else { return }
             refresh()
         }
     }
-    @Published private(set) var output = ""
-    @Published private(set) var isProcessing = false
-    @Published private(set) var usesNativeOutput = false
-    @Published var keepFirst: Int {
+    @ObservedState private(set) var output = ""
+    @ObservedState private(set) var isProcessing = false
+    @ObservedState private(set) var usesNativeOutput = false
+    @ObservedState var keepFirst: Int {
         didSet {
             guard keepFirst != oldValue else { return }
             preferences.set(keepFirst, for: SensitiveToolPreferenceKeys.obfuscatorKeepFirst)
             refresh()
         }
     }
-    @Published var keepLast: Int {
+    @ObservedState var keepLast: Int {
         didSet {
             guard keepLast != oldValue else { return }
             preferences.set(keepLast, for: SensitiveToolPreferenceKeys.obfuscatorKeepLast)
             refresh()
         }
     }
-    @Published var keepSpaces: Bool {
+    @ObservedState var keepSpaces: Bool {
         didSet {
             guard keepSpaces != oldValue else { return }
             preferences.set(keepSpaces, for: SensitiveToolPreferenceKeys.obfuscatorKeepSpaces)
             refresh()
         }
     }
-    @Published private(set) var replacementChar: String
+    @ObservedState private(set) var replacementChar: String
 
     private let preferences: ToolPreferenceStore
     private let synchronousInputByteLimit: Int

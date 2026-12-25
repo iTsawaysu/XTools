@@ -1,20 +1,20 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class JSONFormatterToolWorkspaceModel: ObservableObject {
+final class JSONFormatterToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<JSONFormatterToolWorkspaceModel>(toolID: FormatterHubWorkspaceModel.toolID, slot: "json") { preferences in
         JSONFormatterToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(input, oldValue) else { return }
             execution.sourceDidChange()
         }
     }
-    @Published var escape: Bool = false {
+    @ObservedState var escape: Bool = false {
         didSet {
             guard escape != oldValue else { return }
             execution.sourceDidChange()
@@ -22,7 +22,7 @@ final class JSONFormatterToolWorkspaceModel: ObservableObject {
             preferences.set(escape, for: TextDevelopmentToolPreferenceKeys.jsonEscape)
         }
     }
-    @Published var unescape: Bool = false {
+    @ObservedState var unescape: Bool = false {
         didSet {
             guard unescape != oldValue else { return }
             execution.sourceDidChange()
@@ -30,14 +30,14 @@ final class JSONFormatterToolWorkspaceModel: ObservableObject {
             preferences.set(unescape, for: TextDevelopmentToolPreferenceKeys.jsonUnescape)
         }
     }
-    @Published var formatMode: FormatterIndentMode {
+    @ObservedState var formatMode: FormatterIndentMode {
         didSet {
             guard formatMode != oldValue else { return }
             execution.sourceDidChange()
             preferences.set(formatMode, for: TextDevelopmentToolPreferenceKeys.jsonIndent)
         }
     }
-    @Published var sortKeys: Bool = false {
+    @ObservedState var sortKeys: Bool = false {
         didSet {
             guard sortKeys != oldValue else { return }
             execution.sourceDidChange()

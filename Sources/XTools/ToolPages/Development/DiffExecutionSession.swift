@@ -1,4 +1,3 @@
-import Combine
 import XToolsCore
 import Foundation
 
@@ -10,10 +9,11 @@ enum DiffExecutionResultState: Equatable {
 }
 
 @MainActor
-final class DiffExecutionSession: ObservableObject {
-    @Published private(set) var binding: DiffExecutionBinding
-    @Published private(set) var isRunning = false
-    @Published private(set) var resultState: DiffExecutionResultState
+final class DiffExecutionSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState private(set) var binding: DiffExecutionBinding
+    @ObservedState private(set) var isRunning = false
+    @ObservedState private(set) var resultState: DiffExecutionResultState
 
     var isDisplayingStaleResult: Bool {
         resultState == .stale
