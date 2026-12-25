@@ -1,8 +1,8 @@
-import Combine
 import Foundation
 
 @MainActor
-final class CommandPaletteSessionModel: ObservableObject {
+final class CommandPaletteSessionModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     private enum LandingMetrics {
         static let recentsLimit = 5
     }
@@ -37,7 +37,7 @@ final class CommandPaletteSessionModel: ObservableObject {
     private(set) var landingCacheHitCount = 0
     #endif
 
-    @Published private var state: State
+    @ObservedState private var state: State
 
     private let registry: ToolRegistry
     private let usage: any PaletteUsageScoring

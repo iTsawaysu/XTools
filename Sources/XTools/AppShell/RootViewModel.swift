@@ -1,9 +1,9 @@
 import AppKit
-import Combine
 
 @MainActor
-final class RootViewModel: ObservableObject {
-    @Published var selectedToolID: ToolID? {
+final class RootViewModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState var selectedToolID: ToolID? {
         didSet {
             guard oldValue != selectedToolID else { return }
             if let selectedToolID {
@@ -11,17 +11,17 @@ final class RootViewModel: ObservableObject {
             }
         }
     }
-    @Published var searchText = ""
-    @Published var autoResumeLastTool: Bool {
+    @ObservedState var searchText = ""
+    @ObservedState var autoResumeLastTool: Bool {
         didSet { preferences?.set(autoResumeLastTool, for: AppShellPreferenceKeys.autoResumeLastTool) }
     }
-    @Published var sidebarVisibility: SidebarVisibility {
+    @ObservedState var sidebarVisibility: SidebarVisibility {
         didSet {
             guard oldValue != sidebarVisibility else { return }
             preferences?.set(sidebarVisibility, for: Self.sidebarVisibilityPreference)
         }
     }
-    @Published private(set) var searchFocusToken = 0
+    @ObservedState private(set) var searchFocusToken = 0
     var hasHandledInitialToolSelection = false
     let commandPalettePresentation = CommandPalettePresentationModel()
 

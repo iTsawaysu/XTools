@@ -1,13 +1,12 @@
 import AppKit
-import Combine
 
 @MainActor
 final class RootPreferencesSheet: NSPanel {
     private let defaults: UserDefaults
     private let model: RootViewModel
     private let resume = ToolCapsuleSwitch(accessibilityLabel: "启动时继续上次工具")
-    private var resumeObservation: AnyCancellable?
-    private var themeObservation: AnyCancellable?
+    private var resumeObservation: ObservationToken?
+    private var themeObservation: ObservationToken?
 
     init(defaults: UserDefaults, model: RootViewModel) {
         self.defaults = defaults
@@ -63,15 +62,17 @@ final class RootPreferencesSheet: NSPanel {
         let themeSize = themes.intrinsicContentSize
         themes.frame = NSRect(origin: NSPoint(x: 416 - themeSize.width, y: 120), size: themeSize)
         panel.addSubview(themes)
-        themeObservation = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
-            .receive(on: RunLoop.main)
-            .sink { [weak self, weak themes] _ in
-                guard let self, self.sheetParent != nil else { return }
-                let value = self.defaults.string(forKey: AppThemePreference.defaultsKey) ?? ""
-                let preference = AppThemePreference(preferenceValue: value)
-                themes?.select(preference.rawValue, reduceMotion: ToolMotion.systemReduceMotionEnabled)
-                preference.apply(to: self)
-            }
+        themeObservation = NotificationCenter.default.observe(
+            UserDefaults.didChangeNotification,
+            object: defaults,
+            onMain: true
+        ) { [weak self, weak themes] _ in
+            guard let self, self.sheetParent != nil else { return }
+            let value = self.defaults.string(forKey: AppThemePreference.defaultsKey) ?? ""
+            let preference = AppThemePreference(preferenceValue: value)
+            themes?.select(preference.rawValue, reduceMotion: ToolMotion.systemReduceMotionEnabled)
+            preference.apply(to: self)
+        }
 
         label("启动时继续上次工具", 180, ToolFonts.bodyMedium())
         label("关闭时，XTools 会直接打开个人工作台。", 198, ToolFonts.caption(), ToolPalette.textSecondary)

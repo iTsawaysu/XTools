@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 struct ToolToastMessage: Identifiable, Equatable {
     typealias Tone = ToolFeedbackTone
@@ -33,10 +32,11 @@ struct ToolAccessibilityAnnouncer: ToolAccessibilityAnnouncing {
 }
 
 @MainActor
-final class ToolToastCenter: ObservableObject {
+final class ToolToastCenter: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let maxVisibleMessages = 4
 
-    @Published private(set) var messages: [ToolToastMessage] = []
+    @ObservedState private(set) var messages: [ToolToastMessage] = []
 
     private let announcer: any ToolAccessibilityAnnouncing
     private var dismissTasks: [UUID: Task<Void, Never>] = [:]

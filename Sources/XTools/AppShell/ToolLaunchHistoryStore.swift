@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import Foundation
 import os
 
@@ -85,17 +84,18 @@ private enum ToolLaunchHistoryLog {
 }
 
 @MainActor
-final class ToolLaunchHistoryStore: ObservableObject, PaletteUsageScoring {
+final class ToolLaunchHistoryStore: ObservableModel, PaletteUsageScoring {
+    let objectWillChange = ChangeSignal()
     static let persistenceKey = "tools.launchHistory.v1"
 
     private static let legacyDashboardKey = "tools.dashboard.preferences.v1"
     private static let legacyPaletteKey = "tools.palette.recents.v1"
 
-    @Published private var snapshot: ToolLaunchHistorySnapshot
+    @ObservedState private var snapshot: ToolLaunchHistorySnapshot
     private let persistence: ToolLaunchHistoryPersistence?
     private let calendar: Calendar
     private let now: () -> Date
-    private var terminationObserver: AnyCancellable?
+    private var terminationObserver: ObservationToken?
 
     init(
         defaults: UserDefaults? = .standard,
@@ -121,8 +121,9 @@ final class ToolLaunchHistoryStore: ObservableObject, PaletteUsageScoring {
         if cutoff != nil && (loaded.needsMigration || initial != loaded.snapshot) {
             persistence?.enqueue(initial)
         }
-        terminationObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
-            .sink { _ in persistence?.flush() }
+        terminationObserver = NotificationCenter.default.observe(NSApplication.willTerminateNotification) { _ in
+            persistence?.flush()
+        }
     }
 
     deinit {

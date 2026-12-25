@@ -1,10 +1,11 @@
 import Foundation
 
 @MainActor
-final class FavoritesStore: ObservableObject {
+final class FavoritesStore: ObservableModel {
+    let objectWillChange = ChangeSignal()
     private static let storageKey = "tools.favorites.v1"
 
-    @Published private(set) var favoriteIDs: [ToolID]
+    @ObservedState private(set) var favoriteIDs: [ToolID]
 
     private let defaults: UserDefaults
     private var favoriteSet: Set<ToolID>

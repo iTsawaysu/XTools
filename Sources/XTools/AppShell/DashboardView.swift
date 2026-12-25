@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 final class DashboardContentView: ToolSurface {
     private typealias Metrics = ToolMetrics.Workbench
@@ -21,7 +20,7 @@ final class DashboardContentView: ToolSurface {
     private let categoryTitle = NSTextField.toolLabel("分类", font: ToolFonts.bodyLarge(weight: .semibold))
     private let categories: [DashboardButton]
     private let suggestionBar = SmartPasteSuggestionView(floating: false)
-    private var observation: AnyCancellable?
+    private var observation: ObservationToken?
     private var live = false
     private var reduceMotion = false
     private var awaitingArrival = false
@@ -69,8 +68,8 @@ final class DashboardContentView: ToolSurface {
             document.addSubview(button)
         }
         observation = store.objectWillChange.merge(with: favorites.objectWillChange)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.reloadLists() }
+            .receiveOnMain()
+            .sink { [weak self] in self?.reloadLists() }
         setLive(false)
     }
 

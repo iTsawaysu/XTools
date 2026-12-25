@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 enum ToolColorScheme { case light, dark }
 
@@ -14,8 +13,9 @@ extension AppThemePreference {
 }
 
 @MainActor
-final class SystemAppearanceSource: ObservableObject {
-    @Published private(set) var colorScheme: ToolColorScheme
+final class SystemAppearanceSource: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState private(set) var colorScheme: ToolColorScheme
 
     private let application: NSApplication
     private var appearanceObserver: NSKeyValueObservation?

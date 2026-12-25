@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 @MainActor
 final class WindowToolbarController: NSObject, NSToolbarDelegate {
@@ -12,7 +11,7 @@ final class WindowToolbarController: NSObject, NSToolbarDelegate {
     private let sidebar = TitlebarButton(symbol: "sidebar.left", size: ToolMetrics.IconSize.large)
     private let favorite = TitlebarButton(symbol: "star", size: ToolMetrics.IconSize.medium, isFavorite: true)
     private let command = CommandTriggerButton()
-    private var subscriptions = Set<AnyCancellable>()
+    private var subscriptions = Set<ObservationToken>()
 
     init(navigation: ToolNavigationActions, toastCenter: ToolToastCenter) {
         self.navigation = navigation

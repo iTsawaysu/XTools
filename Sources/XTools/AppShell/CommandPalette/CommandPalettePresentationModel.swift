@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 @MainActor
 protocol CommandPalettePresentationLifecycle: AnyObject {
@@ -8,7 +7,8 @@ protocol CommandPalettePresentationLifecycle: AnyObject {
 }
 
 @MainActor
-final class CommandPalettePresentationModel: ObservableObject {
+final class CommandPalettePresentationModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     private struct State {
         var shows = false
         var focusToken = 0
@@ -16,14 +16,14 @@ final class CommandPalettePresentationModel: ObservableObject {
         var hasPresented = false
     }
 
-    @Published private var state = State()
+    @ObservedState private var state = State()
     private weak var lifecycle: (any CommandPalettePresentationLifecycle)?
     private var openingKeys: [NSEvent] = []
     private var openingKeyDeadline: TimeInterval?
 
     var shows: Bool { state.shows }
-    var visibility: AnyPublisher<Bool, Never> {
-        $state.map(\.shows).removeDuplicates().eraseToAnyPublisher()
+    var visibility: ObservedStream<Bool> {
+        $state.map(\.shows).removeDuplicates()
     }
     var focusToken: Int { state.focusToken }
     var session: Int { state.session }

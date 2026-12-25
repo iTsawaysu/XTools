@@ -1,10 +1,9 @@
 import AppKit
-import Combine
 
 @MainActor
 final class ToolToastHost: NSView {
     private let center: ToolToastCenter
-    private var observation: AnyCancellable?
+    private var observation: ObservationToken?
     private var cards: [ToolToastCard] = []
 
     init(center: ToolToastCenter) {
