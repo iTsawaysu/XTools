@@ -88,6 +88,19 @@ public enum JSONStructuralDiff {
         }
         try cancellation.check()
 
+        // Fused Rust single-FFI fast path (parallel format + in-Rust diff, zero intermediate round-trip!)
+        if parserDidStart == nil,
+           let fastPrepared = try fastRustStructuralDiff(
+               left: left,
+               right: right,
+               labels: labels,
+               options: options,
+               budget: budget,
+               cancellation: cancellation
+           ) {
+            return fastPrepared
+        }
+
         let preparedLeft: PreparedSide
         let preparedRight: PreparedSide
         do {
@@ -212,6 +225,113 @@ public enum JSONStructuralDiff {
                 exactIdentity: nil,
                 duplicateKeys: [],
                 diagnostic: FormatDiagnostic(formatName: "JSON", message: "JSON 语法错误")
+            )
+        }
+    }
+
+    private static func fastRustStructuralDiff(
+        left: String,
+        right: String,
+        labels: JSONDiffValidation.SideLabels,
+        options: JSONDiffOptions,
+        budget: LineDiffBudget,
+        cancellation: CancellationChecker
+    ) throws -> PreparedResult? {
+        guard left.utf8.count <= StructuredTextExecution.maximumInputBytes,
+              right.utf8.count <= StructuredTextExecution.maximumInputBytes else {
+            return nil
+        }
+        let res = RustCoreBridge.jsonStructuralDiff(
+            left: left,
+            right: right,
+            sortArrays: options.ignoreArrayOrder,
+            maxOutputBytes: StructuredTextExecution.outputByteLimit,
+            maxLines: budget.maximumInputLinesPerSide,
+            maxLCSCells: budget.maximumLCSCells
+        )
+        if res.code == -1 { throw CancellationError() }
+        guard res.code == 0, res.payload.count >= 21 else { return nil }
+
+        return try res.payload.withUnsafeBytes { raw -> PreparedResult? in
+            guard let basePtr = raw.baseAddress else { return nil }
+            var off = 0
+            let identical = raw.load(fromByteOffset: off, as: UInt8.self) != 0
+            off += 1
+
+            func readDups() -> Bool? {
+                guard off + 4 <= raw.count else { return nil }
+                let count = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+                off += 4
+                for _ in 0..<count {
+                    guard off + 4 <= raw.count else { return nil }
+                    let dLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+                    off += 4
+                    guard off + dLen <= raw.count else { return nil }
+                    off += dLen
+                }
+                return count > 0
+            }
+
+            guard let leftHasDups = readDups(), let rightHasDups = readDups() else { return nil }
+
+            guard off + 4 <= raw.count else { return nil }
+            let lLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+            off += 4
+            guard off + lLen <= raw.count else { return nil }
+            let lOff = off
+            off += lLen
+
+            guard off + 4 <= raw.count else { return nil }
+            let rLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+            off += 4
+            guard off + rLen <= raw.count else { return nil }
+            let rOff = off
+            off += rLen
+
+            guard off + 4 <= raw.count else { return nil }
+            let diffLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+            off += 4
+            guard off + diffLen <= raw.count else { return nil }
+
+            let lBytes = UnsafeBufferPointer(
+                start: basePtr.advanced(by: lOff).assumingMemoryBound(to: UInt8.self),
+                count: lLen
+            )
+            let rBytes = UnsafeBufferPointer(
+                start: basePtr.advanced(by: rOff).assumingMemoryBound(to: UInt8.self),
+                count: rLen
+            )
+            let leftText = String(decoding: lBytes, as: UTF8.self)
+            let rightText = identical ? leftText : String(decoding: rBytes, as: UTF8.self)
+            let warning = JSONDiffValidation.comparisonWarning(
+                leftHasDuplicateKeys: leftHasDups,
+                rightHasDuplicateKeys: rightHasDups,
+                labels: labels
+            )
+
+            if identical {
+                return PreparedResult(
+                    decision: .comparable([]),
+                    leftDisplayText: leftText,
+                    rightDisplayText: rightText,
+                    warning: warning
+                )
+            }
+
+            let diffSlice = UnsafeRawBufferPointer(start: basePtr.advanced(by: off), count: diffLen)
+            guard let rows = try LineDiffer.decodeRustAlignedRows(
+                leftBytes: lBytes,
+                rightBytes: rBytes,
+                diffBytes: diffSlice,
+                cancellation: cancellation
+            ) else {
+                return nil
+            }
+            return PreparedResult(
+                decision: .comparable(rows),
+                leftDisplayText: leftText,
+                rightDisplayText: rightText,
+                warning: warning
             )
         }
     }

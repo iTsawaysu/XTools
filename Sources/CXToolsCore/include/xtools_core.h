@@ -36,6 +36,15 @@ XtBuf xt_json_format(
     const uint8_t *cancel
 );
 int32_t xt_json_validate(const uint8_t *ptr, size_t len, uint32_t max_depth);
+XtBuf xt_json_structural_diff(
+    const uint8_t *l_ptr, size_t l_len,
+    const uint8_t *r_ptr, size_t r_len,
+    uint8_t sort_arrays,
+    uint64_t max_output_bytes,
+    uint32_t max_lines,
+    uint64_t max_lcs_cells,
+    const uint8_t *cancel
+);
 
 // YAML
 XtBuf xt_yaml_validate(
@@ -73,6 +82,12 @@ XtBuf xt_diff_lines(
     const uint8_t *left_ptr, size_t left_len,
     const uint8_t *right_ptr, size_t right_len,
     uint8_t ignore_ws, uint8_t ignore_case,
+    const uint8_t *cancel
+);
+XtBuf xt_diff_aligned_fast(
+    const uint8_t *left_ptr, size_t left_len,
+    const uint8_t *right_ptr, size_t right_len,
+    uint32_t max_lines, uint64_t max_lcs_cells,
     const uint8_t *cancel
 );
 

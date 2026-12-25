@@ -85,6 +85,32 @@ public enum RustCoreBridge {
         }
     }
 
+    static func jsonStructuralDiff(
+        left: String,
+        right: String,
+        sortArrays: Bool,
+        maxOutputBytes: Int,
+        maxLines: Int,
+        maxLCSCells: Int,
+        cancel: UnsafePointer<UInt8>? = nil
+    ) -> (code: Int32, payload: Data) {
+        withUTF8(left) { lPtr, lLen in
+            withUTF8(right) { rPtr, rLen in
+                let buf = xt_json_structural_diff(
+                    lPtr, lLen,
+                    rPtr, rLen,
+                    sortArrays ? 1 : 0,
+                    UInt64(max(0, maxOutputBytes)),
+                    UInt32(max(1, maxLines)),
+                    UInt64(max(1, maxLCSCells)),
+                    cancel
+                )
+                let res = consumeData(buf)
+                return (code: res.code, payload: res.data)
+            }
+        }
+    }
+
     // MARK: - YAML
 
     static func yamlValidate(
@@ -211,6 +237,27 @@ public enum RustCoreBridge {
                     rPtr, rLen,
                     ignoreWhitespace ? 1 : 0,
                     ignoreCase ? 1 : 0,
+                    cancel
+                )
+                return consumeData(buf)
+            }
+        }
+    }
+
+    static func diffAlignedFast(
+        left: String,
+        right: String,
+        maxLines: Int,
+        maxLCSCells: Int,
+        cancel: UnsafePointer<UInt8>? = nil
+    ) -> (code: Int32, data: Data) {
+        withUTF8(left) { lPtr, lLen in
+            withUTF8(right) { rPtr, rLen in
+                let buf = xt_diff_aligned_fast(
+                    lPtr, lLen,
+                    rPtr, rLen,
+                    UInt32(min(max(1, maxLines), Int(UInt32.max))),
+                    UInt64(max(1, maxLCSCells)),
                     cancel
                 )
                 return consumeData(buf)

@@ -612,250 +612,146 @@ public enum LineDiffer {
         budget: LineDiffBudget,
         cancellation: CancellationChecker
     ) throws -> [DiffAlignedRow]? {
-        // Bail to full path if either side contains bare CR or Unicode NEL/LS/PS line separators
-        // Also records exact UTF-8 byte bounds per line so Rust only diffs the trimmed middle!
-        func splitPureNewlineLines(_ text: String) throws -> (lines: [String], byteStarts: [Int], byteEnds: [Int])? {
-            var mutable = text
-            return try mutable.withUTF8 { bytes -> (lines: [String], byteStarts: [Int], byteEnds: [Int])? in
-                let n = bytes.count
-                guard n > 0 else { return ([], [], []) }
-                let est = min(n / 40 + 1, budget.maximumInputLinesPerSide + 1)
-                var lines: [String] = []
-                var starts: [Int] = []
-                var ends: [Int] = []
-                lines.reserveCapacity(est)
-                starts.reserveCapacity(est)
-                ends.reserveCapacity(est)
-                var start = 0
-                var i = 0
-                while i < n {
-                    if (i & 16383) == 0 { try cancellation.check() }
-                    let b = bytes[i]
-                    if b == 0x0A {
-                        let end = (i > start && bytes[i - 1] == 0x0D) ? (i - 1) : i
-                        guard lines.count < budget.maximumInputLinesPerSide else {
-                            throw LineDiffError.inputTooLarge(
-                                leftLineCount: lines.count + 1,
-                                rightLineCount: lines.count + 1,
-                                maximumLCSCells: budget.maximumLCSCells
-                            )
-                        }
-                        if (lines.count & 255) == 0 { try cancellation.check() }
-                        lines.append(String(decoding: bytes[start..<end], as: UTF8.self))
-                        starts.append(start)
-                        ends.append(end)
-                        start = i + 1
-                    } else if b == 0x0D {
-                        if i + 1 >= n || bytes[i + 1] != 0x0A { return nil }
-                    } else if b == 0xC2 && i + 1 < n && bytes[i + 1] == 0x85 {
-                        return nil
-                    } else if b == 0xE2 && i + 2 < n && bytes[i + 1] == 0x80 && (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9) {
-                        return nil
-                    }
-                    i += 1
+        let rustDiff = RustCoreBridge.diffAlignedFast(
+            left: left,
+            right: right,
+            maxLines: budget.maximumInputLinesPerSide,
+            maxLCSCells: budget.maximumLCSCells
+        )
+        if rustDiff.code == -1 { throw CancellationError() }
+        if rustDiff.code == 3 {
+            throw LineDiffError.inputTooLarge(
+                leftLineCount: budget.maximumInputLinesPerSide + 1,
+                rightLineCount: budget.maximumInputLinesPerSide + 1,
+                maximumLCSCells: budget.maximumLCSCells
+            )
+        }
+        guard rustDiff.code == 0 else { return nil }
+
+        var lMut = left
+        var rMut = right
+        return try lMut.withUTF8 { lBuf in
+            try rMut.withUTF8 { rBuf in
+                try rustDiff.data.withUnsafeBytes { raw in
+                    try decodeRustAlignedRows(
+                        leftBytes: lBuf,
+                        rightBytes: rBuf,
+                        diffBytes: raw,
+                        cancellation: cancellation
+                    )
                 }
-                if start < n {
-                    guard lines.count < budget.maximumInputLinesPerSide else {
-                        throw LineDiffError.inputTooLarge(
-                            leftLineCount: lines.count + 1,
-                            rightLineCount: lines.count + 1,
-                            maximumLCSCells: budget.maximumLCSCells
-                        )
-                    }
-                    lines.append(String(decoding: bytes[start..<n], as: UTF8.self))
-                    starts.append(start)
-                    ends.append(n)
-                } else if bytes[n - 1] == 0x0A {
-                    guard lines.count < budget.maximumInputLinesPerSide else {
-                        throw LineDiffError.inputTooLarge(
-                            leftLineCount: lines.count + 1,
-                            rightLineCount: lines.count + 1,
-                            maximumLCSCells: budget.maximumLCSCells
-                        )
-                    }
-                    lines.append("")
-                    starts.append(n)
-                    ends.append(n)
-                }
-                return (lines, starts, ends)
             }
         }
+    }
 
-        guard let leftSplit = try splitPureNewlineLines(left),
-              let rightSplit = try splitPureNewlineLines(right) else {
-            return nil
-        }
-        let leftLines = leftSplit.lines
-        let rightLines = rightSplit.lines
-        try budget.validateInputLines(leftLineCount: leftLines.count, rightLineCount: rightLines.count)
+    static func decodeRustAlignedRows(
+        leftBytes: UnsafeBufferPointer<UInt8>,
+        rightBytes: UnsafeBufferPointer<UInt8>,
+        diffBytes raw: UnsafeRawBufferPointer,
+        cancellation: CancellationChecker
+    ) throws -> [DiffAlignedRow]? {
+        guard raw.count >= 12 else { return nil }
+        let lCount = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self)))
+        let rCount = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))
+        let opCount = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
+        let lSpansOff = 12
+        let rSpansOff = lSpansOff + lCount * 8
+        let opsOff = rSpansOff + rCount * 8
+        guard raw.count >= opsOff + opCount * 17 else { return nil }
 
-        let lCount = leftLines.count
-        let rCount = rightLines.count
-        var prefix = 0
-        while prefix < lCount && prefix < rCount && ExactUTF8Identity.isExactlyEqual(leftLines[prefix], rightLines[prefix]) {
-            if (prefix & 255) == 0 { try cancellation.check() }
-            prefix += 1
-        }
-        var suffix = 0
-        while suffix < (lCount - prefix) && suffix < (rCount - prefix)
-            && ExactUTF8Identity.isExactlyEqual(leftLines[lCount - 1 - suffix], rightLines[rCount - 1 - suffix]) {
-            if (suffix & 255) == 0 { try cancellation.check() }
-            suffix += 1
-        }
-
-        let midL = lCount - prefix - suffix
-        let midR = rCount - prefix - suffix
-        if midL > 0 && midR > 0 {
-            guard let cells = LineDiffBudget.estimatedLCSCells(leftLineCount: midL, rightLineCount: midR),
-                  cells <= budget.maximumLCSCells else {
-                return nil
-            }
+        @inline(__always)
+        func decodeLeft(_ idx: Int) -> String {
+            let off = lSpansOff + idx * 8
+            let s = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+            let e = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off + 4, as: UInt32.self)))
+            return String(decoding: leftBytes[s..<e], as: UTF8.self)
         }
 
-        let rustDiff: (code: Int32, data: Data)
-        if midL > 0 && midR > 0 {
-            let lMidStartByte = leftSplit.byteStarts[prefix]
-            let lMidEndByte = leftSplit.byteEnds[lCount - suffix - 1]
-            let rMidStartByte = rightSplit.byteStarts[prefix]
-            let rMidEndByte = rightSplit.byteEnds[rCount - suffix - 1]
-            if lMidEndByte > lMidStartByte && rMidEndByte > rMidStartByte {
-                let lMidStr = String(left.utf8[left.utf8.index(left.utf8.startIndex, offsetBy: lMidStartByte)..<left.utf8.index(left.utf8.startIndex, offsetBy: lMidEndByte)]) ?? ""
-                let rMidStr = String(right.utf8[right.utf8.index(right.utf8.startIndex, offsetBy: rMidStartByte)..<right.utf8.index(right.utf8.startIndex, offsetBy: rMidEndByte)]) ?? ""
-                rustDiff = RustCoreBridge.diffLines(left: lMidStr, right: rMidStr, ignoreWhitespace: false, ignoreCase: false)
-                if rustDiff.code == -1 { throw CancellationError() }
-                if rustDiff.code != 0 || rustDiff.data.count < 4 { return nil }
-            } else {
-                // Degenerate 1-empty-line middle slice: fall back to full path
-                return nil
-            }
-        } else {
-            rustDiff = (0, Data())
+        @inline(__always)
+        func decodeRight(_ idx: Int) -> String {
+            let off = rSpansOff + idx * 8
+            let s = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+            let e = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off + 4, as: UInt32.self)))
+            return String(decoding: rightBytes[s..<e], as: UTF8.self)
         }
 
         var rows: [DiffAlignedRow] = []
         rows.reserveCapacity(max(lCount, rCount))
         var nextUUID = FastDiffRowUUID.reserve(count: lCount + rCount + 16)
+        var pendingRemoved: [DiffDisplayLine] = []
+        var pendingAdded: [DiffDisplayLine] = []
 
-        @inline(__always)
-        func appendUnchanged(_ lIdx: Int, _ rIdx: Int) throws {
-            if (rows.count & 255) == 0 { try cancellation.check() }
-            let lText = leftLines[lIdx]
-            let rText = rightLines[rIdx]
-            let seg = [DiffTextSegment(text: lText, kind: .unchanged)]
-            let lCell = DiffAlignedCell(lineNumber: lIdx + 1, text: lText, indent: 0, segments: seg)
-            let rCell = DiffAlignedCell(lineNumber: rIdx + 1, text: rText, indent: 0, segments: seg)
-            rows.append(DiffAlignedRow(id: FastDiffRowUUID.make(sequence: nextUUID), kind: .unchanged, left: lCell, right: rCell))
-            nextUUID &+= 1
+        func flushPending() throws {
+            if pendingRemoved.isEmpty && pendingAdded.isEmpty { return }
+            let paired = try DiffAlignedRow.pairedRows(
+                removed: pendingRemoved,
+                added: pendingAdded,
+                cancellation: cancellation
+            )
+            rows.append(contentsOf: paired)
+            pendingRemoved.removeAll(keepingCapacity: true)
+            pendingAdded.removeAll(keepingCapacity: true)
         }
 
-        for i in 0..<prefix { try appendUnchanged(i, i) }
-
-        if midL == 0 || midR == 0 {
-            if midL > 0 {
-                for i in 0..<midL {
-                    if (i & 255) == 0 { try cancellation.check() }
-                    let lIdx = prefix + i
-                    let t = leftLines[lIdx]
+        for i in 0..<opCount {
+            if (i & 63) == 0 { try cancellation.check() }
+            let base = opsOff + i * 17
+            let kind = raw.load(fromByteOffset: base, as: UInt8.self)
+            let ls = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: base + 1, as: UInt32.self)))
+            let le = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: base + 5, as: UInt32.self)))
+            let rs = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: base + 9, as: UInt32.self)))
+            let re = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: base + 13, as: UInt32.self)))
+            switch kind {
+            case 0:
+                try flushPending()
+                let count = min(le - ls, re - rs)
+                for off in 0..<count {
+                    if (off & 63) == 0 { try cancellation.check() }
+                    let lIdx = ls + off
+                    let rIdx = rs + off
+                    // Unchanged line: decode ONCE and share String; omit eager segment array allocation!
+                    let text = decodeLeft(lIdx)
+                    let lCell = DiffAlignedCell(lineNumber: lIdx + 1, text: text, indent: 0, segments: nil)
+                    let rCell = DiffAlignedCell(lineNumber: rIdx + 1, text: text, indent: 0, segments: nil)
                     rows.append(DiffAlignedRow(
+                        id: FastDiffRowUUID.make(sequence: nextUUID),
+                        kind: .unchanged,
+                        left: lCell,
+                        right: rCell
+                    ))
+                    nextUUID &+= 1
+                }
+            case 1:
+                for lIdx in ls..<min(le, lCount) {
+                    pendingRemoved.append(DiffDisplayLine(
                         id: FastDiffRowUUID.make(sequence: nextUUID),
                         kind: .removed,
-                        left: DiffAlignedCell(lineNumber: lIdx + 1, text: t, indent: 0, segments: [DiffTextSegment(text: t, kind: .removed)]),
-                        right: nil
+                        oldLineNumber: lIdx + 1,
+                        newLineNumber: nil,
+                        leftText: decodeLeft(lIdx),
+                        rightText: nil,
+                        indent: 0
                     ))
                     nextUUID &+= 1
                 }
-            } else if midR > 0 {
-                for j in 0..<midR {
-                    if (j & 255) == 0 { try cancellation.check() }
-                    let rIdx = prefix + j
-                    let t = rightLines[rIdx]
-                    rows.append(DiffAlignedRow(
+            case 2:
+                for rIdx in rs..<min(re, rCount) {
+                    pendingAdded.append(DiffDisplayLine(
                         id: FastDiffRowUUID.make(sequence: nextUUID),
                         kind: .added,
-                        left: nil,
-                        right: DiffAlignedCell(lineNumber: rIdx + 1, text: t, indent: 0, segments: [DiffTextSegment(text: t, kind: .added)])
+                        oldLineNumber: nil,
+                        newLineNumber: rIdx + 1,
+                        leftText: nil,
+                        rightText: decodeRight(rIdx),
+                        indent: 0
                     ))
                     nextUUID &+= 1
                 }
+            default:
+                break
             }
-            for k in 0..<suffix { try appendUnchanged(lCount - suffix + k, rCount - suffix + k) }
-            return rows
         }
-
-        // Stream ops directly from Rust's trimmed-middle diff
-        try rustDiff.data.withUnsafeBytes { raw in
-            let opCount = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self)))
-            guard raw.count >= 4 + opCount * 17 else { return }
-            var pendingRemoved: [DiffDisplayLine] = []
-            var pendingAdded: [DiffDisplayLine] = []
-
-            func flushPending() throws {
-                if pendingRemoved.isEmpty && pendingAdded.isEmpty { return }
-                let paired = try DiffAlignedRow.pairedRows(
-                    removed: pendingRemoved,
-                    added: pendingAdded,
-                    cancellation: cancellation
-                )
-                rows.append(contentsOf: paired)
-                pendingRemoved.removeAll(keepingCapacity: true)
-                pendingAdded.removeAll(keepingCapacity: true)
-            }
-
-            let midLeftEnd = lCount - suffix
-            let midRightEnd = rCount - suffix
-            for i in 0..<opCount {
-                if (i & 63) == 0 { try cancellation.check() }
-                let base = 4 + i * 17
-                let kind = raw.load(fromByteOffset: base, as: UInt8.self)
-                let ls = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: base + 1, as: UInt32.self)))
-                let le = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: base + 5, as: UInt32.self)))
-                let rs = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: base + 9, as: UInt32.self)))
-                let re = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: base + 13, as: UInt32.self)))
-                switch kind {
-                case 0:
-                    try flushPending()
-                    let count = min(le - ls, re - rs)
-                    for off in 0..<count {
-                        let lIdx = prefix + ls + off
-                        let rIdx = prefix + rs + off
-                        guard lIdx < midLeftEnd, rIdx < midRightEnd else { break }
-                        try appendUnchanged(lIdx, rIdx)
-                    }
-                case 1:
-                    for off in ls..<min(le, midL) {
-                        let lIdx = prefix + off
-                        pendingRemoved.append(DiffDisplayLine(
-                            id: FastDiffRowUUID.make(sequence: nextUUID),
-                            kind: .removed,
-                            oldLineNumber: lIdx + 1,
-                            newLineNumber: nil,
-                            leftText: leftLines[lIdx],
-                            rightText: nil,
-                            indent: 0
-                        ))
-                        nextUUID &+= 1
-                    }
-                case 2:
-                    for off in rs..<min(re, midR) {
-                        let rIdx = prefix + off
-                        pendingAdded.append(DiffDisplayLine(
-                            id: FastDiffRowUUID.make(sequence: nextUUID),
-                            kind: .added,
-                            oldLineNumber: nil,
-                            newLineNumber: rIdx + 1,
-                            leftText: nil,
-                            rightText: rightLines[rIdx],
-                            indent: 0
-                        ))
-                        nextUUID &+= 1
-                    }
-                default:
-                    break
-                }
-            }
-            try flushPending()
-        }
-        for k in 0..<suffix { try appendUnchanged(lCount - suffix + k, rCount - suffix + k) }
+        try flushPending()
         return rows
     }
 

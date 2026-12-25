@@ -760,6 +760,117 @@ pub unsafe extern "C" fn xt_json_validate(ptr: *const u8, len: usize, max_depth:
     if parser.pos == src.len() { 1 } else { 0 }
 }
 
+/// Fused JSON Structural Diff: formats both sides (parallel when >= 64 KB) + runs diff_aligned_bytes
+/// entirely inside Rust in ONE FFI call!
+/// Returns code=0 on success, code=-1 on cancel, code=2 to fall back to Swift for diagnostics/limits.
+/// Binary output layout:
+///   [identical: u8]
+///   [l_dup_count: u32 LE][for each: len u32 + utf8]
+///   [r_dup_count: u32 LE][for each: len u32 + utf8]
+///   [l_fmt_len: u32 LE][l_fmt utf8]
+///   [r_fmt_len: u32 LE][r_fmt utf8]
+///   [diff_len: u32 LE][diff_aligned_bytes payload (0 bytes when identical=1)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xt_json_structural_diff(
+    l_ptr: *const u8,
+    l_len: usize,
+    r_ptr: *const u8,
+    r_len: usize,
+    sort_arrays: u8,
+    max_output_bytes: u64,
+    max_lines: u32,
+    max_lcs_cells: u64,
+    cancel: *const u8,
+) -> XtBuf {
+    if is_cancelled(cancel) {
+        return XtBuf::cancelled();
+    }
+    let l_raw = unsafe { input_slice(l_ptr, l_len) };
+    let r_raw = unsafe { input_slice(r_ptr, r_len) };
+    let sort_arr = sort_arrays != 0;
+
+    // Trim ASCII whitespace on both sides; bail to Swift if either side is empty
+    fn trim_ascii(b: &[u8]) -> &[u8] {
+        let mut s = 0;
+        let mut e = b.len();
+        while s < e && b[s].is_ascii_whitespace() { s += 1; }
+        while e > s && b[e - 1].is_ascii_whitespace() { e -= 1; }
+        &b[s..e]
+    }
+    let l_src = trim_ascii(l_raw);
+    let r_src = trim_ascii(r_raw);
+    if l_src.is_empty() || r_src.is_empty() {
+        return XtBuf::err(2, "empty_fallback");
+    }
+
+    let cancel_addr = cancel as usize;
+    let (l_res, r_res) = if l_src.len() + r_src.len() >= 65_536 {
+        std::thread::scope(|s| {
+            let h = s.spawn(move || {
+                format_json_internal(r_src, 2, true, sort_arr, false, cancel_addr as *const u8)
+            });
+            let left_r = format_json_internal(l_src, 2, true, sort_arr, false, cancel);
+            let right_r = h.join().unwrap_or(Err(Err(-1)));
+            (left_r, right_r)
+        })
+    } else {
+        (
+            format_json_internal(l_src, 2, true, sort_arr, false, cancel),
+            format_json_internal(r_src, 2, true, sort_arr, false, cancel),
+        )
+    };
+
+    let (l_fmt, l_dups) = match l_res {
+        Ok(v) => v,
+        Err(Err(_)) => return XtBuf::cancelled(),
+        Err(Ok(_)) => return XtBuf::err(2, "syntax_fallback"),
+    };
+    let (r_fmt, r_dups) = match r_res {
+        Ok(v) => v,
+        Err(Err(_)) => return XtBuf::cancelled(),
+        Err(Ok(_)) => return XtBuf::err(2, "syntax_fallback"),
+    };
+
+    let limit = max_output_bytes as usize;
+    if limit > 0 && (l_fmt.len() > limit || r_fmt.len() > limit) {
+        return XtBuf::err(2, "limit_fallback");
+    }
+
+    let identical = l_fmt == r_fmt;
+    let diff_payload = if identical {
+        Vec::new()
+    } else {
+        match crate::diff_engine::diff_aligned_bytes(&l_fmt, &r_fmt, max_lines as usize, max_lcs_cells as usize, cancel) {
+            Ok(d) => d,
+            Err(-1) => return XtBuf::cancelled(),
+            Err(_) => return XtBuf::err(2, "diff_fallback"),
+        }
+    };
+
+    let mut cap = 1 + 20 + l_fmt.len() + r_fmt.len() + diff_payload.len();
+    for d in &l_dups { cap += 4 + d.len(); }
+    for d in &r_dups { cap += 4 + d.len(); }
+    let mut out = Vec::with_capacity(cap);
+    out.push(if identical { 1 } else { 0 });
+    out.extend_from_slice(&(l_dups.len() as u32).to_le_bytes());
+    for d in &l_dups {
+        out.extend_from_slice(&(d.len() as u32).to_le_bytes());
+        out.extend_from_slice(d.as_bytes());
+    }
+    out.extend_from_slice(&(r_dups.len() as u32).to_le_bytes());
+    for d in &r_dups {
+        out.extend_from_slice(&(d.len() as u32).to_le_bytes());
+        out.extend_from_slice(d.as_bytes());
+    }
+    out.extend_from_slice(&(l_fmt.len() as u32).to_le_bytes());
+    out.extend_from_slice(&l_fmt);
+    out.extend_from_slice(&(r_fmt.len() as u32).to_le_bytes());
+    out.extend_from_slice(&r_fmt);
+    out.extend_from_slice(&(diff_payload.len() as u32).to_le_bytes());
+    out.extend_from_slice(&diff_payload);
+    XtBuf::ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

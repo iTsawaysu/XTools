@@ -143,7 +143,10 @@ public struct DiffAlignedCell: Equatable, Sendable {
     public let lineNumber: Int?
     public let text: String
     public let indent: Int
-    public let segments: [DiffTextSegment]
+    private let _segments: [DiffTextSegment]?
+    public var segments: [DiffTextSegment] {
+        _segments ?? [DiffTextSegment(text: text, kind: .unchanged)]
+    }
     public let originalLineNumber: Int?
 
     public init(
@@ -156,7 +159,7 @@ public struct DiffAlignedCell: Equatable, Sendable {
         self.lineNumber = lineNumber
         self.text = text
         self.indent = indent
-        self.segments = segments ?? [DiffTextSegment(text: text, kind: .unchanged)]
+        self._segments = segments
         self.originalLineNumber = originalLineNumber ?? lineNumber
     }
 
@@ -164,7 +167,7 @@ public struct DiffAlignedCell: Equatable, Sendable {
         self.lineNumber = lineNumber
         self.text = text
         self.indent = 0
-        self.segments = [DiffTextSegment(text: text, kind: .unchanged)]
+        self._segments = nil
         self.originalLineNumber = nil
     }
 
@@ -172,7 +175,7 @@ public struct DiffAlignedCell: Equatable, Sendable {
         lhs.lineNumber == rhs.lineNumber
             && ExactUTF8Identity(lhs.text) == ExactUTF8Identity(rhs.text)
             && lhs.indent == rhs.indent
-            && lhs.segments == rhs.segments
+            && ((lhs._segments == nil && rhs._segments == nil) || lhs.segments == rhs.segments)
             && lhs.originalLineNumber == rhs.originalLineNumber
     }
 }
