@@ -213,113 +213,132 @@ public enum UserAgentParser {
                     }
                 }
 
-                let lb = asciiLower(b)
-                switch lb {
-                case 0x65:
-                    if matchesAt(bytes, pos: i, end: end, "edg/") {
-                        hasEdge = true
-                        if vEdg == nil { vEdg = readVersion(bytes, from: i + 4, end: end, allowUnderscore: false) }
-                    } else if matchesAt(bytes, pos: i, end: end, "edgios/") {
-                        hasEdge = true
-                        if vEdgiOS == nil { vEdgiOS = readVersion(bytes, from: i + 7, end: end, allowUnderscore: false) }
-                    } else if matchesAt(bytes, pos: i, end: end, "edga/") {
-                        hasEdge = true
-                        if vEdgA == nil { vEdgA = readVersion(bytes, from: i + 5, end: end, allowUnderscore: false) }
-                    }
-                case 0x6F:
-                    if matchesAt(bytes, pos: i, end: end, "opr/") {
-                        hasOpera = true
-                        if vOPR == nil { vOPR = readVersion(bytes, from: i + 4, end: end, allowUnderscore: false) }
-                    } else if matchesAt(bytes, pos: i, end: end, "opera/") {
-                        hasOpera = true
-                        if vOpera == nil { vOpera = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
-                    } else if matchesAt(bytes, pos: i, end: end, "opios/") {
-                        hasOpera = true
-                        if vOPiOS == nil { vOPiOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
-                    } else if vIOSLikeMac == nil && matchesAt(bytes, pos: i, end: end, "os ") {
-                        if let span = readVersion(bytes, from: i + 3, end: end, allowUnderscore: true),
-                           matchesAt(bytes, pos: span.1, end: end, " like mac os x") {
-                            vIOSLikeMac = span
+                if i + 1 < end {
+                    let lb = asciiLower(b)
+                    let b1 = asciiLower(bytes[i + 1])
+                    switch lb {
+                    case 0x65:
+                        if b1 == 0x64 {
+                            if matchesAt(bytes, pos: i, end: end, "edg/") {
+                                hasEdge = true
+                                if vEdg == nil { vEdg = readVersion(bytes, from: i + 4, end: end, allowUnderscore: false) }
+                            } else if matchesAt(bytes, pos: i, end: end, "edgios/") {
+                                hasEdge = true
+                                if vEdgiOS == nil { vEdgiOS = readVersion(bytes, from: i + 7, end: end, allowUnderscore: false) }
+                            } else if matchesAt(bytes, pos: i, end: end, "edga/") {
+                                hasEdge = true
+                                if vEdgA == nil { vEdgA = readVersion(bytes, from: i + 5, end: end, allowUnderscore: false) }
+                            }
                         }
-                    }
-                case 0x66:
-                    if matchesAt(bytes, pos: i, end: end, "firefox/") {
-                        hasFirefox = true
-                        if vFirefox == nil { vFirefox = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false) }
-                    } else if matchesAt(bytes, pos: i, end: end, "fxios/") {
-                        hasFirefox = true
-                        if vFxiOS == nil { vFxiOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
-                    }
-                case 0x63:
-                    if matchesAt(bytes, pos: i, end: end, "chrome") {
-                        hasChromeWord = true
-                        if i + 6 < end && bytes[i + 6] == 0x2F {
-                            hasChrome = true
-                            if vChrome == nil { vChrome = readVersion(bytes, from: i + 7, end: end, allowUnderscore: false) }
+                    case 0x6F:
+                        if b1 == 0x70 {
+                            if matchesAt(bytes, pos: i, end: end, "opr/") {
+                                hasOpera = true
+                                if vOPR == nil { vOPR = readVersion(bytes, from: i + 4, end: end, allowUnderscore: false) }
+                            } else if matchesAt(bytes, pos: i, end: end, "opera/") {
+                                hasOpera = true
+                                if vOpera == nil { vOpera = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
+                            } else if matchesAt(bytes, pos: i, end: end, "opios/") {
+                                hasOpera = true
+                                if vOPiOS == nil { vOPiOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
+                            }
+                        } else if b1 == 0x73 && vIOSLikeMac == nil && i + 2 < end && bytes[i + 2] == 0x20 {
+                            if let span = readVersion(bytes, from: i + 3, end: end, allowUnderscore: true),
+                               matchesAt(bytes, pos: span.1, end: end, " like mac os x") {
+                                vIOSLikeMac = span
+                            }
                         }
-                    } else if matchesAt(bytes, pos: i, end: end, "crios/") {
-                        hasChrome = true
-                        if vCriOS == nil { vCriOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
-                    } else if matchesAt(bytes, pos: i, end: end, "chromium/") {
-                        hasChrome = true
-                        if vChromium == nil { vChromium = readVersion(bytes, from: i + 9, end: end, allowUnderscore: false) }
-                    } else if vIOSCPU == nil {
-                        if matchesAt(bytes, pos: i, end: end, "cpu iphone os ") {
-                            vIOSCPU = readVersion(bytes, from: i + 14, end: end, allowUnderscore: true)
-                        } else if matchesAt(bytes, pos: i, end: end, "cpu os ") {
-                            vIOSCPU = readVersion(bytes, from: i + 7, end: end, allowUnderscore: true)
+                    case 0x66:
+                        if b1 == 0x69 {
+                            if matchesAt(bytes, pos: i, end: end, "firefox/") {
+                                hasFirefox = true
+                                if vFirefox == nil { vFirefox = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false) }
+                            }
+                        } else if b1 == 0x78 {
+                            if matchesAt(bytes, pos: i, end: end, "fxios/") {
+                                hasFirefox = true
+                                if vFxiOS == nil { vFxiOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
+                            }
                         }
-                    }
-                case 0x73:
-                    if !hasSafari && matchesAt(bytes, pos: i, end: end, "safari/") {
-                        hasSafari = true
-                    }
-                case 0x76:
-                    if vVersion == nil && matchesAt(bytes, pos: i, end: end, "version/") {
-                        vVersion = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false)
-                    }
-                case 0x77:
-                    if matchesAt(bytes, pos: i, end: end, "windows nt") {
-                        hasWindowsNT = true
-                        if matchesAt(bytes, pos: i, end: end, "windows nt 10.0") {
-                            winPreset = 4
-                        } else if winPreset < 3 && matchesAt(bytes, pos: i, end: end, "windows nt 6.3") {
-                            winPreset = 3
-                        } else if winPreset < 2 && matchesAt(bytes, pos: i, end: end, "windows nt 6.2") {
-                            winPreset = 2
-                        } else if winPreset < 1 && matchesAt(bytes, pos: i, end: end, "windows nt 6.1") {
-                            winPreset = 1
+                    case 0x63:
+                        if b1 == 0x68 {
+                            if matchesAt(bytes, pos: i, end: end, "chrome") {
+                                hasChromeWord = true
+                                if i + 6 < end && bytes[i + 6] == 0x2F {
+                                    hasChrome = true
+                                    if vChrome == nil { vChrome = readVersion(bytes, from: i + 7, end: end, allowUnderscore: false) }
+                                }
+                            } else if matchesAt(bytes, pos: i, end: end, "chromium/") {
+                                hasChrome = true
+                                if vChromium == nil { vChromium = readVersion(bytes, from: i + 9, end: end, allowUnderscore: false) }
+                            }
+                        } else if b1 == 0x72 {
+                            if matchesAt(bytes, pos: i, end: end, "crios/") {
+                                hasChrome = true
+                                if vCriOS == nil { vCriOS = readVersion(bytes, from: i + 6, end: end, allowUnderscore: false) }
+                            }
+                        } else if b1 == 0x70 && vIOSCPU == nil {
+                            if matchesAt(bytes, pos: i, end: end, "cpu iphone os ") {
+                                vIOSCPU = readVersion(bytes, from: i + 14, end: end, allowUnderscore: true)
+                            } else if matchesAt(bytes, pos: i, end: end, "cpu os ") {
+                                vIOSCPU = readVersion(bytes, from: i + 7, end: end, allowUnderscore: true)
+                            }
                         }
-                        if vWindowsNT == nil && i + 10 < end && bytes[i + 10] == 0x20 {
-                            vWindowsNT = readVersion(bytes, from: i + 11, end: end, allowUnderscore: false)
+                    case 0x73:
+                        if !hasSafari && b1 == 0x61 && matchesAt(bytes, pos: i, end: end, "safari/") {
+                            hasSafari = true
                         }
-                    }
-                case 0x69:
-                    if !hasIPhone && matchesAt(bytes, pos: i, end: end, "iphone") { hasIPhone = true }
-                    else if !hasIPad && matchesAt(bytes, pos: i, end: end, "ipad") { hasIPad = true }
-                    else if !hasIPod && matchesAt(bytes, pos: i, end: end, "ipod") { hasIPod = true }
-                case 0x61:
-                    if matchesAt(bytes, pos: i, end: end, "android") {
-                        hasAndroid = true
-                        if vAndroid == nil && i + 7 < end && bytes[i + 7] == 0x20 {
-                            vAndroid = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false)
+                    case 0x76:
+                        if vVersion == nil && b1 == 0x65 && matchesAt(bytes, pos: i, end: end, "version/") {
+                            vVersion = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false)
                         }
-                    }
-                case 0x6D:
-                    if matchesAt(bytes, pos: i, end: end, "mac os x") {
-                        hasMacOSX = true
-                        if vMacOSX == nil && i + 8 < end && bytes[i + 8] == 0x20 {
-                            vMacOSX = readVersion(bytes, from: i + 9, end: end, allowUnderscore: true)
+                    case 0x77:
+                        if b1 == 0x69 && matchesAt(bytes, pos: i, end: end, "windows nt") {
+                            hasWindowsNT = true
+                            if matchesAt(bytes, pos: i, end: end, "windows nt 10.0") {
+                                winPreset = 4
+                            } else if winPreset < 3 && matchesAt(bytes, pos: i, end: end, "windows nt 6.3") {
+                                winPreset = 3
+                            } else if winPreset < 2 && matchesAt(bytes, pos: i, end: end, "windows nt 6.2") {
+                                winPreset = 2
+                            } else if winPreset < 1 && matchesAt(bytes, pos: i, end: end, "windows nt 6.1") {
+                                winPreset = 1
+                            }
+                            if vWindowsNT == nil && i + 10 < end && bytes[i + 10] == 0x20 {
+                                vWindowsNT = readVersion(bytes, from: i + 11, end: end, allowUnderscore: false)
+                            }
                         }
-                    } else if !hasMobile && matchesAt(bytes, pos: i, end: end, "mobile") {
-                        hasMobile = true
+                    case 0x69:
+                        if b1 == 0x70 {
+                            if !hasIPhone && matchesAt(bytes, pos: i, end: end, "iphone") { hasIPhone = true }
+                            else if !hasIPad && matchesAt(bytes, pos: i, end: end, "ipad") { hasIPad = true }
+                            else if !hasIPod && matchesAt(bytes, pos: i, end: end, "ipod") { hasIPod = true }
+                        }
+                    case 0x61:
+                        if b1 == 0x6E && matchesAt(bytes, pos: i, end: end, "android") {
+                            hasAndroid = true
+                            if vAndroid == nil && i + 7 < end && bytes[i + 7] == 0x20 {
+                                vAndroid = readVersion(bytes, from: i + 8, end: end, allowUnderscore: false)
+                            }
+                        }
+                    case 0x6D:
+                        if b1 == 0x61 {
+                            if matchesAt(bytes, pos: i, end: end, "mac os x") {
+                                hasMacOSX = true
+                                if vMacOSX == nil && i + 8 < end && bytes[i + 8] == 0x20 {
+                                    vMacOSX = readVersion(bytes, from: i + 9, end: end, allowUnderscore: true)
+                                }
+                            }
+                        } else if b1 == 0x6F && !hasMobile && matchesAt(bytes, pos: i, end: end, "mobile") {
+                            hasMobile = true
+                        }
+                    case 0x6C:
+                        if !hasLinux && b1 == 0x69 && matchesAt(bytes, pos: i, end: end, "linux") { hasLinux = true }
+                    case 0x74:
+                        if !hasTablet && b1 == 0x61 && matchesAt(bytes, pos: i, end: end, "tablet") { hasTablet = true }
+                    default:
+                        break
                     }
-                case 0x6C:
-                    if !hasLinux && matchesAt(bytes, pos: i, end: end, "linux") { hasLinux = true }
-                case 0x74:
-                    if !hasTablet && matchesAt(bytes, pos: i, end: end, "tablet") { hasTablet = true }
-                default:
-                    break
                 }
 
                 i += 1

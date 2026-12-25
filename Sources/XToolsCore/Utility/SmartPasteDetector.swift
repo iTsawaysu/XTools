@@ -593,6 +593,13 @@ public enum SmartPasteDetector {
         var mutable = text
         let preflightOK = mutable.withUTF8 { bytes -> Bool in
             let count = bytes.count
+            guard count >= 6, let base = bytes.baseAddress else { return false }
+            guard let firstPct = memchr(base, Int32(0x25), count) else { return false }
+            let firstOffset = UnsafeRawPointer(firstPct) - UnsafeRawPointer(base)
+            guard firstOffset + 5 < count,
+                  memchr(base + firstOffset + 3, Int32(0x25), count - firstOffset - 3) != nil else {
+                return false
+            }
             var i = 0
             while i < count {
                 let b = bytes[i]
