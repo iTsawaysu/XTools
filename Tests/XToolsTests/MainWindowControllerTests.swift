@@ -51,7 +51,7 @@ struct MainWindowControllerTests {
                 #expect(!page.isHiddenOrHasHiddenAncestor)
                 #expect(current.pasteboard === board && current.toastCenter != nil)
                 if let previous { #expect(previous.entryGeneration == 0) }
-                #expect(stage.children.count <= 4)
+                #expect(stage.children.count <= 1)
                 previous = current
             }
         }

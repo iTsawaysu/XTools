@@ -210,8 +210,8 @@ struct OverhaulStressAndLeakTests {
                 }
             }
 
-            // Stage must strictly bound retained children to 1 active + 3 parked = 4
-            #expect(root.detail.stage.children.count <= 4)
+            // Phase 3 single-active-page stage strictly bounds retained children to 1 active + 0 parked = 1
+            #expect(root.detail.stage.children.count <= 1)
             #expect(weakControllers.count >= 33)
 
             window.contentViewController = nil

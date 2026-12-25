@@ -647,7 +647,7 @@ struct PerformanceOptimizationRegressionTests {
         #endif
     }
 
-    @Test @MainActor func toolPageStageRetainsParkedControllersWhenReduceMotionIsEnabled() {
+    @Test @MainActor func toolPageStageUnmountsOutgoingControllerImmediatelyUnderSingleActivePage() {
         let stage = ToolPageStageController(repository: nil)
         stage.view.frame = NSRect(x: 0, y: 0, width: 640, height: 480)
         var created: [ToolPageKey: Int] = [:]
@@ -668,26 +668,28 @@ struct PerformanceOptimizationRegressionTests {
         let controllerA = stage.controller(for: a)
         #expect(controllerA?.view.superview?.isHidden == false)
         #expect(controllerA?.view.superview?.alphaValue == 1)
+        #expect(stage.children.count == 1)
 
         stage.show(b, reduceMotion: true, make: make, configure: { vc, gen in
             generations.append((vc === controllerA ? a : b, gen))
         })
         let controllerB = stage.controller(for: b)
-        #expect(controllerA?.view.superview?.isHidden == true)
-        #expect(controllerA?.view.superview?.alphaValue == 0)
-        #expect(controllerA?.view.superview?.isAccessibilityHidden() == true)
+        #expect(stage.controller(for: a) == nil)
+        #expect(controllerA?.view.superview == nil)
         #expect(controllerB?.view.superview?.isHidden == false)
         #expect(controllerB?.view.superview?.alphaValue == 1)
+        #expect(stage.children.count == 1)
         #expect(stage.view.accessibilityChildren()?.count == 1)
 
         stage.show(a, reduceMotion: true, make: make, configure: { vc, gen in
-            generations.append((vc === controllerA ? a : b, gen))
+            generations.append((vc === controllerB ? b : a, gen))
         })
-        #expect(stage.controller(for: a) === controllerA)
-        #expect(controllerA?.view.superview?.isHidden == false)
-        #expect(controllerA?.view.superview?.alphaValue == 1)
-        #expect(controllerB?.view.superview?.isHidden == true)
-        #expect(created[a] == 1)
+        #expect(stage.controller(for: b) == nil)
+        #expect(stage.controller(for: a) !== controllerA)
+        #expect(stage.controller(for: a)?.view.superview?.isHidden == false)
+        #expect(stage.controller(for: a)?.view.superview?.alphaValue == 1)
+        #expect(stage.children.count == 1)
+        #expect(created[a] == 2)
         #expect(created[b] == 1)
         stage.dismantle()
     }

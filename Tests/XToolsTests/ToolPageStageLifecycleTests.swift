@@ -15,7 +15,7 @@ struct ToolPageStageLifecycleTests {
         }
     }
 
-    @Test func parkedPageRetainsStateUntilLruEviction() async throws {
+    @Test func singleActivePageUnmountsOutgoingAndRecreatesFreshControllerOnRevisit() async throws {
         let selection = StageTestSelection()
         let recorder = StageTestRecorder()
         let window = NSWindow(
@@ -28,37 +28,23 @@ struct ToolPageStageLifecycleTests {
         defer { window.close() }
 
         try await waitForActive("a", recorder: recorder)
-        try await Task.sleep(for: .milliseconds(450))
         let original = try #require(recorder.latestIdentity["a"])
+        #expect(recorder.creationCount["a"] == 1)
 
         recorder.activeKey = nil
         selection.key = "b"
         try await waitForActive("b", recorder: recorder)
-        try await Task.sleep(for: .milliseconds(450))
-        recorder.activeKey = nil
-        selection.key = "a"
-        try await waitForActive("a", recorder: recorder)
-        try await Task.sleep(for: .milliseconds(450))
-
-        #expect(recorder.latestIdentity["a"] == original,
-                "A → B → A must reuse the parked page's controller")
-        #expect(recorder.creationCount["a"] == 1)
         #expect(recorder.creationCount["b"] == 1)
 
-        for key in ["b", "c", "d", "e"] {
-            recorder.activeKey = nil
-            selection.key = key
-            try await waitForActive(key, recorder: recorder)
-            try await Task.sleep(for: .milliseconds(450))
-        }
         recorder.activeKey = nil
         selection.key = "a"
         try await waitForActive("a", recorder: recorder)
-        try await Task.sleep(for: .milliseconds(450))
-        #expect(recorder.latestIdentity["a"] != original)
+        #expect(recorder.latestIdentity["a"] != original,
+                "Single-active-page stage (parkedCapacity == 0) must unmount outgoing controllers immediately")
+        #expect(recorder.creationCount["a"] == 2)
     }
 
-    @Test func rapidReversalKeepsBothPageIdentitiesAndLatestSelection() async throws {
+    @Test func rapidReversalMaintainsSingleActiveControllerAndLatestSelection() async throws {
         let selection = StageTestSelection()
         let recorder = StageTestRecorder()
         let window = NSWindow(
@@ -70,17 +56,14 @@ struct ToolPageStageLifecycleTests {
         window.orderFront(nil)
         defer { window.close() }
         try await waitForActive("a", recorder: recorder)
-        let original = try #require(recorder.latestIdentity["a"])
         for key in ["b", "a", "b", "a", "b", "a"] {
             recorder.activeKey = nil
             selection.key = key
             try await waitForActive(key, recorder: recorder)
         }
-        try await Task.sleep(for: .milliseconds(450))
         #expect(recorder.activeKey == "a")
-        #expect(recorder.latestIdentity["a"] == original)
-        #expect(recorder.creationCount["a"] == 1)
-        #expect(recorder.creationCount["b"] == 1)
+        #expect(recorder.creationCount["a"] == 4)
+        #expect(recorder.creationCount["b"] == 3)
     }
 
     @Test func windowAccessibilityOnlyExposesTheCurrentStageDuringRapidSwitches() async throws {
@@ -117,7 +100,8 @@ struct ToolPageStageLifecycleTests {
         try await Task.sleep(for: .milliseconds(400))
         #expect(labels(window).contains("键盘事件捕获"))
         #expect(!labels(window).contains("插入 sqrt("))
-        #expect(first.view.window === window && second.view.window === window)
+        #expect(first.view.window === window && second.view.window == nil)
+        #expect(stage.children.count == 1)
     }
 
     @Test func parkedKeyCaptureReleasesFocusAndRejectsLateRequests() async throws {
