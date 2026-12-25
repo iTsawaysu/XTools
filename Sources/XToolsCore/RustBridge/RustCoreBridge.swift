@@ -285,6 +285,16 @@ public enum RustCoreBridge {
         return out
     }
 
+    static func sha224(_ bytes: [UInt8]) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: 28)
+        bytes.withUnsafeBufferPointer { src in
+            out.withUnsafeMutableBufferPointer { dst in
+                xt_sha224(src.baseAddress, src.count, dst.baseAddress)
+            }
+        }
+        return out
+    }
+
     static func ripemd160(_ bytes: [UInt8]) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: 20)
         bytes.withUnsafeBufferPointer { src in

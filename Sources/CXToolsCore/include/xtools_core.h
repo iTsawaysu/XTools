@@ -99,6 +99,7 @@ int32_t xt_hash_all_parallel(
     uint8_t *out_292
 );
 void xt_sha3_512(const uint8_t *ptr, size_t len, uint8_t *out_64);
+void xt_sha224(const uint8_t *ptr, size_t len, uint8_t *out_28);
 void xt_ripemd160(const uint8_t *ptr, size_t len, uint8_t *out_20);
 XtBuf xt_base64_encode(const uint8_t *ptr, size_t len, uint8_t url_safe);
 XtBuf xt_base64_decode(const uint8_t *ptr, size_t len, uint8_t url_safe);
