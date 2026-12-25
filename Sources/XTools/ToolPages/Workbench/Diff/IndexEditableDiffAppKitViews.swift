@@ -90,7 +90,6 @@ class IndexEditableDiffScrollHostView: NSView {
         wantsLayer = true
         layer?.masksToBounds = true
 
-        outerScrollView.translatesAutoresizingMaskIntoConstraints = false
         outerScrollView.borderType = .noBorder
         outerScrollView.drawsBackground = false
         outerScrollView.contentView = IndexLeadingLockedClipView(frame: .zero)
@@ -102,13 +101,6 @@ class IndexEditableDiffScrollHostView: NSView {
 
         addSubview(outerScrollView)
         installSplitView()
-
-        NSLayoutConstraint.activate([
-            outerScrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            outerScrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            outerScrollView.topAnchor.constraint(equalTo: topAnchor),
-            outerScrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
     }
 
     private func installSplitView() {
@@ -174,23 +166,33 @@ final class IndexDiffEditorScrollView: IndexTextViewportScrollView {
 }
 
 final class IndexEditableDiffPanePairView: NSView {
+    override var isFlipped: Bool { true }
+    private weak var leftPane: NSView?
+    private weak var rightPane: NSView?
+
     func installPanes(_ left: NSView, _ right: NSView) {
+        leftPane = left
+        rightPane = right
         addSubview(left)
         addSubview(right)
-        NSLayoutConstraint.activate([
-            left.leadingAnchor.constraint(equalTo: leadingAnchor),
-            left.topAnchor.constraint(equalTo: topAnchor),
-            left.bottomAnchor.constraint(equalTo: bottomAnchor),
-            right.trailingAnchor.constraint(equalTo: trailingAnchor),
-            right.topAnchor.constraint(equalTo: topAnchor),
-            right.bottomAnchor.constraint(equalTo: bottomAnchor),
-            left.widthAnchor.constraint(equalTo: right.widthAnchor),
-            right.leadingAnchor.constraint(equalTo: left.trailingAnchor, constant: IndexDiffEditorMetrics.paneGap)
-        ])
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let gap = IndexDiffEditorMetrics.paneGap
+        let paneWidth = max(0, (bounds.width - gap) / 2)
+        leftPane?.frame = NSRect(x: 0, y: 0, width: paneWidth, height: bounds.height)
+        rightPane?.frame = NSRect(x: paneWidth + gap, y: 0, width: max(0, bounds.width - paneWidth - gap), height: bounds.height)
     }
 }
 
 final class IndexDiffEditorPaneView: NSView {
+    override var isFlipped: Bool { true }
+    private weak var scrollView: NSView?
+    private weak var lineNumberView: NSView?
+    private weak var placeholderLabel: NSTextField?
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -201,6 +203,33 @@ final class IndexDiffEditorPaneView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func installContent(scrollView: NSView, lineNumberView: NSView, placeholderLabel: NSTextField) {
+        self.scrollView = scrollView
+        self.lineNumberView = lineNumberView
+        self.placeholderLabel = placeholderLabel
+        addSubview(scrollView)
+        addSubview(lineNumberView)
+        addSubview(placeholderLabel)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        scrollView?.frame = bounds
+        lineNumberView?.frame = NSRect(x: 0, y: 0, width: IndexDiffEditorMetrics.rulerWidth, height: bounds.height)
+        if let placeholderLabel {
+            let x = IndexDiffEditorMetrics.textInset.width
+            let maxW = max(0, bounds.width - x - IndexDiffEditorMetrics.placeholderTrailing)
+            let size = placeholderLabel.toolFittingSize
+            placeholderLabel.frame = NSRect(
+                x: x,
+                y: IndexDiffEditorMetrics.placeholderTopInset,
+                width: min(size.width, maxW),
+                height: size.height
+            )
+        }
     }
 
     override var wantsUpdateLayer: Bool { true }

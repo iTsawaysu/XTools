@@ -219,7 +219,6 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             scrollView.contentView = IndexLeadingLockedClipView(frame: .zero)
             scrollView.forwardingScrollView = outerScrollView
             scrollView.trailingReadingGuard = IndexDiffEditorMetrics.trailingReadingGuard
-            scrollView.translatesAutoresizingMaskIntoConstraints = false
             scrollView.borderType = .noBorder
             scrollView.drawsBackground = false
             scrollView.hasVerticalScroller = false
@@ -230,39 +229,18 @@ final class IndexEditableDiffMergeView: IndexEditableDiffScrollHostView {
             scrollView.documentView = textView
 
             let lineNumberView = IndexDiffLineNumberOverlayView(scrollView: scrollView, textView: textView)
-            lineNumberView.translatesAutoresizingMaskIntoConstraints = false
 
             let placeholderLabel = NSTextField(labelWithString: placeholder)
-            placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
             placeholderLabel.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
             placeholderLabel.textColor = IndexDiffNSPalette.textTertiary
             placeholderLabel.lineBreakMode = .byTruncatingTail
-            placeholderLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
             let container = IndexDiffEditorPaneView(frame: .zero)
-            container.translatesAutoresizingMaskIntoConstraints = false
-            container.addSubview(scrollView)
-            container.addSubview(lineNumberView)
-            container.addSubview(placeholderLabel)
-            NSLayoutConstraint.activate([
-                scrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-                scrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-                scrollView.topAnchor.constraint(equalTo: container.topAnchor),
-                scrollView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                lineNumberView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-                lineNumberView.topAnchor.constraint(equalTo: container.topAnchor),
-                lineNumberView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                lineNumberView.widthAnchor.constraint(equalToConstant: IndexDiffEditorMetrics.rulerWidth),
-                placeholderLabel.leadingAnchor.constraint(
-                    equalTo: container.leadingAnchor,
-                    constant: IndexDiffEditorMetrics.textInset.width
-                ),
-                placeholderLabel.trailingAnchor.constraint(
-                    lessThanOrEqualTo: container.trailingAnchor,
-                    constant: -IndexDiffEditorMetrics.placeholderTrailing
-                ),
-                placeholderLabel.topAnchor.constraint(equalTo: container.topAnchor, constant: IndexDiffEditorMetrics.placeholderTopInset)
-            ])
+            container.installContent(
+                scrollView: scrollView,
+                lineNumberView: lineNumberView,
+                placeholderLabel: placeholderLabel
+            )
 
             switch side {
             case .left:

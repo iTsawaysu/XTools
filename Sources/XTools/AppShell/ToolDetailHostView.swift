@@ -145,17 +145,34 @@ final class ToolDetailHostView: ToolSurface {
         case .emptySelection: break
         }
         let empty = NSViewController()
-        let title = NSTextField.toolLabel("选择一个工具", font: ToolFonts.bodyMedium())
-        let message = NSTextField.toolLabel("从侧边栏选择工具，或按 ⌘K 搜索。", font: ToolFonts.body, color: ToolPalette.textSecondary)
-        let icon = LucideIconView(symbol: "wrench.and.screwdriver", size: 22, color: ToolPalette.textTertiary)
-        let stack = NSStackView(views: [icon, title, message])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        empty.view = ToolSurface()
-        empty.view.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: empty.view.centerXAnchor),
-                                     stack.centerYAnchor.constraint(equalTo: empty.view.centerYAnchor)])
+        empty.view = EmptySelectionSurfaceView()
         return empty
+    }
+}
+
+private final class EmptySelectionSurfaceView: ToolSurface {
+    private let icon = LucideIconView(symbol: "wrench.and.screwdriver", size: 22, color: ToolPalette.textTertiary)
+    private let title = NSTextField.toolLabel("选择一个工具", font: ToolFonts.bodyMedium())
+    private let message = NSTextField.toolLabel("从侧边栏选择工具，或按 ⌘K 搜索。", font: ToolFonts.body, color: ToolPalette.textSecondary)
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(icon)
+        addSubview(title)
+        addSubview(message)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let titleSize = title.toolFittingSize
+        let messageSize = message.toolFittingSize
+        let totalHeight = 22 + 8 + titleSize.height + 4 + messageSize.height
+        let top = (bounds.height - totalHeight) / 2
+        icon.frame = NSRect(x: bounds.midX - 11, y: top, width: 22, height: 22)
+        title.frame = NSRect(x: bounds.midX - titleSize.width / 2, y: top + 30, width: titleSize.width, height: titleSize.height)
+        message.frame = NSRect(x: bounds.midX - messageSize.width / 2, y: title.frame.maxY + 4, width: messageSize.width, height: messageSize.height)
     }
 }
