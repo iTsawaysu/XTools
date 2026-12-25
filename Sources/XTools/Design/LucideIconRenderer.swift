@@ -269,7 +269,7 @@ final class LucideIconView: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     private let shapeLayer = CAShapeLayer()
-    private let slashLayer = CAShapeLayer()
+    private var slashLayer: CAShapeLayer?
 
     var symbolName: String = "" {
         didSet {
@@ -298,10 +298,7 @@ final class LucideIconView: NSView {
         shapeLayer.lineCap = .round
         shapeLayer.lineJoin = .round
         shapeLayer.contentsScale = 2
-        slashLayer.lineCap = .round
-        slashLayer.contentsScale = 2
         layer?.addSublayer(shapeLayer)
-        layer?.addSublayer(slashLayer)
         rebuildPath()
     }
 
@@ -318,7 +315,7 @@ final class LucideIconView: NSView {
     private func rebuildPath() {
         guard !symbolName.isEmpty else {
             shapeLayer.path = nil
-            slashLayer.path = nil
+            slashLayer?.path = nil
             return
         }
         let resolved = LucideIconRenderer.resolve(symbolName)
@@ -326,7 +323,6 @@ final class LucideIconView: NSView {
         let xOff = (bounds.width > 0 ? (bounds.width - side) / 2 : 0)
         let yOff = (bounds.height > 0 ? (bounds.height - side) / 2 : 0)
         shapeLayer.frame = CGRect(x: xOff, y: yOff, width: side, height: side)
-        slashLayer.frame = shapeLayer.frame
         let rawPath = LucideIconData.buildPath(index: resolved.icon.rawValue, size: side)
         if symbolName == "chevron.left" {
             var t = CGAffineTransform(translationX: side, y: 0).scaledBy(x: -1, y: 1)
@@ -337,13 +333,25 @@ final class LucideIconView: NSView {
         let lw = (side <= 12 ? 1.85 : (side <= 16 ? 1.75 : 1.65)) * (side / 16.0)
         shapeLayer.lineWidth = lw
         if symbolName == "nosign" {
+            let slash: CAShapeLayer
+            if let existing = slashLayer {
+                slash = existing
+            } else {
+                let created = CAShapeLayer()
+                created.lineCap = .round
+                created.contentsScale = 2
+                layer?.addSublayer(created)
+                slashLayer = created
+                slash = created
+            }
+            slash.frame = shapeLayer.frame
             let p = CGMutablePath()
             p.move(to: CGPoint(x: side * 0.14, y: side * 0.14))
             p.addLine(to: CGPoint(x: side * 0.86, y: side * 0.86))
-            slashLayer.path = p
-            slashLayer.lineWidth = lw
+            slash.path = p
+            slash.lineWidth = lw
         } else {
-            slashLayer.path = nil
+            slashLayer?.path = nil
         }
     }
 
@@ -356,8 +364,8 @@ final class LucideIconView: NSView {
         }
         shapeLayer.strokeColor = cgColor
         shapeLayer.fillColor = resolved.filled ? cgColor : nil
-        slashLayer.strokeColor = cgColor
-        slashLayer.fillColor = nil
+        slashLayer?.strokeColor = cgColor
+        slashLayer?.fillColor = nil
     }
 
     override func viewDidChangeEffectiveAppearance() {
