@@ -147,14 +147,21 @@ public enum DockerComposeToRunDiagnostics {
 
 public enum DockerComposeToRunService {
     public static func convert(_ yamlText: String) throws -> DockerComposeToRunResult {
-        _ = try YAMLProcessingPreflight.inspect(yamlText, constructsValues: true)
+        try StructuredTextExecution.validateInput(yamlText, format: "YAML")
+        try StructuredTextExecution.checkCancellation()
+        guard !yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw DockerComposeToRunError.missingServicesSection
+        }
         let document: Any?
         let jsonRes = RustCoreBridge.yamlToJSON(yamlText)
         if jsonRes.code == -1 {
             throw CancellationError()
         }
         if jsonRes.code == 4 {
-            throw DockerComposeToRunError.configurationTooDeep
+            throw StructuredTextResourceError(
+                format: "YAML",
+                reason: jsonRes.text.isEmpty ? "超过处理容量上限" : jsonRes.text
+            )
         }
         guard jsonRes.code == 0,
               let jsonData = jsonRes.text.data(using: .utf8) else {

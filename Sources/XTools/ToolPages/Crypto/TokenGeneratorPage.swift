@@ -1,37 +1,37 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class TokenGeneratorToolWorkspaceModel: ObservableObject {
+final class TokenGeneratorToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<TokenGeneratorToolWorkspaceModel>(toolID: GeneratorHubWorkspaceModel.toolID, slot: "token") { preferences in
         TokenGeneratorToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var mode: TokenGenerationMode {
+    @ObservedState var mode: TokenGenerationMode {
         didSet { preferences.set(mode, for: SensitiveToolPreferenceKeys.tokenMode) }
     }
-    @Published var length: Int {
+    @ObservedState var length: Int {
         didSet { preferences.set(length, for: SensitiveToolPreferenceKeys.tokenLength) }
     }
-    @Published var lower: Bool {
+    @ObservedState var lower: Bool {
         didSet { preferences.set(lower, for: SensitiveToolPreferenceKeys.tokenLowercaseEnabled) }
     }
-    @Published var upper: Bool {
+    @ObservedState var upper: Bool {
         didSet { preferences.set(upper, for: SensitiveToolPreferenceKeys.tokenUppercaseEnabled) }
     }
-    @Published var numbers: Bool {
+    @ObservedState var numbers: Bool {
         didSet { preferences.set(numbers, for: SensitiveToolPreferenceKeys.tokenNumbersEnabled) }
     }
-    @Published var symbols: Bool {
+    @ObservedState var symbols: Bool {
         didSet { preferences.set(symbols, for: SensitiveToolPreferenceKeys.tokenSymbolsEnabled) }
     }
-    @Published var quantity: Int {
+    @ObservedState var quantity: Int {
         didSet { preferences.set(quantity, for: SensitiveToolPreferenceKeys.tokenQuantity) }
     }
-    @Published private(set) var tokens: [String] = []
-    @Published private(set) var hasAttemptedGeneration = false
-    @Published private(set) var error: String?
+    @ObservedState private(set) var tokens: [String] = []
+    @ObservedState private(set) var hasAttemptedGeneration = false
+    @ObservedState private(set) var error: String?
 
     var options: TokenGenerator.Options {
         switch mode {

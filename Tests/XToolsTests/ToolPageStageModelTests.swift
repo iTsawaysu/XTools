@@ -73,43 +73,25 @@ struct ToolPageStageModelTests {
         let key1 = ToolPageKey.tool(ToolID("tool1"))
         let key2 = ToolPageKey.tool(ToolID("tool2"))
         let key3 = ToolPageKey.tool(ToolID("tool3"))
-        let key4 = ToolPageKey.tool(ToolID("tool4"))
-        let key5 = ToolPageKey.tool(ToolID("tool5"))
+
+        #expect(ToolPageStageModel.parkedCapacity == 0)
 
         model.arrive(key1)
         model.depart(key1)
+        #expect(model.parked.count == 1)
+        model.evictOverflow()
+        #expect(model.parked.isEmpty)
+        #expect(model.mounted.isEmpty)
 
         model.arrive(key2)
         model.depart(key2)
-
         model.arrive(key3)
-        model.depart(key3)
-
-        #expect(model.parked.count == 3)
-        model.evictOverflow()
-        #expect(model.parked.count == 3)
-
-        model.arrive(key4)
-        model.depart(key4)
-        #expect(model.parked.count == 4)
-
-        model.evictOverflow()
-        #expect(model.parked.count == ToolPageStageModel.parkedCapacity)
-        #expect(!model.mounted.contains(key1))
-        #expect(!model.isParked(key1))
         #expect(model.parked.contains(key2))
-        #expect(model.parked.contains(key3))
-        #expect(model.parked.contains(key4))
-
-        model.arrive(key5)
-        model.depart(key5)
         model.evictOverflow()
-
-        #expect(model.parked.count == ToolPageStageModel.parkedCapacity)
-        #expect(!model.mounted.contains(key2))
-        #expect(model.parked.contains(key3))
-        #expect(model.parked.contains(key4))
-        #expect(model.parked.contains(key5))
+        #expect(model.parked.isEmpty)
+        #expect(model.mounted == [key3])
+        #expect(model.displayed == key3)
+        #expect(!model.isParked(key2))
     }
 
     @Test func entryGenerationDrivesRevisitFocusInCoordinators() async throws {

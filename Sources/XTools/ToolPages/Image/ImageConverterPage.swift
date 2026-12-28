@@ -1,9 +1,9 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class ImageConverterToolWorkspaceModel: ObservableObject {
+final class ImageConverterToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<ImageConverterToolWorkspaceModel>(toolID: ImageHubWorkspaceModel.toolID, slot: "converter") { preferences in
         ImageConverterToolWorkspaceModel(preferences: preferences)
     }
@@ -11,21 +11,21 @@ final class ImageConverterToolWorkspaceModel: ObservableObject {
     let session = ImageBatchConversionSession()
     let pendingConversion = IndexDebouncer()
 
-    @Published var targetFormat: ImageFileFormat {
+    @ObservedState var targetFormat: ImageFileFormat {
         didSet {
             guard oldValue != targetFormat else { return }
             session.invalidateOutputsForSettingsChange()
             preferences.set(targetFormat, for: MediaToolPreferenceKeys.imageConverterTargetFormat)
         }
     }
-    @Published var quality: Double {
+    @ObservedState var quality: Double {
         didSet {
             guard oldValue != quality else { return }
             session.invalidateOutputsForSettingsChange()
             preferences.set(quality, for: MediaToolPreferenceKeys.imageConverterQuality)
         }
     }
-    @Published var transparencyFillMode: ImageTransparencyFillMode {
+    @ObservedState var transparencyFillMode: ImageTransparencyFillMode {
         didSet {
             guard oldValue != transparencyFillMode else { return }
             session.invalidateOutputsForSettingsChange()
@@ -35,7 +35,7 @@ final class ImageConverterToolWorkspaceModel: ObservableObject {
             )
         }
     }
-    @Published var customTransparencyFillHex: String {
+    @ObservedState var customTransparencyFillHex: String {
         didSet {
             guard oldValue != customTransparencyFillHex else { return }
             if transparencyFillMode == .custom { session.invalidateOutputsForSettingsChange() }

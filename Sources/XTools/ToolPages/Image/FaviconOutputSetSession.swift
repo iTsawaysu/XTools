@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import XToolsCore
 import Foundation
 
@@ -10,19 +9,20 @@ struct FaviconOutputSpec: Hashable, Sendable {
 typealias FaviconIconSetGenerator = @Sendable (_ data: Data, _ sizes: [Int]) throws -> [GeneratedIcon]
 
 @MainActor
-final class FaviconOutputSetSession: ObservableObject {
+final class FaviconOutputSetSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let workspaceKey = ToolWorkspaceKey<FaviconOutputSetSession>(toolID: ImageHubWorkspaceModel.toolID, slot: "favicon") { _ in
         FaviconOutputSetSession()
     }
 
     static let defaultOutputSpecs = FaviconPackageBuilder.requiredSizes.map(FaviconOutputSpec.init(size:))
 
-    @Published private(set) var source: ImageInputSelection?
-    @Published private(set) var icons: [GeneratedIcon] = []
-    @Published private(set) var package: FaviconPackage?
-    @Published private(set) var error: String?
-    @Published private(set) var isProcessing = false
-    @Published private(set) var isSaving = false
+    @ObservedState private(set) var source: ImageInputSelection?
+    @ObservedState private(set) var icons: [GeneratedIcon] = []
+    @ObservedState private(set) var package: FaviconPackage?
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var isProcessing = false
+    @ObservedState private(set) var isSaving = false
 
     let outputSpecs: [FaviconOutputSpec]
 

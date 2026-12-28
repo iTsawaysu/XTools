@@ -1,28 +1,28 @@
 import XToolsCore
-import Combine
 
 @MainActor
-final class DiffToolWorkspaceModel: ObservableObject, ToolWorkspacePayloadEvicting {
-    @Published var left = "" {
+final class DiffToolWorkspaceModel: ObservableModel, ToolWorkspacePayloadEvicting {
+    let objectWillChange = ChangeSignal()
+    @ObservedState var left = "" {
         didSet {
             if !isClearing { scheduleCurrent(delay: leftDebounce.delay()) }
         }
     }
-    @Published var right = "" {
+    @ObservedState var right = "" {
         didSet {
             if !isClearing { scheduleCurrent(delay: rightDebounce.delay()) }
         }
     }
-    @Published var ignoreWhitespace: Bool = false {
+    @ObservedState var ignoreWhitespace: Bool = false {
         didSet { optionDidChange() }
     }
-    @Published var ignoreCase: Bool = false {
+    @ObservedState var ignoreCase: Bool = false {
         didSet { optionDidChange() }
     }
-    @Published var ignoreArrayOrder: Bool = false {
+    @ObservedState var ignoreArrayOrder: Bool = false {
         didSet { optionDidChange() }
     }
-    @Published var foldUnchanged: Bool = false
+    @ObservedState var foldUnchanged: Bool = false
 
     let execution: DiffExecutionSession
     let kind: DiffExecutionKind

@@ -6,6 +6,7 @@ final class ToolPageStageController: NSViewController {
     private let model = ToolPageStageModel()
     private var slots: [ToolPageKey: PageSlot] = [:]
     private var pressureTask: Task<Void, Never>?
+    private var reliefTask: Task<Void, Never>?
 
     init(repository: ToolWorkspaceRepository?, memoryPressureEvents: AsyncStream<Void>? = nil) {
         super.init(nibName: nil, bundle: nil)
@@ -36,7 +37,10 @@ final class ToolPageStageController: NSViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    deinit { pressureTask?.cancel() }
+    deinit {
+        pressureTask?.cancel()
+        reliefTask?.cancel()
+    }
 
     override func loadView() {
         let canvas = StageCanvas()
@@ -73,7 +77,7 @@ final class ToolPageStageController: NSViewController {
             if let previous, previous != key, let outgoing = slots[previous] {
                 outgoing.setLive(false)
                 configure(outgoing.controller, 0)
-                if immediate {
+                if immediate || !model.mounted.contains(previous) {
                     outgoing.departImmediately()
                 } else {
                     outgoing.depart()
@@ -84,7 +88,7 @@ final class ToolPageStageController: NSViewController {
                 slots.removeValue(forKey: victim)?.unmount()
             }
             if !victims.isEmpty {
-                malloc_zone_pressure_relief(nil, 0)
+                schedulePressureRelief()
             }
         }
         let current: PageSlot
@@ -119,10 +123,21 @@ final class ToolPageStageController: NSViewController {
         }
     }
 
+    private func schedulePressureRelief() {
+        reliefTask?.cancel()
+        reliefTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            malloc_zone_pressure_relief(nil, 0)
+        }
+    }
+
     func dismantle() {
         suspend()
         pressureTask?.cancel()
         pressureTask = nil
+        reliefTask?.cancel()
+        reliefTask = nil
         for slot in slots.values { slot.unmount() }
         slots.removeAll()
     }

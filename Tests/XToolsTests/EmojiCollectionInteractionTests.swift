@@ -19,17 +19,14 @@ struct EmojiCollectionInteractionTests {
         )
         scrollView.layoutSubtreeIfNeeded()
 
-        let collectionView = try #require(scrollView.documentView as? NSCollectionView)
-        collectionView.updateTrackingAreas()
-        collectionView.layoutSubtreeIfNeeded()
+        let canvas = try #require(scrollView.documentView as? IndexEmojiCollectionDocumentView)
+        canvas.updateTrackingAreas()
+        canvas.layoutSubtreeIfNeeded()
 
-        let collectionPointerAreas = collectionView.trackingAreas.filter(Self.isPointerArea)
-        let cellPointerAreas = collectionView.visibleItems().flatMap { item in
-            Self.descendants(of: item.view).flatMap(\.trackingAreas)
-        }.filter(Self.isPointerArea)
+        let canvasPointerAreas = canvas.trackingAreas.filter(Self.isPointerArea)
 
-        #expect(collectionPointerAreas.count == 1)
-        #expect(cellPointerAreas.isEmpty)
+        #expect(canvasPointerAreas.count == 1)
+        #expect(canvas.subviews.isEmpty)
     }
 
     @Test @MainActor func pointerChangesKeepExactlyOneVisibleItemHovered() throws {
@@ -148,9 +145,9 @@ struct EmojiCollectionInteractionTests {
         fixture.scrollView.setFrameSize(NSSize(width: 600, height: 420))
         fixture.scrollView.layoutSubtreeIfNeeded()
 
-        let collectionView = try #require(fixture.scrollView.documentView as? NSCollectionView)
-        #expect(abs(collectionView.frame.width - fixture.scrollView.contentSize.width) < 0.5)
-        #expect(collectionView.frame.height >= fixture.scrollView.contentSize.height)
+        let canvas = try #require(fixture.scrollView.documentView as? IndexEmojiCollectionDocumentView)
+        #expect(abs(canvas.frame.width - fixture.scrollView.contentSize.width) < 0.5)
+        #expect(canvas.frame.height >= fixture.scrollView.contentSize.height)
     }
 
     @Test @MainActor func snapshotChangeRefreshesDocumentHeightAfterLayout() throws {
@@ -207,7 +204,7 @@ struct EmojiCollectionInteractionTests {
     ) throws -> (
         coordinator: IndexEmojiCollectionView.Coordinator,
         scrollView: NSScrollView,
-        collectionView: NSCollectionView
+        collectionView: IndexEmojiCollectionDocumentView
     ) {
         let coordinator = IndexEmojiCollectionView.Coordinator(
             onCopy: { _ in },
@@ -224,7 +221,7 @@ struct EmojiCollectionInteractionTests {
             onCopy: { _ in }
         )
         scrollView.layoutSubtreeIfNeeded()
-        let collectionView = try #require(scrollView.documentView as? NSCollectionView)
+        let collectionView = try #require(scrollView.documentView as? IndexEmojiCollectionDocumentView)
         collectionView.layoutSubtreeIfNeeded()
         return (coordinator, scrollView, collectionView)
     }
@@ -237,11 +234,9 @@ struct EmojiCollectionInteractionTests {
     }
 
     @MainActor
-    private static func center(of indexPath: IndexPath, in collectionView: NSCollectionView) throws -> NSPoint {
-        let attributes = try #require(
-            collectionView.collectionViewLayout?.layoutAttributesForItem(at: indexPath)
-        )
-        return NSPoint(x: attributes.frame.midX, y: attributes.frame.midY)
+    private static func center(of indexPath: IndexPath, in collectionView: IndexEmojiCollectionDocumentView) throws -> NSPoint {
+        let frame = try #require(collectionView.frameForItem(at: indexPath))
+        return NSPoint(x: frame.midX, y: frame.midY)
     }
 }
 

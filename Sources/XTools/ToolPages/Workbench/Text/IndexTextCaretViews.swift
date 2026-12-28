@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import XToolsCore
 
 class IndexCaretWideningTextView: NSTextView {
@@ -242,9 +241,10 @@ enum IndexDroppedTextOutcome: Sendable {
 }
 
 @MainActor
-final class IndexDroppedTextFile: ObservableObject {
-    @Published private(set) var rejection: IndexDroppedTextRejection?
-    @Published private(set) var isDropTargeted = false
+final class IndexDroppedTextFile: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState private(set) var rejection: IndexDroppedTextRejection?
+    @ObservedState private(set) var isDropTargeted = false
 
     func setDropTargeted(_ targeted: Bool) {
         isDropTargeted = targeted

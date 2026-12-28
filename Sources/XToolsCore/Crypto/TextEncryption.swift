@@ -218,11 +218,12 @@ public enum TextEncryptionService {
             authenticating: modernAAD(metadata: metadata)
         )
 
-        var payload = Data(metadata)
+        var payload = Data(capacity: metadata.count + sealed.ciphertext.count + sealed.tag.count)
+        payload.append(contentsOf: metadata)
         payload.append(sealed.ciphertext)
         payload.append(sealed.tag)
 
-        return modernPrefix + payload.base64EncodedString()
+        return modernPrefix + Base64Conversion.encode(payload)
     }
 
     private static func decryptModern(_ ciphertext: String, password: [UInt8]) throws -> String {
@@ -245,24 +246,24 @@ public enum TextEncryptionService {
             throw Error.invalidFormat
         }
 
-        let bytes = Array(payload)
-        let rounds = readUInt32BigEndian(bytes[0..<4])
+        let start = payload.startIndex
+        let rounds = readUInt32BigEndian(payload[start..<(start + 4)])
         guard rounds == modernPBKDF2Rounds else { throw Error.invalidFormat }
 
-        let saltStart = 4
+        let saltStart = start + 4
         let saltEnd = saltStart + modernSaltLength
         let nonceEnd = saltEnd + modernNonceLength
-        let tagStart = bytes.count - modernTagLength
+        let tagStart = payload.endIndex - modernTagLength
 
         guard tagStart >= nonceEnd else {
             throw Error.invalidFormat
         }
 
-        let salt = Array(bytes[saltStart..<saltEnd])
-        let nonceBytes = Array(bytes[saltEnd..<nonceEnd])
-        let ciphertextBytes = Array(bytes[nonceEnd..<tagStart])
-        let tag = Array(bytes[tagStart..<bytes.count])
-        let metadata = Array(bytes[0..<nonceEnd])
+        let salt = Array(payload[saltStart..<saltEnd])
+        let nonceBytes = payload[saltEnd..<nonceEnd]
+        let ciphertextSlice = payload[nonceEnd..<tagStart]
+        let tagSlice = payload[tagStart..<payload.endIndex]
+        let metadata = Array(payload[start..<nonceEnd])
 
         let keyBytes = try pbkdf2SHA256(
             password: password,
@@ -272,11 +273,11 @@ public enum TextEncryptionService {
         )
 
         do {
-            let nonce = try AES.GCM.Nonce(data: Data(nonceBytes))
+            let nonce = try AES.GCM.Nonce(data: nonceBytes)
             let sealed = try AES.GCM.SealedBox(
                 nonce: nonce,
-                ciphertext: Data(ciphertextBytes),
-                tag: Data(tag)
+                ciphertext: ciphertextSlice,
+                tag: tagSlice
             )
             let plaintextData = try AES.GCM.open(
                 sealed,
@@ -514,7 +515,7 @@ public enum TextEncryptionService {
         ]
     }
 
-    private static func readUInt32BigEndian(_ bytes: ArraySlice<UInt8>) -> UInt32 {
+    private static func readUInt32BigEndian<S: Sequence>(_ bytes: S) -> UInt32 where S.Element == UInt8 {
         bytes.reduce(UInt32(0)) { value, byte in
             (value << 8) | UInt32(byte)
         }

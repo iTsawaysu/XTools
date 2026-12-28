@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 final class RootView: ToolSurface {
     private let viewModel: RootViewModel
@@ -29,10 +28,10 @@ final class RootView: ToolSurface {
     private let palette = CommandPaletteOverlayView()
     private let owner: WindowAppearanceOwnerView
     let detail: ToolDetailHostView
-    private var subscriptions = Set<AnyCancellable>()
+    private var subscriptions = Set<ObservationToken>()
     private var pendingUpdate = false
     private var mounted = false
-    private var windowClose: AnyCancellable?
+    private var windowClose: ObservationToken?
     private var lastTool: ToolID?
     private var sidebarVisible: Bool?
     private var lastReduceMotion: Bool?
@@ -115,21 +114,23 @@ final class RootView: ToolSurface {
             Task { @MainActor [weak self] in self?.updatePalette() }
         }.store(in: &subscriptions)
         let notifications = NotificationCenter.default
-        notifications.publisher(for: NSApplication.didBecomeActiveNotification)
-            .sink { [weak self] _ in self?.refreshPasteboard() }.store(in: &subscriptions)
-        notifications.publisher(for: UserDefaults.didChangeNotification, object: defaults)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self, self.mounted, let window = self.window else { return }
-                let next = self.themePreference
-                if self.owner.preference == next {
-                    next.apply(to: window)
-                } else {
-                    self.scheduleUpdate()
-                }
-            }.store(in: &subscriptions)
-        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
-            .sink { [weak self] _ in self?.scheduleUpdate() }.store(in: &subscriptions)
+        notifications.observe(NSApplication.didBecomeActiveNotification) { [weak self] _ in
+            self?.refreshPasteboard()
+        }.store(in: &subscriptions)
+        notifications.observe(UserDefaults.didChangeNotification, object: defaults, onMain: true) { [weak self] _ in
+            guard let self, self.mounted, let window = self.window else { return }
+            let next = self.themePreference
+            if self.owner.preference == next {
+                next.apply(to: window)
+            } else {
+                self.scheduleUpdate()
+            }
+        }.store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.observe(
+            NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
+        ) { [weak self] _ in
+            self?.scheduleUpdate()
+        }.store(in: &subscriptions)
     }
 
     private func scheduleUpdate() {
@@ -165,8 +166,9 @@ final class RootView: ToolSurface {
         super.viewDidMoveToWindow()
         guard let window else { return }
         mounted = true
-        windowClose = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
-            .sink { [weak self] _ in self?.suspend() }
+        windowClose = NotificationCenter.default.observe(NSWindow.willCloseNotification, object: window) { [weak self] _ in
+            self?.suspend()
+        }
         navigationActions.selectDefaultToolIfNeeded(sidebarProjection.defaultToolID)
         updateShell()
         refreshPasteboard()

@@ -1,8 +1,8 @@
 import AppKit
-import Combine
 
 @MainActor
-final class DiffHubWorkspaceModel: ObservableObject {
+final class DiffHubWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "diff"
 
     static let key = ToolWorkspaceKey<DiffHubWorkspaceModel>(toolID: toolID) { preferences in
@@ -33,7 +33,7 @@ final class DiffHubWorkspaceModel: ObservableObject {
         }
     }
 
-    @Published var segment: Segment {
+    @ObservedState var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
             preferences.set(segment, for: Self.segmentPreference)

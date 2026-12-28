@@ -1,6 +1,5 @@
 import XToolsCore
 import AppKit
-import Combine
 
 typealias MathBackgroundEvaluation = @Sendable (
     _ expression: String,
@@ -8,7 +7,8 @@ typealias MathBackgroundEvaluation = @Sendable (
 ) throws -> MathExpressionEvaluator.LiveEvaluation
 
 @MainActor
-final class MathToolWorkspaceModel: ObservableObject {
+final class MathToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "math-evaluator"
 
     static let synchronousUTF8ByteLimit = 4 * 1_024
@@ -17,13 +17,13 @@ final class MathToolWorkspaceModel: ObservableObject {
         MathToolWorkspaceModel()
     }
 
-    @Published var expression = "" {
+    @ObservedState var expression = "" {
         didSet {
             guard expression != oldValue else { return }
             refreshEvaluation()
         }
     }
-    @Published var evaluation = MathExpressionEvaluator.LiveEvaluation.empty
+    @ObservedState var evaluation = MathExpressionEvaluator.LiveEvaluation.empty
 
     private let execution = SupersedingExecutionSession(cancelInFlight: true)
     private let backgroundEvaluation: MathBackgroundEvaluation

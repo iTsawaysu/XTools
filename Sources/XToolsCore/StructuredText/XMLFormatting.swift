@@ -34,9 +34,26 @@ public enum XMLFormatting {
         let leadingLines = input[..<originalStart].reduce(0) { $0 + ($1.isNewline ? 1 : 0) }
         do {
             try StructuredTextExecution.checkCancellation()
+            let effIndent = minify ? 0 : max(0, indentWidth)
+            if StructuredTextExecution.cancellationProbe == nil {
+                let rustXML = RustCoreBridge.xmlFormat(
+                    normalizedInput,
+                    indent: effIndent,
+                    minify: minify,
+                    maxOutputBytes: StructuredTextExecution.outputByteLimit
+                )
+                if rustXML.code == -1 { throw CancellationError() }
+                if rustXML.code == 4 {
+                    throw StructuredTextResourceError(format: "XML", reason: "结果超过处理容量上限")
+                }
+                if rustXML.code == 0 {
+                    try StructuredTextExecution.checkCancellation()
+                    return rustXML.text
+                }
+            }
             if let fastFormatted = try FastXMLFormatter.formatIfEligible(
                 normalizedInput,
-                indentWidth: minify ? 0 : max(0, indentWidth),
+                indentWidth: effIndent,
                 minify: minify
             ) {
                 return fastFormatted

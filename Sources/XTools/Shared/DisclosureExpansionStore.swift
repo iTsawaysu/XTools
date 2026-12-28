@@ -1,8 +1,9 @@
 import Foundation
 
 @MainActor
-class PersistentDisclosureExpansionStore: ObservableObject {
-    @Published private(set) var collapsedGroupIDs: Set<String>
+class PersistentDisclosureExpansionStore: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState private(set) var collapsedGroupIDs: Set<String>
 
     private let storageKey: String
     private let defaults: UserDefaults

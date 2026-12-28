@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 @MainActor
 final class TimezoneViewerDisclosureExpansionStore: PersistentDisclosureExpansionStore {
@@ -11,10 +10,11 @@ final class TimezoneViewerDisclosureExpansionStore: PersistentDisclosureExpansio
 }
 
 @MainActor
-final class TimezoneViewerFavoriteStore: ObservableObject {
+final class TimezoneViewerFavoriteStore: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let storageKey = "tools.timezoneViewer.favorites.v1"
 
-    @Published private(set) var favoriteKeys: Set<String>
+    @ObservedState private(set) var favoriteKeys: Set<String>
 
     private let defaults: UserDefaults
 
@@ -44,7 +44,7 @@ final class TimezoneViewerFavoriteStore: ObservableObject {
 
 final class TimezoneViewerPageController: ToolPageController {
     private let list: TimezoneList
-    private var ticks: AnyCancellable?
+    private var ticks: ObservationToken?
 
     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         list = TimezoneList(defaults: defaults, now: now)
@@ -86,20 +86,58 @@ final class TimezoneViewerPageController: ToolPageController {
         }
         list.refresh()
         guard ticks == nil else { return }
-        ticks = Timer.publish(every: 1, on: .main, in: .common).autoconnect().sink { [weak list] _ in
+        ticks = MainTimer.every(1) { [weak list] in
             list?.refresh()
         }
     }
 
-    private static let timeFormat: Date.FormatString = "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)"
-    private static let dateFormat: Date.FormatString = "\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits) \(weekday: .wide)"
-    private static let dateLocale = Locale(identifier: "zh_CN")
-    private static let dateCalendar = Calendar(identifier: .gregorian)
+    private static let chineseWeekdays: [String] = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "zh_CN")
+        return calendar.weekdaySymbols
+    }()
+
+    @inline(__always)
+    private static func twoDigit(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
+    }
+
+    @inline(__always)
+    private static func fourDigit(_ value: Int) -> String {
+        if value >= 1000 { return "\(value)" }
+        if value >= 100 { return "0\(value)" }
+        if value >= 10 { return "00\(value)" }
+        return "000\(max(0, value))"
+    }
 
     @MainActor static func clockText(at instant: Date, in timezone: TimeZone) -> (time: String, date: String) {
-        let local = instant.addingTimeInterval(TimeInterval(timezone.secondsFromGMT(for: instant)))
-        let time = local.formatted(.verbatim(timeFormat, timeZone: .gmt, calendar: .current))
-        let date = local.formatted(.verbatim(dateFormat, locale: dateLocale, timeZone: .gmt, calendar: dateCalendar))
+        let sec = Int64(floor(instant.timeIntervalSince1970)) + Int64(timezone.secondsFromGMT(for: instant))
+        var days = sec / 86_400
+        var rem = sec % 86_400
+        if rem < 0 {
+            rem += 86_400
+            days -= 1
+        }
+        let hour = Int(rem / 3600)
+        let minute = Int((rem % 3600) / 60)
+        let second = Int(rem % 60)
+
+        // Howard Hinnant civil-from-days Gregorian conversion (exact for all proleptic Gregorian dates)
+        let z = days + 719_468
+        let era = (z >= 0 ? z : z - 146_096) / 146_097
+        let doe = UInt64(z - era * 146_097)
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+        let y = Int64(yoe) + era * 400
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        let mp = (5 * doy + 2) / 153
+        let day = Int(doy - (153 * mp + 2) / 5 + 1)
+        let month = Int(mp < 10 ? mp + 3 : mp - 9)
+        let year = Int(y + (month <= 2 ? 1 : 0))
+        var weekday = Int((days + 4) % 7)
+        if weekday < 0 { weekday += 7 }
+
+        let time = "\(twoDigit(hour)):\(twoDigit(minute)):\(twoDigit(second))"
+        let date = "\(fourDigit(year))-\(twoDigit(month))-\(twoDigit(day)) \(chineseWeekdays[weekday])"
         return (time, date)
     }
 }
@@ -210,15 +248,19 @@ private final class TimezoneList: ToolSurface {
 
     override func layout() {
         super.layout()
+        guard bounds.width > 0 else { return }
         scroll.frame = bounds
         layoutSections(animated: false)
-        if document.frame.width != scroll.contentSize.width { layoutSections(animated: false) }
+        if document.frame.width != scroll.contentSize.width, scroll.contentSize.width > 0 {
+            layoutSections(animated: false)
+        }
     }
 
     private func layoutSections(animated: Bool) {
         let inset = ToolMetrics.Spacing.sm
         let gap = ToolMetrics.Spacing.lg
         let width = scroll.contentSize.width
+        guard width > 0 else { return }
         let sectionWidth = max(0, width - 2 * inset)
         let cardWidth = max(0, sectionWidth - 2 * inset)
         var y = inset
@@ -227,10 +269,14 @@ private final class TimezoneList: ToolSurface {
             (animated ? row.header.animator() : row.header).frame = header
             let expanded = row.header.expanded
             var height = inset
-            for card in row.cards {
-                card.star.isEnabled = expanded
-                card.frame = NSRect(x: inset, y: height, width: cardWidth, height: card.height(for: cardWidth))
-                height += card.frame.height + inset
+            if expanded {
+                for card in row.cards {
+                    card.star.isEnabled = true
+                    card.frame = NSRect(x: inset, y: height, width: cardWidth, height: card.height(for: cardWidth))
+                    height += card.frame.height + inset
+                }
+            } else {
+                for card in row.cards { card.star.isEnabled = false }
             }
             if expanded || !animated { row.body.isHidden = !expanded }
             row.body.setAccessibilityHidden(!expanded)

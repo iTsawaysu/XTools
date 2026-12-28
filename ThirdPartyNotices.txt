@@ -25,29 +25,21 @@ CoreRust Native Compute Engine Crates
 =====================================
 
 The statically linked CoreRust engine incorporates the following open-source
-Rust crates, distributed under MIT, Apache-2.0, BSL-1.0, Unlicense, or
-Unicode-3.0 licenses (see Apache-2.0 and Unicode License v3 texts below):
+Rust crates, distributed under MIT, Apache-2.0, BSL-1.0, or Unlicense
+licenses (see Apache-2.0 text below):
 
-- base64 (MIT OR Apache-2.0)
 - base64-simd (MIT)
 - dom_smoothie (MIT, ported from Mozilla Readability, Apache-2.0)
-- fast_image_resize (MIT OR Apache-2.0)
-- hex (MIT OR Apache-2.0)
-- icu_normalizer (Unicode-3.0)
 - imara-diff (Apache-2.0)
 - md-5 (MIT OR Apache-2.0)
 - memchr (Unlicense OR MIT)
 - pulldown-cmark (MIT)
-- quick-xml (MIT)
-- rayon (MIT OR Apache-2.0)
 - regex (MIT OR Apache-2.0)
-- ripemd (MIT OR Apache-2.0)
 - ryu (Apache-2.0 OR BSL-1.0)
 - saphyr-parser (MIT OR Apache-2.0)
 - serde / serde_json (MIT OR Apache-2.0)
 - sha1 / sha2 / sha3 (MIT OR Apache-2.0)
 - unicode-segmentation (MIT OR Apache-2.0)
-- url (MIT OR Apache-2.0)
 
 MarkdownUI 2.4.1 (adapted Markdown preview code)
 ================================================

@@ -1,11 +1,12 @@
 import Foundation
 
 @MainActor
-final class HubSegmentEntryHint: ObservableObject {
+final class HubSegmentEntryHint: ObservableModel {
+    let objectWillChange = ChangeSignal()
     struct Request: Equatable {
         let toolID: ToolID
         let segment: String
     }
 
-    @Published var request: Request?
+    @ObservedState var request: Request?
 }

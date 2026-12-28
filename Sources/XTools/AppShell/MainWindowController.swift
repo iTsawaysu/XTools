@@ -1,5 +1,16 @@
 import AppKit
 
+private final class MinimumClampedWindow: NSWindow {
+    override func setContentSize(_ size: NSSize) {
+        let minSize = contentMinSize
+        let clamped = NSSize(
+            width: max(size.width, minSize.width),
+            height: max(size.height, minSize.height)
+        )
+        super.setContentSize(clamped)
+    }
+}
+
 @MainActor
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     private static let minimumContentSize = NSSize(width: 960, height: 640)
@@ -23,7 +34,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         )
         let toastCenter = ToolToastCenter()
         titlebar = WindowToolbarController(navigation: navigation, toastCenter: toastCenter)
-        let window = NSWindow(
+        let window = MinimumClampedWindow(
             contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: true
@@ -39,20 +50,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.toolbar = titlebar.toolbar
         let container = NSViewController()
         let root = RootView(defaults: defaults, navigation: navigation, toastCenter: toastCenter, pasteboard: pasteboard)
-        root.frame = window.contentView?.bounds ?? .zero
+        root.frame = window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        root.autoresizingMask = [.width, .height]
         container.view = root
         container.addChild(root.detail.stage)
         let toasts = ToolToastHost(center: toastCenter)
         toasts.frame = container.view.bounds
+        toasts.autoresizingMask = [.width, .height]
         container.view.addSubview(toasts)
         window.contentViewController = container
         let minimum = Self.minimumContentSize
-        NSLayoutConstraint.activate([
-            container.view.widthAnchor.constraint(greaterThanOrEqualToConstant: minimum.width),
-            container.view.heightAnchor.constraint(greaterThanOrEqualToConstant: minimum.height)
-        ])
-        window.setContentSize(NSSize(width: 1200, height: 800))
         window.contentMinSize = minimum
+        window.setContentSize(NSSize(width: 1200, height: 800))
         window.center()
         if autosave { window.setFrameAutosaveName("main") }
         window.layoutIfNeeded()

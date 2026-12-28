@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 struct InputDebounce {
     private let interval: Duration
@@ -17,7 +16,7 @@ struct InputDebounce {
 }
 
 @MainActor
-final class IndexDebouncer: ObservableObject {
+final class IndexDebouncer {
     static let keystrokeDebounce: Duration = .milliseconds(200)
 
     private var task: Task<Void, Never>?

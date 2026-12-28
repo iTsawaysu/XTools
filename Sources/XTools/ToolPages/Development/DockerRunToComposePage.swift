@@ -1,9 +1,9 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class DockerConversionToolWorkspaceModel: ObservableObject {
+final class DockerConversionToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "docker-run-to-docker-compose-converter"
 
     static let key = ToolWorkspaceKey<DockerConversionToolWorkspaceModel>(toolID: toolID) { preferences in
@@ -30,13 +30,13 @@ final class DockerConversionToolWorkspaceModel: ObservableObject {
         }
     }
 
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(input, oldValue) else { return }
             execution.sourceDidChange()
         }
     }
-    @Published var direction: Direction {
+    @ObservedState var direction: Direction {
         didSet {
             guard direction != oldValue else { return }
             execution.sourceDidChange()

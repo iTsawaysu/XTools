@@ -1,20 +1,20 @@
 import AppKit
-import Combine
 import XToolsCore
 
 @MainActor
-final class CrontabToolWorkspaceModel: ObservableObject {
+final class CrontabToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "crontab-generator"
 
     static let key = ToolWorkspaceKey<CrontabToolWorkspaceModel>(toolID: toolID) { _ in
         CrontabToolWorkspaceModel()
     }
 
-    @Published var expression = "*/5 * * * *"
-    @Published var error: String?
-    @Published var nextRuns: [Date] = []
-    @Published var generatedAt: Date?
-    @Published var previewTimeZoneIdentifier: String?
+    @ObservedState var expression = "*/5 * * * *"
+    @ObservedState var error: String?
+    @ObservedState var nextRuns: [Date] = []
+    @ObservedState var generatedAt: Date?
+    @ObservedState var previewTimeZoneIdentifier: String?
     let debouncer = IndexDebouncer()
 
     var hasAnyContent: Bool {

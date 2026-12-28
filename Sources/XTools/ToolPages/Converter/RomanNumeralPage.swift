@@ -1,16 +1,16 @@
 import AppKit
-import Combine
 import XToolsCore
 
 @MainActor
-final class RomanNumeralToolWorkspaceModel: ObservableObject {
+final class RomanNumeralToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "roman-numeral-converter"
 
     static let key = ToolWorkspaceKey<RomanNumeralToolWorkspaceModel>(toolID: toolID) { _ in
         RomanNumeralToolWorkspaceModel()
     }
 
-    @Published var mode = "toRoman" {
+    @ObservedState var mode = "toRoman" {
         didSet {
             guard mode != oldValue else { return }
             let next = ConverterModeBackfill.currentValidOutput(
@@ -21,7 +21,7 @@ final class RomanNumeralToolWorkspaceModel: ObservableObject {
             input = next ?? input
         }
     }
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             if mode == "toNum" {
                 let uppercased = input.uppercased()
@@ -30,8 +30,8 @@ final class RomanNumeralToolWorkspaceModel: ObservableObject {
             validate()
         }
     }
-    @Published var error: String?
-    @Published private(set) var output: String?
+    @ObservedState var error: String?
+    @ObservedState private(set) var output: String?
 
     private func convert(_ value: String, mode: String) throws -> String {
         switch mode {

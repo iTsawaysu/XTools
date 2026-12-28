@@ -1,18 +1,18 @@
 import AppKit
 import XToolsCore
-import Combine
 
 @MainActor
-final class EmojiToolWorkspaceModel: ObservableObject {
+final class EmojiToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "emoji-picker"
 
     static let key = ToolWorkspaceKey<EmojiToolWorkspaceModel>(toolID: toolID) { preferences in
         EmojiToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var query = ""
-    @Published var category = EmojiCatalog.mappedBinaryCatalog?.groupName(at: 0) ?? EmojiCatalog.groups.first?.name ?? ""
-    @Published var toneIndex: Int {
+    @ObservedState var query = ""
+    @ObservedState var category = EmojiCatalog.mappedBinaryCatalog?.groupName(at: 0) ?? EmojiCatalog.groups.first?.name ?? ""
+    @ObservedState var toneIndex: Int {
         didSet { preferences.set(toneIndex, for: TextDevelopmentToolPreferenceKeys.emojiToneIndex) }
     }
     private let preferences: ToolPreferenceStore
@@ -42,6 +42,11 @@ final class EmojiDisplayCache {
     private var category: Cached?
     private var search: Cached?
 
+    func clear() {
+        category = nil
+        search = nil
+    }
+
     func display(query: String, category name: String, toneIndex: Int) -> Display {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let searching = !text.isEmpty
@@ -58,13 +63,9 @@ final class EmojiDisplayCache {
         if searching {
             entries = result?.entries ?? []
             snapshot = .flat(entries: entries, tone: tone)
-        } else if name == EmojiCatalog.specialSymbolGroupName,
-                  let group = EmojiCatalog.groups.first(where: { $0.name == name }) {
-            entries = group.entries
-            snapshot = .sectioned(sections: group.sections, tone: tone)
         } else if let mapped = EmojiCatalog.mappedBinaryCatalog,
                   let groupIdx = (0..<mapped.groupCount).first(where: { mapped.groupName(at: $0) == name }) {
-            // Zero-copy targeted decode: ONLY decode the active category's entries (~150), NOT all 2,166!
+            // Zero-copy targeted decode: NEVER materialize all 2,166 entries, including "特殊符号" sections!
             let range = mapped.groupEntryRange(at: groupIdx)
             var sliced: [EmojiEntry] = []
             sliced.reserveCapacity(range.count)
@@ -72,7 +73,16 @@ final class EmojiDisplayCache {
                 if let e = mapped.entry(at: i) { sliced.append(e) }
             }
             entries = sliced
-            snapshot = .flat(entries: entries, tone: tone)
+            if name == EmojiCatalog.specialSymbolGroupName {
+                let sections = mapped.groupSections(at: groupIdx)
+                snapshot = .sectioned(sections: sections, tone: tone)
+            } else {
+                snapshot = .flat(entries: entries, tone: tone)
+            }
+        } else if name == EmojiCatalog.specialSymbolGroupName,
+                  let group = EmojiCatalog.groups.first(where: { $0.name == name }) {
+            entries = group.entries
+            snapshot = .sectioned(sections: group.sections, tone: tone)
         } else {
             let group = EmojiCatalog.groups.first { $0.name == name }
             entries = group?.entries ?? []
@@ -131,6 +141,9 @@ final class EmojiPageController: ToolPageController {
     override func setEntryGeneration(_ generation: Int) {
         super.setEntryGeneration(generation)
         guard isViewLoaded else { return }
+        if generation == 0 {
+            cache.clear()
+        }
         collection.setInteraction(in: results.grid, isLive: generation > 0, reduceMotion: reduceMotion)
     }
 

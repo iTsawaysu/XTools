@@ -35,6 +35,35 @@ class UIMotionOwnerTests(unittest.TestCase):
              for directory in ("Sources/XTools", "Tests/XToolsTests") for line in range(4, 9)],
         )
 
+    def test_combine_import_and_symbols_are_rejected(self):
+        root = Path(tempfile.mkdtemp(prefix="xtools-combine-ban-"))
+        path = root / "Sources/XTools/Fixture.swift"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            'import Foundation\n'
+            '// import Combine\n'
+            'import Combine\n'
+            'final class M: ObservableObject {\n'
+            '    @Published var x = 1\n'
+            '    var bag = Set<AnyCancellable>()\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [sys.executable, "-B", REPO_ROOT / "tools/ui-lint.py", "--root", root, "--json"],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(
+            [(x["line"], x["rule"]) for x in json.loads(result.stdout)],
+            [
+                (3, "ui-forbidden-import"),
+                (4, "combine-symbol"),
+                (5, "combine-symbol"),
+                (6, "combine-symbol"),
+            ],
+        )
+
     def test_only_shared_motion_owner_is_exempt_from_animation_rules(self):
         root = Path(tempfile.mkdtemp(prefix="xtools-motion-owner-"))
         owner = "Sources/XTools/Shared/ToolMotion.swift"

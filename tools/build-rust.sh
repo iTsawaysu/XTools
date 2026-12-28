@@ -13,6 +13,9 @@ INPUT_HASH="$({
   printf '%s\n' "${ARCH:-$(uname -m)}"
   {
     printf '%s\0' "$RUST_DIR/Cargo.toml"
+    if [[ -f "$RUST_DIR/build.rs" ]]; then
+      printf '%s\0' "$RUST_DIR/build.rs"
+    fi
     if [[ -f "$RUST_DIR/Cargo.lock" ]]; then
       printf '%s\0' "$RUST_DIR/Cargo.lock"
     fi

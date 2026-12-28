@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import XToolsCore
 import Foundation
 import UniformTypeIdentifiers
@@ -43,7 +42,8 @@ typealias ImageSaveClientBuilder = @MainActor (
 struct OutputSpoolWriteFailure: Error {}
 
 @MainActor
-final class ImageBatchConversionSession: ObservableObject {
+final class ImageBatchConversionSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
     private actor Worker {
         private var activeTask: Task<Void, Never>?
 
@@ -140,12 +140,12 @@ final class ImageBatchConversionSession: ObservableObject {
         .appendingPathComponent("xtools-image-converter", isDirectory: true)
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
 
-    @Published private(set) var items: [BatchConversionItem] = []
-    @Published private(set) var error: String?
-    @Published private(set) var isImporting = false
-    @Published private(set) var isProcessing = false
-    @Published private(set) var isSaving = false
-    @Published private(set) var outputsAreStale = false
+    @ObservedState private(set) var items: [BatchConversionItem] = []
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var isImporting = false
+    @ObservedState private(set) var isProcessing = false
+    @ObservedState private(set) var isSaving = false
+    @ObservedState private(set) var outputsAreStale = false
 
     let maximumItemCount: Int
 

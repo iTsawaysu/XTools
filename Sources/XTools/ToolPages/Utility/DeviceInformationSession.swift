@@ -1,8 +1,8 @@
-import Combine
 
 @MainActor
-final class DeviceInformationSession: ObservableObject {
-    @Published private(set) var snapshot: DeviceInformationSnapshot?
+final class DeviceInformationSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState private(set) var snapshot: DeviceInformationSnapshot?
 
     private var lastEntryGeneration: Int?
     private var refreshTask: Task<Void, Never>?

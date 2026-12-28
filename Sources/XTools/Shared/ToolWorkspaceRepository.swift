@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 
 @MainActor
@@ -7,7 +6,7 @@ protocol ToolWorkspacePayloadEvicting: AnyObject {
 }
 
 @MainActor
-struct ToolWorkspaceKey<Model: ObservableObject> {
+struct ToolWorkspaceKey<Model: ObservableModel> {
     let toolID: ToolID
     let slot: String
     fileprivate let create: @MainActor (ToolPreferenceStore) -> Model
@@ -24,7 +23,7 @@ struct ToolWorkspaceKey<Model: ObservableObject> {
 }
 
 @MainActor
-final class ToolWorkspaceRepository: ObservableObject {
+final class ToolWorkspaceRepository {
     private struct StorageKey: Hashable {
         let toolID: ToolID
         let slot: String
@@ -41,7 +40,7 @@ final class ToolWorkspaceRepository: ObservableObject {
         self.init(preferences: ToolPreferenceStore(defaults: defaults))
     }
 
-    func model<Model: ObservableObject>(for key: ToolWorkspaceKey<Model>) -> Model {
+    func model<Model: ObservableModel>(for key: ToolWorkspaceKey<Model>) -> Model {
         let storageKey = StorageKey(toolID: key.toolID, slot: key.slot)
         if let existing = instances[storageKey] {
             guard let model = existing as? Model else {

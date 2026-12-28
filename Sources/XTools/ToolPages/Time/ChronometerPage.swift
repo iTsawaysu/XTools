@@ -1,16 +1,16 @@
 import AppKit
-import Combine
 import XToolsCore
 
 @MainActor
-final class ChronometerToolWorkspaceModel: ObservableObject {
+final class ChronometerToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "chronometer"
 
     static let key = ToolWorkspaceKey<ChronometerToolWorkspaceModel>(toolID: toolID) { _ in
         ChronometerToolWorkspaceModel()
     }
 
-    @Published var chronometer = ChronometerState()
+    @ObservedState var chronometer = ChronometerState()
 }
 
 final class ChronometerPageController: ToolPageController {
@@ -18,7 +18,7 @@ final class ChronometerPageController: ToolPageController {
     private let now: () -> TimeInterval
     private let face: ChronometerFace
     private let records = ChronometerRecords()
-    private var ticks: AnyCancellable?
+    private var ticks: ObservationToken?
 
     init(workspace: ChronometerToolWorkspaceModel, now: @escaping () -> TimeInterval = ChronometerContinuousTime.now) {
         self.workspace = workspace
@@ -68,7 +68,7 @@ final class ChronometerPageController: ToolPageController {
             return
         }
         guard ticks == nil else { return }
-        ticks = Timer.publish(every: 0.02, on: .main, in: .common).autoconnect().sink { [weak self] _ in
+        ticks = MainTimer.every(0.02) { [weak self] in
             guard let self else { return }
             self.face.display(self.workspace.chronometer.elapsed(at: self.now()))
         }

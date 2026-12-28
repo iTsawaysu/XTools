@@ -200,10 +200,12 @@ final class ToolPageView: ToolSurface {
 
     override func layout() {
         super.layout()
+        guard bounds.width > 0 else { return }
         scrollView?.frame = bounds
-        let viewportWidth = scrollView?.contentSize.width ?? bounds.width
+        let contentWidth = scrollView?.contentSize.width ?? 0
+        let viewportWidth = contentWidth > 0 ? contentWidth : bounds.width
         layoutSections(in: viewportWidth)
-        if let actual = scrollView?.contentSize.width, actual != viewportWidth {
+        if let actual = scrollView?.contentSize.width, actual > 0, actual != viewportWidth {
             layoutSections(in: actual)
         }
     }
@@ -377,7 +379,7 @@ final class ToolActionButton: NSButton {
     }
     override var title: String {
         didSet {
-            titleField.stringValue = title
+            titleField?.stringValue = title
             needsLayout = true
             needsDisplay = true
         }
@@ -396,19 +398,29 @@ final class ToolActionButton: NSButton {
     private var symbolName: String? {
         didSet {
             if let symbolName {
-                iconView.symbolName = symbolName
-                iconView.isHidden = progress != nil
+                let icon = ensureIconView()
+                icon.symbolName = symbolName
+                icon.isHidden = progress != nil
             } else {
-                iconView.symbolName = ""
-                iconView.isHidden = true
+                iconView?.symbolName = ""
+                iconView?.isHidden = true
             }
             needsLayout = true
             needsDisplay = true
         }
     }
-    private let iconView = LucideIconView(size: 13)
-    private let titleField = NSTextField.toolLabel("", font: ToolFonts.buttonSmall, color: ToolPalette.textPrimary)
+    private var iconView: LucideIconView?
+    private let titleField: NSTextField?
     private let keycapView: AppKitKeycapView?
+
+    private func ensureIconView() -> LucideIconView {
+        if let iconView { return iconView }
+        let icon = LucideIconView(size: style == .icon ? 14 : 12.5)
+        icon.setAccessibilityElement(false)
+        addSubview(icon)
+        iconView = icon
+        return icon
+    }
 
     private let keycap: String?
     private var keycapWidth: CGFloat {
@@ -420,6 +432,7 @@ final class ToolActionButton: NSButton {
         self.keycap = keycap
         self.style = style
         self.keycapView = keycap.map { AppKitKeycapView($0, onAccent: style == .primary) }
+        self.titleField = style == .icon ? nil : NSTextField.toolLabel("", font: ToolFonts.buttonSmall, color: ToolPalette.textPrimary)
         performAction = action
         super.init(frame: .zero)
         self.title = title
@@ -437,13 +450,10 @@ final class ToolActionButton: NSButton {
         case .primary: font = ToolFonts.bodyMedium()
         case .icon, .secondary, .quiet: font = ToolFonts.buttonSmall
         }
-        titleField.font = font
-        titleField.stringValue = title
-        titleField.setAccessibilityElement(false)
-        iconView.setAccessibilityElement(false)
-        iconView.pointSize = style == .icon ? 14 : 12.5
-        addSubview(iconView)
-        if style != .icon {
+        if let titleField {
+            titleField.font = font
+            titleField.stringValue = title
+            titleField.setAccessibilityElement(false)
             addSubview(titleField)
         }
         if let keycapView {
@@ -452,11 +462,10 @@ final class ToolActionButton: NSButton {
         }
         if let symbol {
             symbolName = symbol
-            iconView.symbolName = symbol
-            iconView.isHidden = false
+            let icon = ensureIconView()
+            icon.symbolName = symbol
+            icon.isHidden = false
             imagePosition = style == .icon ? .imageOnly : .imageLeading
-        } else {
-            iconView.isHidden = true
         }
         setActionLabel(title)
         needsDisplay = true
@@ -499,14 +508,14 @@ final class ToolActionButton: NSButton {
             spinner.setAccessibilityElement(false)
             addSubview(spinner)
             progress = spinner
-            iconView.isHidden = true
+            iconView?.isHidden = true
             needsLayout = true
             needsDisplay = true
         } else if !busy, let progress {
             progress.stopAnimation(nil)
             progress.removeFromSuperview()
             self.progress = nil
-            iconView.isHidden = symbolName == nil
+            iconView?.isHidden = symbolName == nil
             needsLayout = true
             needsDisplay = true
         }
@@ -522,12 +531,14 @@ final class ToolActionButton: NSButton {
         super.layout()
         let hasIcon = symbolName != nil && progress == nil
         if style == .icon {
-            let side = iconView.pointSize
-            iconView.frame = NSRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+            if let iconView {
+                let side = iconView.pointSize
+                iconView.frame = NSRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+            }
             progress?.frame = NSRect(x: bounds.midX - 7, y: bounds.midY - 7, width: 14, height: 14)
             return
         }
-        let textSize = titleField.toolFittingSize
+        let textSize = titleField?.toolFittingSize ?? .zero
         let iconSpace: CGFloat = (symbolName != nil || progress != nil) ? 18 : 0
         let trailing: CGFloat = keycapView == nil ? 0 : keycapWidth + 8
         let totalWidth = iconSpace + textSize.width + trailing
@@ -535,15 +546,16 @@ final class ToolActionButton: NSButton {
         if let progress {
             progress.frame = NSRect(x: x, y: bounds.midY - 7, width: 14, height: 14)
             x += 18
-        } else if hasIcon {
+        } else if hasIcon, let iconView {
             let side = iconView.pointSize
             iconView.frame = NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side)
             x += 18
         }
         let titleW = min(textSize.width, max(0, bounds.width - x - trailing - 4))
-        titleField.frame = NSRect(x: x, y: (bounds.height - textSize.height) / 2, width: titleW, height: textSize.height)
+        let titleRect = NSRect(x: x, y: (bounds.height - textSize.height) / 2, width: titleW, height: textSize.height)
+        titleField?.frame = titleRect
         if let keycapView {
-            keycapView.frame = NSRect(x: titleField.frame.maxX + 8, y: bounds.midY - 9, width: keycapWidth, height: 18)
+            keycapView.frame = NSRect(x: titleRect.maxX + 8, y: bounds.midY - 9, width: keycapWidth, height: 18)
         }
     }
 
@@ -720,8 +732,8 @@ final class ToolActionButton: NSButton {
         layer.cornerRadius = cornerRadius
         layer.cornerCurve = .continuous
 
-        titleField.textColor = ink
-        iconView.tintColor = ink
+        titleField?.textColor = ink
+        iconView?.tintColor = ink
     }
 }
 

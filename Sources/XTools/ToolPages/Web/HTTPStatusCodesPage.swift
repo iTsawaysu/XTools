@@ -1,17 +1,17 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class HTTPStatusToolWorkspaceModel: ObservableObject {
+final class HTTPStatusToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "http-status-codes"
 
     static let key = ToolWorkspaceKey<HTTPStatusToolWorkspaceModel>(toolID: toolID) { _ in
         HTTPStatusToolWorkspaceModel()
     }
 
-    @Published var query = ""
-    @Published var category = "全部"
+    @ObservedState var query = ""
+    @ObservedState var category = "全部"
 
     func clearSearch() {
         query = ""
@@ -66,9 +66,14 @@ final class HTTPStatusPageController: ToolPageController, NSTableViewDataSource,
         results.scrollView.documentView = table
         results.onResize = { [weak self] width in
             guard let self, width > 0, self.rowWidth != width else { return }
+            let initial = self.rowWidth == 0
             self.rowWidth = width
             self.table.tableColumns.first?.width = width
-            self.table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: self.rows.indices))
+            if initial {
+                self.table.reloadData()
+            } else {
+                self.table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: self.rows.indices))
+            }
         }
         view = page
         workspace.$query.combineLatest(workspace.$category).sink { [weak self] query, category in
@@ -87,7 +92,9 @@ final class HTTPStatusPageController: ToolPageController, NSTableViewDataSource,
         rows = HTTPStatusCatalog.entries(matching: query, category: category)
         panel.titleLabel.stringValue = "状态码（\(rows.count)）"
         results.showEmpty(rows.isEmpty)
-        table.reloadData()
+        if rowWidth > 0 {
+            table.reloadData()
+        }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
@@ -213,13 +220,32 @@ private final class HTTPRow: ToolSurface {
         copy?("\(code.stringValue) \(name.stringValue) \(meaning.stringValue)\n\(detail.stringValue)", copyButton)
     }
 
+    private static let captionFont = ToolFonts.caption()
+    private static let captionAttributes: [NSAttributedString.Key: Any] = [.font: captionFont]
+    private static let singleLineHeight: CGFloat = {
+        let sample = HTTPStatusCatalog.entries.first.map { String($0.detail.prefix(1)) } ?? "A"
+        return ceil((sample as NSString).size(withAttributes: captionAttributes).height)
+    }()
+    private static var cachedWidthBucket: Int = -1
+    private static var cachedHeights: [Int: CGFloat] = [:]
+
     static func height(for row: HTTPStatusEntry, width: CGFloat) -> CGFloat {
         guard width > textInset + trailing else { return 52 }
+        let bucket = Int(width.rounded())
+        if bucket != cachedWidthBucket {
+            cachedWidthBucket = bucket
+            cachedHeights.removeAll(keepingCapacity: true)
+        }
+        if let cached = cachedHeights[row.code] {
+            return cached
+        }
         let size = NSSize(width: width - textInset - trailing, height: .greatestFiniteMagnitude)
         let box = (row.detail as NSString).boundingRect(with: size, options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                        attributes: [.font: ToolFonts.caption()])
-        let line = (String(row.detail.prefix(1)) as NSString).size(withAttributes: [.font: ToolFonts.caption()]).height
-        return 38 + ceil(box.height / max(1, line)) * ceil(line)
+                                                        attributes: captionAttributes)
+        let line = max(1, singleLineHeight)
+        let result = 38 + ceil(box.height / line) * line
+        cachedHeights[row.code] = result
+        return result
     }
 
     override func layout() {

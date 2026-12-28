@@ -1,4 +1,3 @@
-import Combine
 import XToolsCore
 import Foundation
 import UniformTypeIdentifiers
@@ -44,19 +43,20 @@ struct FoundationFileTypeFileReader: FileTypeFileReading {
 }
 
 @MainActor
-final class FileTypeDetectorSession: ObservableObject {
+final class FileTypeDetectorSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "file-type-detector"
 
     static let workspaceKey = ToolWorkspaceKey<FileTypeDetectorSession>(toolID: toolID) { _ in
         FileTypeDetectorSession()
     }
 
-    @Published private(set) var selectedFileURL: URL?
-    @Published private(set) var fileName = ""
-    @Published private(set) var report: FileTypeReport?
-    @Published private(set) var error: String?
-    @Published private(set) var warning: String?
-    @Published private(set) var isInspecting = false
+    @ObservedState private(set) var selectedFileURL: URL?
+    @ObservedState private(set) var fileName = ""
+    @ObservedState private(set) var report: FileTypeReport?
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var warning: String?
+    @ObservedState private(set) var isInspecting = false
 
     var canReset: Bool {
         selectedFileURL != nil

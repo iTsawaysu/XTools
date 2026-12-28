@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import XToolsCore
 
 @MainActor
@@ -319,8 +318,8 @@ class ImageWorkflowContent: ToolHubContent {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func observe<Model: ObservableObject>(_ model: Model) where Model.ObjectWillChangePublisher == ObservableObjectPublisher {
-        model.objectWillChange.debounce(for: .zero, scheduler: RunLoop.main)
+    func observe<Model: ObservableModel>(_ model: Model) {
+        model.objectWillChange.coalescedOnMain()
             .sink { [weak self] in self?.refresh() }.store(in: &observations)
     }
 

@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import Combine
 import UniformTypeIdentifiers
 
 struct FileOutputPanelRequest: Sendable {
@@ -57,7 +56,7 @@ protocol FileOutputPanelBackend: AnyObject {
 }
 
 @MainActor
-final class FileOutputPanelCoordinator: ObservableObject, FilePanelWindowAttaching {
+final class FileOutputPanelCoordinator: FilePanelWindowAttaching {
     private let core: FilePanelSheetRequestCore<URL?>
     private let backendFactory: @MainActor () -> any FileOutputPanelBackend
     private var backend: (any FileOutputPanelBackend)?

@@ -1,7 +1,6 @@
 import AppKit
 import Darwin
 import XToolsCore
-import QuartzCore
 
 struct IndexEmojiCollectionSnapshot: Equatable {
     struct Item: Equatable, Identifiable {
@@ -119,16 +118,11 @@ final class IndexEmojiCollectionView: NSScrollView {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSCollectionViewDataSource {
-        private let collectionView = IndexEmojiCollectionDocumentView()
-        private let layout = NSCollectionViewFlowLayout()
-        private let flowLayoutDelegate = IndexEmojiCollectionFlowLayoutDelegate()
+    final class Coordinator: NSObject {
+        private let canvasView = IndexEmojiCollectionDocumentView()
         private let pointerLocationProvider: IndexEmojiCollectionPointerLocationProvider
         private var currentSnapshot: IndexEmojiCollectionSnapshot?
         private var lastScrollResetIdentity: String?
-        private var hoveredIndexPath: IndexPath?
-        private let items = NSHashTable<IndexEmojiCollectionItem>.weakObjects()
-        private let buttons = NSHashTable<IndexEmojiCollectionButton>.weakObjects()
         private var reduceMotion = false
         private var isLive = true
         private var onCopy: @MainActor (String) -> Void
@@ -139,10 +133,6 @@ final class IndexEmojiCollectionView: NSScrollView {
         private var isLiveScrolling = false
         private var isUnloadedWhileParked = false
         private var parkedScrollOrigin = NSPoint.zero
-        private var itemReuseEpoch = 0
-        private var currentItemIdentifier: NSUserInterfaceItemIdentifier {
-            NSUserInterfaceItemIdentifier("IndexEmojiCollectionItem.\(itemReuseEpoch)")
-        }
         private nonisolated(unsafe) var liveScrollObservers: [any NSObjectProtocol] = []
 
         init(
@@ -154,9 +144,12 @@ final class IndexEmojiCollectionView: NSScrollView {
             self.onCopy = onCopy
             self.pointerLocationProvider = pointerLocationProvider
             super.init()
-            collectionView.onPointerLocationChange = { [weak self] point in
+            canvasView.onCopy = { [weak self] glyph in
+                self?.onCopy(glyph)
+            }
+            canvasView.onPointerLocationChange = { [weak self] point in
                 guard let self, !self.isLiveScrolling else { return }
-                self.updatePointerLocation(point, animated: true)
+                self.updatePointerLocation(point)
             }
         }
 
@@ -167,27 +160,6 @@ final class IndexEmojiCollectionView: NSScrollView {
         }
 
         func makeScrollView() -> NSScrollView {
-            layout.itemSize = IndexEmojiCollectionMetrics.itemSize
-            layout.minimumInteritemSpacing = 4
-            layout.minimumLineSpacing = 4
-            layout.sectionInset = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-            layout.headerReferenceSize = .zero
-            layout.estimatedItemSize = .zero
-
-            collectionView.collectionViewLayout = layout
-            collectionView.dataSource = self
-            collectionView.backgroundColors = [.clear]
-            collectionView.isSelectable = false
-            collectionView.register(
-                IndexEmojiCollectionItem.self,
-                forItemWithIdentifier: currentItemIdentifier
-            )
-            collectionView.register(
-                IndexEmojiCollectionHeader.self,
-                forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
-                withIdentifier: IndexEmojiCollectionHeader.identifier
-            )
-
             let scrollView = IndexEmojiCollectionView()
             scrollView.drawsBackground = false
             scrollView.contentView.drawsBackground = false
@@ -197,16 +169,16 @@ final class IndexEmojiCollectionView: NSScrollView {
             scrollView.scrollerStyle = .overlay
             scrollView.horizontalScrollElasticity = .none
             scrollView.verticalScrollElasticity = .automatic
-            scrollView.documentView = collectionView
-            collectionView.frame = NSRect(origin: .zero, size: scrollView.contentSize)
+            scrollView.documentView = canvasView
+            canvasView.frame = NSRect(origin: .zero, size: scrollView.contentSize)
             scrollView.onViewportSizeChange = { [weak self, weak scrollView] in
                 guard let self, let scrollView else { return }
-                self.resizeCollectionView(in: scrollView)
-                self.reconcilePointerLocation(animated: false)
+                self.resizeCanvasView(in: scrollView)
+                self.reconcilePointerLocation()
             }
             scrollView.onViewportBoundsChange = { [weak self] in
                 guard let self, !self.isLiveScrolling else { return }
-                self.reconcilePointerLocation(animated: true)
+                self.reconcilePointerLocation()
             }
             let center = NotificationCenter.default
             liveScrollObservers.append(center.addObserver(
@@ -216,7 +188,7 @@ final class IndexEmojiCollectionView: NSScrollView {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.isLiveScrolling = true
-                    self?.setHoveredIndexPath(nil, animated: false)
+                    self?.canvasView.setHoveredIndexPath(nil)
                 }
             })
             liveScrollObservers.append(center.addObserver(
@@ -226,7 +198,7 @@ final class IndexEmojiCollectionView: NSScrollView {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.isLiveScrolling = false
-                    self?.reconcilePointerLocation(animated: false)
+                    self?.reconcilePointerLocation()
                 }
             })
 
@@ -250,67 +222,45 @@ final class IndexEmojiCollectionView: NSScrollView {
             let shouldResetScroll = lastScrollResetIdentity != nil
                 && lastScrollResetIdentity != scrollResetIdentity
             if changed || !isLive {
-                setHoveredIndexPath(nil, animated: false)
+                canvasView.setHoveredIndexPath(nil)
             }
             currentSnapshot = snapshot
             lastScrollResetIdentity = scrollResetIdentity
-            configureLayout(for: snapshot)
 
             if liveChanged && !isLive {
                 isLiveScrolling = false
                 parkedScrollOrigin = scrollView.contentView.bounds.origin
-                for button in buttons.allObjects { button.park() }
-                let oldIdentifier = currentItemIdentifier
                 isUnloadedWhileParked = true
-                collectionView.reloadData()
-                collectionView.collectionViewLayout?.invalidateLayout()
-                collectionView.setFrameSize(.zero)
-                collectionView.layoutSubtreeIfNeeded()
-                // Unregister old reuse identifier, detach recycled subviews, and rotate epoch so AppKit releases all 170+ cached items + ImageIO bitmaps
-                collectionView.register(nil as AnyClass?, forItemWithIdentifier: oldIdentifier)
-                for subview in collectionView.subviews {
-                    subview.removeFromSuperview()
-                }
-                itemReuseEpoch &+= 1
-                collectionView.register(
-                    IndexEmojiCollectionItem.self,
-                    forItemWithIdentifier: currentItemIdentifier
-                )
+                canvasView.park()
                 needsLayoutRefresh = true
                 malloc_zone_pressure_relief(nil, 0)
                 return
             }
+
             let restoringFromPark = isUnloadedWhileParked && isLive
             if restoringFromPark {
                 isUnloadedWhileParked = false
             }
-            if changed || restoringFromPark {
-                collectionView.reloadData()
-                collectionView.collectionViewLayout?.invalidateLayout()
-                needsLayoutRefresh = true
-            } else if isLive && (motionChanged || liveChanged) {
-                for item in items.allObjects {
-                    guard let path = collectionView.indexPath(for: item),
-                          let model = currentSnapshot?.sections[safe: path.section]?.items[safe: path.item] else {
-                        continue
-                    }
-                    item.configure(
-                        model: model,
-                        isHovering: hoveredIndexPath == path,
-                        reduceMotion: reduceMotion,
-                        isLive: isLive,
-                        onCopy: self.onCopy
-                    )
+
+            if changed || restoringFromPark || liveChanged || motionChanged {
+                canvasView.configure(
+                    snapshot: snapshot,
+                    isLive: isLive,
+                    reduceMotion: reduceMotion
+                )
+                if changed || restoringFromPark {
+                    needsLayoutRefresh = true
                 }
             }
-            resizeCollectionView(in: scrollView)
+
+            resizeCanvasView(in: scrollView)
             if shouldResetScroll, scrollView.contentView.bounds.minY > 0 {
                 scrollView.contentView.scroll(to: .zero)
                 parkedScrollOrigin = .zero
             } else if restoringFromPark, !shouldResetScroll, parkedScrollOrigin.y > 0 {
                 scrollView.contentView.scroll(to: parkedScrollOrigin)
             }
-            reconcilePointerLocation(animated: false)
+            reconcilePointerLocation()
             scrollView.reflectScrolledClipView(scrollView.contentView)
         }
 
@@ -321,17 +271,7 @@ final class IndexEmojiCollectionView: NSScrollView {
                    reduceMotion: reduceMotion, isLive: isLive)
         }
 
-        private func configureLayout(for snapshot: IndexEmojiCollectionSnapshot) {
-            if snapshot.isSectioned {
-                flowLayoutDelegate.snapshot = snapshot
-                collectionView.delegate = flowLayoutDelegate
-            } else {
-                flowLayoutDelegate.snapshot = nil
-                collectionView.delegate = nil
-            }
-        }
-
-        private func resizeCollectionView(in scrollView: NSScrollView) {
+        private func resizeCanvasView(in scrollView: NSScrollView) {
             let viewportSize = scrollView.contentSize
             guard viewportSize.width > 0, viewportSize.height > 0 else { return }
 
@@ -344,115 +284,42 @@ final class IndexEmojiCollectionView: NSScrollView {
             lastViewportWidth = viewportSize.width
             lastViewportHeight = viewportSize.height
 
-            if widthChanged || abs(collectionView.frame.width - viewportSize.width) > 0.5 {
-                collectionView.setFrameSize(
-                    NSSize(width: viewportSize.width, height: max(collectionView.frame.height, viewportSize.height))
-                )
-                layout.invalidateLayout()
-            }
-
-            let contentHeight = layout.collectionViewContentSize.height
+            let contentHeight = canvasView.recomputeLayout(forWidth: viewportSize.width)
             let targetHeight = max(viewportSize.height, contentHeight)
-            if abs(collectionView.frame.height - targetHeight) > 0.5 {
-                collectionView.setFrameSize(
-                    NSSize(width: viewportSize.width, height: targetHeight)
-                )
+            let targetSize = NSSize(width: viewportSize.width, height: targetHeight)
+            if abs(canvasView.frame.width - targetSize.width) > 0.5
+                || abs(canvasView.frame.height - targetSize.height) > 0.5 {
+                canvasView.setFrameSize(targetSize)
             }
+            canvasView.refreshToolTipRect()
+            canvasView.needsDisplay = true
             needsLayoutRefresh = false
         }
 
         func debugUpdatePointerLocation(_ point: NSPoint?) {
-            updatePointerLocation(point, animated: false)
+            updatePointerLocation(point)
         }
 
         var debugHoveredIndexPath: IndexPath? {
-            hoveredIndexPath
+            canvasView.hoveredIndexPath
         }
 
         var debugVisibleHoveredItemCount: Int {
-            collectionView.visibleItems().compactMap { $0 as? IndexEmojiCollectionItem }
-                .filter(\.isHovering)
-                .count
-        }
-
-        private func updatePointerLocation(_ point: NSPoint?, animated: Bool) {
-            let nextIndexPath = isLive ? point.flatMap { collectionView.indexPathForItem(at: $0) } : nil
-            setHoveredIndexPath(nextIndexPath, animated: animated)
-        }
-
-        private func reconcilePointerLocation(animated: Bool) {
-            updatePointerLocation(pointerLocationProvider(collectionView), animated: animated)
-        }
-
-        private func setHoveredIndexPath(_ nextIndexPath: IndexPath?, animated: Bool) {
-            guard hoveredIndexPath != nextIndexPath else { return }
-
-            if let hoveredIndexPath,
-               let item = collectionView.item(at: hoveredIndexPath) as? IndexEmojiCollectionItem {
-                item.setHovering(false, animated: animated)
+            guard let hovered = canvasView.hoveredIndexPath,
+                  let rect = canvasView.frameForItem(at: hovered),
+                  canvasView.visibleRect.intersects(rect) else {
+                return 0
             }
-            hoveredIndexPath = nextIndexPath
-            if let nextIndexPath,
-               let item = collectionView.item(at: nextIndexPath) as? IndexEmojiCollectionItem {
-                item.setHovering(true, animated: animated)
-            }
+            return 1
         }
 
-        func numberOfSections(in collectionView: NSCollectionView) -> Int {
-            isUnloadedWhileParked ? 0 : (currentSnapshot?.sections.count ?? 0)
+        private func updatePointerLocation(_ point: NSPoint?) {
+            let nextIndexPath = isLive ? point.flatMap { canvasView.indexPath(at: $0) } : nil
+            canvasView.setHoveredIndexPath(nextIndexPath)
         }
 
-        func collectionView(
-            _ collectionView: NSCollectionView,
-            numberOfItemsInSection section: Int
-        ) -> Int {
-            currentSnapshot?.sections[safe: section]?.items.count ?? 0
-        }
-
-        func collectionView(
-            _ collectionView: NSCollectionView,
-            itemForRepresentedObjectAt indexPath: IndexPath
-        ) -> NSCollectionViewItem {
-            let item = collectionView.makeItem(
-                withIdentifier: currentItemIdentifier,
-                for: indexPath
-            ) as! IndexEmojiCollectionItem
-            items.add(item)
-            buttons.add(item.emojiButton)
-            if let model = currentSnapshot?.sections[safe: indexPath.section]?.items[safe: indexPath.item] {
-                item.configure(
-                    model: model,
-                    isHovering: hoveredIndexPath == indexPath,
-                    reduceMotion: reduceMotion,
-                    isLive: isLive,
-                    onCopy: onCopy
-                )
-            }
-            return item
-        }
-
-        func collectionView(
-            _ collectionView: NSCollectionView,
-            viewForSupplementaryElementOfKind kind: NSCollectionView.SupplementaryElementKind,
-            at indexPath: IndexPath
-        ) -> NSView {
-            let header = collectionView.makeSupplementaryView(
-                ofKind: kind,
-                withIdentifier: IndexEmojiCollectionHeader.identifier,
-                for: indexPath
-            ) as! IndexEmojiCollectionHeader
-            if let section = currentSnapshot?.sections[safe: indexPath.section] {
-                let isFirstSection = indexPath.section == 0
-                header.configure(
-                    groupTitle: section.groupTitle,
-                    subsectionTitle: section.subsectionTitle,
-                    topSpacing: IndexEmojiCollectionMetrics.headerTopSpacing(
-                        for: section,
-                        isFirstSection: isFirstSection
-                    )
-                )
-            }
-            return header
+        private func reconcilePointerLocation() {
+            updatePointerLocation(pointerLocationProvider(canvasView))
         }
     }
 }
@@ -461,81 +328,12 @@ typealias IndexEmojiCollectionPointerLocationProvider = @MainActor (
     IndexEmojiCollectionDocumentView
 ) -> NSPoint?
 
-@MainActor
-final class IndexEmojiCollectionDocumentView: NSCollectionView {
-    var onPointerLocationChange: ((NSPoint?) -> Void)?
-    private var pointerTrackingArea: NSTrackingArea?
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        onPointerLocationChange?(currentPointerLocation)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let pointerTrackingArea {
-            removeTrackingArea(pointerTrackingArea)
-        }
-
-        let trackingArea = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(trackingArea)
-        pointerTrackingArea = trackingArea
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        publishPointerLocation(from: event)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        super.mouseMoved(with: event)
-        publishPointerLocation(from: event)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        onPointerLocationChange?(nil)
-    }
-
-    var currentPointerLocation: NSPoint? {
-        guard let window, window.isKeyWindow else { return nil }
-        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        return visibleRect.contains(point) ? point : nil
-    }
-
-    private func publishPointerLocation(from event: NSEvent) {
-        onPointerLocationChange?(convert(event.locationInWindow, from: nil))
-    }
-}
-
-@MainActor
-private final class IndexEmojiCollectionFlowLayoutDelegate: NSObject, NSCollectionViewDelegateFlowLayout {
-    var snapshot: IndexEmojiCollectionSnapshot?
-
-    func collectionView(
-        _ collectionView: NSCollectionView,
-        layout collectionViewLayout: NSCollectionViewLayout,
-        referenceSizeForHeaderInSection section: Int
-    ) -> NSSize {
-        guard let section = snapshot?.sections[safe: section] else { return .zero }
-
-        return NSSize(
-            width: 0,
-            height: IndexEmojiCollectionMetrics.headerHeight(
-                for: section,
-                isFirstSection: section.id == snapshot?.sections.first?.id
-            )
-        )
-    }
-}
-
 private enum IndexEmojiCollectionMetrics {
-    static let itemSize = NSSize(width: 46, height: 46)
+    static let itemWidth: CGFloat = 46
+    static let itemHeight: CGFloat = 46
+    static let spacing: CGFloat = 4
+    static let strideX: CGFloat = itemWidth + spacing
+    static let strideY: CGFloat = itemHeight + spacing
     static let groupTitleHeight: CGFloat = 17
     static let subsectionTitleHeight: CGFloat = 14
     static let groupToSubsectionSpacing: CGFloat = 10
@@ -563,256 +361,627 @@ private enum IndexEmojiCollectionMetrics {
     }
 }
 
+/// Pure single-canvas virtualized Emoji & Symbol grid:
+/// 0 NSCollectionViewItems, 0 NSButton subviews, 0 per-cell CALayers, 1 NSTrackingArea, lazy virtual NSAccessibilityElements.
 @MainActor
-private final class IndexEmojiCollectionItem: NSCollectionViewItem {
-    static let identifier = NSUserInterfaceItemIdentifier("IndexEmojiCollectionItem")
-    fileprivate let emojiButton = IndexEmojiCollectionButton()
-
-    override func loadView() {
-        let container = NSView(frame: NSRect(origin: .zero, size: IndexEmojiCollectionMetrics.itemSize))
-        emojiButton.frame = container.bounds
-        emojiButton.autoresizingMask = [.width, .height]
-        container.addSubview(emojiButton)
-        view = container
+final class IndexEmojiCollectionDocumentView: NSView, NSViewToolTipOwner {
+    private struct SectionLayout {
+        let sectionIndex: Int
+        let minY: CGFloat
+        let groupTitleY: CGFloat?
+        let subsectionTitleY: CGFloat?
+        let gridOriginY: CGFloat
+        let itemCount: Int
+        let rowCount: Int
+        let maxY: CGFloat
     }
 
-    func configure(
-        model: IndexEmojiCollectionSnapshot.Item,
-        isHovering: Bool,
-        reduceMotion: Bool,
-        isLive: Bool,
-        onCopy: @escaping @MainActor (String) -> Void
-    ) {
-        emojiButton.configure(
-            glyph: model.glyph,
-            helpText: model.helpText,
-            isHovering: isHovering,
-            reduceMotion: reduceMotion,
-            isLive: isLive,
-            onCopy: onCopy
-        )
-    }
-
-    var isHovering: Bool {
-        emojiButton.isHovering
-    }
-
-    func setHovering(_ isHovering: Bool, animated: Bool) {
-        emojiButton.setHovering(isHovering, animated: animated)
-    }
-
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        emojiButton.reset()
-    }
-}
-
-@MainActor
-private final class EmojiGlyphButtonCell: NSButtonCell {
     private static let glyphFont = NSFont.systemFont(ofSize: 24)
+    private static let groupTitleFont = ToolTypography.AppKitMirror.bodyMedium()
+    private static let subsectionTitleFont = ToolTypography.AppKitMirror.caption()
 
-    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
+    var onPointerLocationChange: ((NSPoint?) -> Void)?
+    var onCopy: (@MainActor (String) -> Void)?
 
-    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
-        guard let glyph = title, !glyph.isEmpty else { return }
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: Self.glyphFont,
-            .foregroundColor: ToolPalette.textPrimary
-        ]
-        let ns = glyph as NSString
-        let size = ns.size(withAttributes: attrs)
-        let origin = NSPoint(
-            x: cellFrame.midX - size.width / 2,
-            y: cellFrame.midY - size.height / 2
-        )
-        ns.draw(at: origin, withAttributes: attrs)
-    }
-}
-
-@MainActor
-private final class IndexEmojiCollectionButton: NSButton {
-    override class var cellClass: AnyClass? {
-        get { EmojiGlyphButtonCell.self }
-        set {}
-    }
-
-    private static let smoothTimingFunction: CAMediaTimingFunction = {
-        let smooth = ToolMotion.Curve.standardControlPoints
-        return CAMediaTimingFunction(
-            controlPoints: Float(smooth.x1), Float(smooth.y1), Float(smooth.x2), Float(smooth.y2)
-        )
-    }()
-
-    private struct VisualState: Equatable {
-        let isHighlighted: Bool
-        let isHovering: Bool
-        let appearanceName: NSAppearance.Name
-    }
-
-    private(set) var isHovering = false
+    private(set) var hoveredIndexPath: IndexPath?
+    private var pressedIndexPath: IndexPath?
+    private var focusedIndexPath: IndexPath?
+    private var snapshot: IndexEmojiCollectionSnapshot?
+    private var sectionLayouts: [SectionLayout] = []
+    private var columns = 1
+    private var layoutWidth: CGFloat = 0
+    private var totalContentHeight: CGFloat = 0
+    private(set) var isLive = true
+    private var isParked = false
     private var reduceMotion = false
-    private var onCopy: (@MainActor (String) -> Void)?
-    private var appliedVisualState: VisualState?
+    private var pointerTrackingArea: NSTrackingArea?
+    private var toolTipTag: NSView.ToolTipTag?
+    private var cachedAccessibilityElements: [IndexEmojiCanvasCellAccessibilityElement]?
 
-    override var isHighlighted: Bool {
-        didSet {
-            guard isHighlighted != oldValue else { return }
-            updateAppearance(animated: true)
-        }
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+    override var acceptsFirstResponder: Bool {
+        isLive && !isParked && !isHiddenOrHasHiddenAncestor && totalItemCount > 0
     }
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        configureAppearance()
+    var sectionCount: Int {
+        isParked ? 0 : (snapshot?.sections.count ?? 0)
     }
 
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        configureAppearance()
+    func itemCount(inSection section: Int) -> Int {
+        guard !isParked else { return 0 }
+        return snapshot?.sections[safe: section]?.items.count ?? 0
     }
 
-    private func configureAppearance() {
-        setButtonType(.momentaryPushIn)
-        isBordered = false
-        bezelStyle = .regularSquare
-        alignment = .center
-        font = .systemFont(ofSize: 24)
-        focusRingType = .default
-        target = self
-        action = #selector(handlePress)
-        wantsLayer = true
-        layer?.cornerRadius = ToolMetrics.CornerRadius.field
-        layer?.cornerCurve = .continuous
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    private var totalItemCount: Int {
+        guard !isParked, let snapshot else { return 0 }
+        return snapshot.sections.reduce(0) { $0 + $1.items.count }
     }
 
-    func configure(
-        glyph: String,
-        helpText: String,
-        isHovering: Bool,
-        reduceMotion: Bool,
-        isLive: Bool,
-        onCopy: @escaping @MainActor (String) -> Void
-    ) {
-        title = glyph
-        toolTip = isLive ? helpText : nil
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(glyph)
-        setAccessibilityHelp("按下以复制字符")
-        self.isHovering = isHovering
+    func configure(snapshot: IndexEmojiCollectionSnapshot, isLive: Bool, reduceMotion: Bool) {
+        let snapshotChanged = self.snapshot != snapshot || self.isParked
+        self.snapshot = snapshot
+        self.isLive = isLive
+        self.isParked = false
         self.reduceMotion = reduceMotion
-        self.onCopy = isLive ? onCopy : nil
-        refusesFirstResponder = !isLive
-        updateAppearance(animated: false)
+        if !isLive {
+            hoveredIndexPath = nil
+            pressedIndexPath = nil
+            focusedIndexPath = nil
+            removeToolTipTag()
+        }
+        if snapshotChanged {
+            hoveredIndexPath = nil
+            pressedIndexPath = nil
+            focusedIndexPath = nil
+            cachedAccessibilityElements = nil
+            if layoutWidth > 0 {
+                _ = recomputeLayout(forWidth: layoutWidth)
+            }
+        }
+        if isLive {
+            refreshToolTipRect()
+        }
+        needsDisplay = true
     }
 
     func park() {
-        toolTip = nil
-        refusesFirstResponder = true
-        onCopy = nil
-        setHovering(false, animated: false)
+        isLive = false
+        isParked = true
+        hoveredIndexPath = nil
+        pressedIndexPath = nil
+        focusedIndexPath = nil
+        sectionLayouts.removeAll(keepingCapacity: false)
+        cachedAccessibilityElements = nil
+        layoutWidth = 0
+        totalContentHeight = 0
+        removeToolTipTag()
+        setFrameSize(.zero)
+        needsDisplay = false
     }
 
-    func reset() {
-        park()
-        title = ""
-        setAccessibilityLabel(nil)
-        setAccessibilityHelp(nil)
-        isHighlighted = false
-        updateAppearance(animated: false)
+    @discardableResult
+    func recomputeLayout(forWidth width: CGFloat) -> CGFloat {
+        layoutWidth = width
+        cachedAccessibilityElements = nil
+        guard !isParked, let snapshot, width > 0 else {
+            sectionLayouts.removeAll(keepingCapacity: true)
+            totalContentHeight = 0
+            return 0
+        }
+
+        let cols = max(1, Int(floor((width + IndexEmojiCollectionMetrics.spacing) / IndexEmojiCollectionMetrics.strideX)))
+        columns = cols
+        let isSectioned = snapshot.isSectioned
+
+        var layouts: [SectionLayout] = []
+        layouts.reserveCapacity(snapshot.sections.count)
+        var y: CGFloat = 0
+
+        for (sIdx, section) in snapshot.sections.enumerated() {
+            let minY = y
+            var groupY: CGFloat?
+            var subY: CGFloat?
+            if isSectioned {
+                let topSpacing = IndexEmojiCollectionMetrics.headerTopSpacing(
+                    for: section,
+                    isFirstSection: sIdx == 0
+                )
+                var headerCursor = y + topSpacing
+                if section.groupTitle != nil {
+                    groupY = headerCursor
+                    headerCursor += IndexEmojiCollectionMetrics.groupTitleHeight
+                        + IndexEmojiCollectionMetrics.groupToSubsectionSpacing
+                }
+                if section.subsectionTitle != nil {
+                    subY = headerCursor
+                    headerCursor += IndexEmojiCollectionMetrics.subsectionTitleHeight
+                        + IndexEmojiCollectionMetrics.subsectionToGridSpacing
+                }
+                y = headerCursor
+            }
+            let gridOriginY = y
+            let count = section.items.count
+            let rows = count == 0 ? 0 : (count + cols - 1) / cols
+            let gridHeight = rows == 0 ? 0 : CGFloat(rows) * IndexEmojiCollectionMetrics.itemHeight
+                + CGFloat(max(0, rows - 1)) * IndexEmojiCollectionMetrics.spacing
+            y = gridOriginY + gridHeight
+            layouts.append(SectionLayout(
+                sectionIndex: sIdx,
+                minY: minY,
+                groupTitleY: groupY,
+                subsectionTitleY: subY,
+                gridOriginY: gridOriginY,
+                itemCount: count,
+                rowCount: rows,
+                maxY: y
+            ))
+        }
+
+        sectionLayouts = layouts
+        totalContentHeight = y
+        return y
     }
 
-    func setHovering(_ isHovering: Bool, animated: Bool) {
-        guard self.isHovering != isHovering else { return }
-        self.isHovering = isHovering
-        updateAppearance(animated: animated)
+    func frameForItem(at indexPath: IndexPath) -> NSRect? {
+        guard !isParked,
+              indexPath.section >= 0, indexPath.section < sectionLayouts.count else { return nil }
+        let layout = sectionLayouts[indexPath.section]
+        guard indexPath.item >= 0, indexPath.item < layout.itemCount else { return nil }
+        let row = indexPath.item / columns
+        let col = indexPath.item % columns
+        return NSRect(
+            x: CGFloat(col) * IndexEmojiCollectionMetrics.strideX,
+            y: layout.gridOriginY + CGFloat(row) * IndexEmojiCollectionMetrics.strideY,
+            width: IndexEmojiCollectionMetrics.itemWidth,
+            height: IndexEmojiCollectionMetrics.itemHeight
+        )
+    }
+
+    func indexPath(at point: NSPoint) -> IndexPath? {
+        guard !isParked, point.x >= 0, point.y >= 0 else { return nil }
+        for layout in sectionLayouts {
+            if point.y < layout.gridOriginY { return nil }
+            if point.y >= layout.maxY { continue }
+            let localY = point.y - layout.gridOriginY
+            let row = Int(localY / IndexEmojiCollectionMetrics.strideY)
+            guard row >= 0, row < layout.rowCount else { return nil }
+            let inCellY = localY - CGFloat(row) * IndexEmojiCollectionMetrics.strideY
+            guard inCellY < IndexEmojiCollectionMetrics.itemHeight else { return nil }
+
+            let col = Int(point.x / IndexEmojiCollectionMetrics.strideX)
+            guard col >= 0, col < columns else { return nil }
+            let inCellX = point.x - CGFloat(col) * IndexEmojiCollectionMetrics.strideX
+            guard inCellX < IndexEmojiCollectionMetrics.itemWidth else { return nil }
+
+            let itemIndex = row * columns + col
+            guard itemIndex < layout.itemCount else { return nil }
+            return IndexPath(item: itemIndex, section: layout.sectionIndex)
+        }
+        return nil
+    }
+
+    func visibleIndexPaths() -> [IndexPath] {
+        guard !isParked else { return [] }
+        let rect = visibleRect
+        guard !rect.isEmpty else { return [] }
+        var paths: [IndexPath] = []
+        for layout in sectionLayouts {
+            if layout.maxY < rect.minY { continue }
+            if layout.gridOriginY > rect.maxY { break }
+            guard layout.rowCount > 0 else { continue }
+            let firstRow = max(0, Int(floor((rect.minY - layout.gridOriginY) / IndexEmojiCollectionMetrics.strideY)))
+            let lastRow = min(layout.rowCount - 1, Int(floor((rect.maxY - layout.gridOriginY) / IndexEmojiCollectionMetrics.strideY)))
+            guard firstRow <= lastRow else { continue }
+            for row in firstRow...lastRow {
+                let startItem = row * columns
+                let endItem = min(layout.itemCount, startItem + columns)
+                for item in startItem..<endItem {
+                    paths.append(IndexPath(item: item, section: layout.sectionIndex))
+                }
+            }
+        }
+        return paths
+    }
+
+    func glyph(at indexPath: IndexPath) -> String? {
+        guard !isParked else { return nil }
+        return snapshot?.sections[safe: indexPath.section]?.items[safe: indexPath.item]?.glyph
+    }
+
+    func helpText(at indexPath: IndexPath) -> String? {
+        guard isLive, !isParked else { return nil }
+        return snapshot?.sections[safe: indexPath.section]?.items[safe: indexPath.item]?.helpText
+    }
+
+    @discardableResult
+    func performCopy(at indexPath: IndexPath, expectedGlyph: String? = nil) -> Bool {
+        guard isLive, !isParked, window != nil, !isHiddenOrHasHiddenAncestor,
+              let item = snapshot?.sections[safe: indexPath.section]?.items[safe: indexPath.item] else {
+            return false
+        }
+        if let expectedGlyph, item.glyph != expectedGlyph {
+            return false
+        }
+        onCopy?(item.glyph)
+        return true
+    }
+
+    func setHoveredIndexPath(_ next: IndexPath?) {
+        guard hoveredIndexPath != next else { return }
+        let old = hoveredIndexPath
+        hoveredIndexPath = next
+        if let old, let r = frameForItem(at: old) { setNeedsDisplay(r.insetBy(dx: -2, dy: -2)) }
+        if let next, let r = frameForItem(at: next) { setNeedsDisplay(r.insetBy(dx: -2, dy: -2)) }
+    }
+
+    private func setPressedIndexPath(_ next: IndexPath?) {
+        guard pressedIndexPath != next else { return }
+        let old = pressedIndexPath
+        pressedIndexPath = next
+        if let old, let r = frameForItem(at: old) { setNeedsDisplay(r.insetBy(dx: -2, dy: -2)) }
+        if let next, let r = frameForItem(at: next) { setNeedsDisplay(r.insetBy(dx: -2, dy: -2)) }
+    }
+
+    private func setFocusedIndexPath(_ next: IndexPath?) {
+        guard focusedIndexPath != next else { return }
+        let old = focusedIndexPath
+        focusedIndexPath = next
+        if let old, let r = frameForItem(at: old) { setNeedsDisplay(r.insetBy(dx: -2, dy: -2)) }
+        if let next, let r = frameForItem(at: next) {
+            scrollToVisible(r.insetBy(dx: -4, dy: -4))
+            setNeedsDisplay(r.insetBy(dx: -2, dy: -2))
+        }
+    }
+
+    // MARK: - Single-Pass Virtualized Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !isParked, let snapshot, !sectionLayouts.isEmpty else { return }
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+
+        let groupAttrs: [NSAttributedString.Key: Any] = [
+            .font: Self.groupTitleFont,
+            .foregroundColor: ToolPalette.textPrimary
+        ]
+        let subAttrs: [NSAttributedString.Key: Any] = [
+            .font: Self.subsectionTitleFont,
+            .foregroundColor: ToolPalette.textSecondary
+        ]
+        let glyphAttrs: [NSAttributedString.Key: Any] = [
+            .font: Self.glyphFont,
+            .foregroundColor: ToolPalette.textPrimary
+        ]
+
+        let cornerRadius = ToolMetrics.CornerRadius.field
+        let hovered = hoveredIndexPath
+        let pressed = pressedIndexPath
+        let focused = (window?.firstResponder === self) ? focusedIndexPath : nil
+
+        for layout in sectionLayouts {
+            if layout.maxY < dirtyRect.minY { continue }
+            if layout.minY > dirtyRect.maxY { break }
+            guard let section = snapshot.sections[safe: layout.sectionIndex] else { continue }
+
+            if let gy = layout.groupTitleY, let title = section.groupTitle,
+               gy + IndexEmojiCollectionMetrics.groupTitleHeight >= dirtyRect.minY,
+               gy <= dirtyRect.maxY {
+                (title as NSString).draw(at: NSPoint(x: 0, y: gy), withAttributes: groupAttrs)
+            }
+            if let sy = layout.subsectionTitleY, let title = section.subsectionTitle,
+               sy + IndexEmojiCollectionMetrics.subsectionTitleHeight >= dirtyRect.minY,
+               sy <= dirtyRect.maxY {
+                (title as NSString).draw(at: NSPoint(x: 0, y: sy), withAttributes: subAttrs)
+            }
+
+            guard layout.rowCount > 0, layout.maxY >= dirtyRect.minY, layout.gridOriginY <= dirtyRect.maxY else {
+                continue
+            }
+            let firstRow = max(0, Int(floor((dirtyRect.minY - layout.gridOriginY) / IndexEmojiCollectionMetrics.strideY)))
+            let lastRow = min(layout.rowCount - 1, Int(floor((dirtyRect.maxY - layout.gridOriginY) / IndexEmojiCollectionMetrics.strideY)))
+            guard firstRow <= lastRow else { continue }
+
+            for row in firstRow...lastRow {
+                let rowY = layout.gridOriginY + CGFloat(row) * IndexEmojiCollectionMetrics.strideY
+                let startItem = row * columns
+                let endItem = min(layout.itemCount, startItem + columns)
+                for itemIndex in startItem..<endItem {
+                    let col = itemIndex - startItem
+                    let cellRect = NSRect(
+                        x: CGFloat(col) * IndexEmojiCollectionMetrics.strideX,
+                        y: rowY,
+                        width: IndexEmojiCollectionMetrics.itemWidth,
+                        height: IndexEmojiCollectionMetrics.itemHeight
+                    )
+                    if !cellRect.intersects(dirtyRect) { continue }
+                    let path = IndexPath(item: itemIndex, section: layout.sectionIndex)
+                    let isPressedCell = pressed == path
+                    let isHoveredCell = hovered == path
+                    let isFocusedCell = focused == path
+
+                    if isPressedCell || isHoveredCell {
+                        let fill = isPressedCell ? ToolPalette.activeFill : ToolPalette.hoverFill
+                        ctx.saveGState()
+                        let rounded = CGPath(roundedRect: cellRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+                        ctx.addPath(rounded)
+                        ctx.setFillColor(fill.cgColor)
+                        ctx.fillPath()
+                        ctx.restoreGState()
+                    }
+                    if isFocusedCell {
+                        ctx.saveGState()
+                        let ringRect = cellRect.insetBy(dx: 1, dy: 1)
+                        let rounded = CGPath(roundedRect: ringRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+                        ctx.addPath(rounded)
+                        ctx.setStrokeColor(ToolPalette.focusRing.cgColor)
+                        ctx.setLineWidth(1.5)
+                        ctx.strokePath()
+                        ctx.restoreGState()
+                    }
+
+                    let glyph = section.items[itemIndex].glyph
+                    let ns = glyph as NSString
+                    let size = ns.size(withAttributes: glyphAttrs)
+                    let drawPoint = NSPoint(
+                        x: cellRect.midX - size.width / 2,
+                        y: cellRect.midY - size.height / 2
+                    )
+                    if isPressedCell && !reduceMotion {
+                        ctx.saveGState()
+                        let scale = ToolMotion.Scale.pressed
+                        ctx.translateBy(x: cellRect.midX, y: cellRect.midY)
+                        ctx.scaleBy(x: scale, y: scale)
+                        ctx.translateBy(x: -cellRect.midX, y: -cellRect.midY)
+                        ns.draw(at: drawPoint, withAttributes: glyphAttrs)
+                        ctx.restoreGState()
+                    } else {
+                        ns.draw(at: drawPoint, withAttributes: glyphAttrs)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Pointer, ToolTips & Keyboard
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        onPointerLocationChange?(currentPointerLocation)
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        appliedVisualState = nil
-        updateAppearance(animated: false)
+        needsDisplay = true
     }
 
-    override func accessibilityPerformPress() -> Bool {
-        guard onCopy != nil, window != nil, !isHiddenOrHasHiddenAncestor else { return false }
-        return sendAction(action, to: target)
-    }
-
-    @objc private func handlePress() {
-        guard window != nil, !isHiddenOrHasHiddenAncestor else { return }
-        onCopy?(title)
-    }
-
-    private func updateAppearance(animated: Bool) {
-        let state = VisualState(
-            isHighlighted: isHighlighted,
-            isHovering: isHovering,
-            appearanceName: effectiveAppearance.name
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerTrackingArea {
+            removeTrackingArea(pointerTrackingArea)
+        }
+        let trackingArea = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
         )
-        guard appliedVisualState != state else { return }
-        appliedVisualState = state
+        addTrackingArea(trackingArea)
+        pointerTrackingArea = trackingArea
+    }
 
-        let shouldAnimate = animated && !reduceMotion
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(shouldAnimate ? ToolMotion.Duration.micro : 0)
-        CATransaction.setAnimationTimingFunction(Self.smoothTimingFunction)
-        let fillColor: NSColor = isHighlighted ? ToolPalette.activeFill : (
-            isHovering ? ToolPalette.hoverFill : .clear
-        )
-        layer?.backgroundColor = fillColor.cgColor
-        layer?.borderWidth = 0
-        let scale: CGFloat = (isHighlighted && !reduceMotion) ? ToolMotion.Scale.pressed : 1
-        layer?.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-        CATransaction.commit()
+    func refreshToolTipRect() {
+        removeToolTipTag()
+        guard isLive, !isParked, !bounds.isEmpty else { return }
+        toolTipTag = addToolTip(bounds, owner: self, userData: nil)
+    }
+
+    private func removeToolTipTag() {
+        if let tag = toolTipTag {
+            removeToolTip(tag)
+            toolTipTag = nil
+        }
+    }
+
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        guard isLive, !isParked, let path = indexPath(at: point) else { return "" }
+        return helpText(at: path) ?? ""
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        publishPointerLocation(from: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        publishPointerLocation(from: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onPointerLocationChange?(nil)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isLive, !isParked else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        setPressedIndexPath(indexPath(at: point))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isLive, !isParked, pressedIndexPath != nil else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let current = indexPath(at: point)
+        if current != pressedIndexPath {
+            setHoveredIndexPath(current)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let started = pressedIndexPath else { return }
+        setPressedIndexPath(nil)
+        guard isLive, !isParked else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if indexPath(at: point) == started {
+            _ = performCopy(at: started)
+        }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        guard acceptsFirstResponder else { return false }
+        if focusedIndexPath == nil {
+            focusedIndexPath = visibleIndexPaths().first ?? firstAvailableIndexPath()
+        }
+        needsDisplay = true
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        if let focused = focusedIndexPath, let r = frameForItem(at: focused) {
+            setNeedsDisplay(r.insetBy(dx: -2, dy: -2))
+        }
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isLive, !isParked else {
+            super.keyDown(with: event)
+            return
+        }
+        switch event.keyCode {
+        case 36, 49, 76: // Return, Space, Enter
+            if let focused = focusedIndexPath {
+                _ = performCopy(at: focused)
+                return
+            }
+        case 123: // Left
+            moveFocus(delta: -1)
+            return
+        case 124: // Right
+            moveFocus(delta: 1)
+            return
+        case 125: // Down
+            moveFocus(delta: columns)
+            return
+        case 126: // Up
+            moveFocus(delta: -columns)
+            return
+        default:
+            break
+        }
+        super.keyDown(with: event)
+    }
+
+    private func firstAvailableIndexPath() -> IndexPath? {
+        for layout in sectionLayouts where layout.itemCount > 0 {
+            return IndexPath(item: 0, section: layout.sectionIndex)
+        }
+        return nil
+    }
+
+    private func moveFocus(delta: Int) {
+        guard let current = focusedIndexPath ?? firstAvailableIndexPath() else { return }
+        guard let section = sectionLayouts[safe: current.section] else { return }
+        let candidate = current.item + delta
+        if candidate >= 0 && candidate < section.itemCount {
+            setFocusedIndexPath(IndexPath(item: candidate, section: current.section))
+        } else if delta > 0 {
+            for nextSection in (current.section + 1)..<sectionLayouts.count where sectionLayouts[nextSection].itemCount > 0 {
+                setFocusedIndexPath(IndexPath(item: 0, section: nextSection))
+                return
+            }
+        } else if delta < 0 {
+            for prevSection in stride(from: current.section - 1, through: 0, by: -1) where sectionLayouts[prevSection].itemCount > 0 {
+                setFocusedIndexPath(IndexPath(item: sectionLayouts[prevSection].itemCount - 1, section: prevSection))
+                return
+            }
+        }
+    }
+
+    var currentPointerLocation: NSPoint? {
+        guard let window, window.isKeyWindow else { return nil }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return visibleRect.contains(point) ? point : nil
+    }
+
+    private func publishPointerLocation(from event: NSEvent) {
+        onPointerLocationChange?(convert(event.locationInWindow, from: nil))
+    }
+
+    // MARK: - Virtual Accessibility
+
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard isLive, !isParked, let snapshot else { return [] }
+        if let cachedAccessibilityElements {
+            return cachedAccessibilityElements
+        }
+        var elements: [IndexEmojiCanvasCellAccessibilityElement] = []
+        elements.reserveCapacity(totalItemCount)
+        for (sIdx, section) in snapshot.sections.enumerated() {
+            for (iIdx, item) in section.items.enumerated() {
+                elements.append(IndexEmojiCanvasCellAccessibilityElement(
+                    parent: self,
+                    indexPath: IndexPath(item: iIdx, section: sIdx),
+                    glyph: item.glyph
+                ))
+            }
+        }
+        cachedAccessibilityElements = elements
+        return elements
+    }
+
+    func accessibilityElement(for indexPath: IndexPath) -> NSAccessibilityElement? {
+        guard let children = accessibilityChildren() as? [IndexEmojiCanvasCellAccessibilityElement] else {
+            return nil
+        }
+        return children.first { $0.indexPath == indexPath }
     }
 }
 
-@MainActor
-private final class IndexEmojiCollectionHeader: NSView {
-    static let identifier = NSUserInterfaceItemIdentifier("IndexEmojiCollectionHeader")
+private final class WeakEmojiCanvasBox: @unchecked Sendable {
+    weak var canvas: IndexEmojiCollectionDocumentView?
+    init(_ canvas: IndexEmojiCollectionDocumentView) { self.canvas = canvas }
+}
 
-    private let groupLabel = NSTextField(labelWithString: "")
-    private let subsectionLabel = NSTextField(labelWithString: "")
-    private var topSpacing: CGFloat = 0
+final class IndexEmojiCanvasCellAccessibilityElement: NSAccessibilityElement {
+    private let parentBox: WeakEmojiCanvasBox
+    let indexPath: IndexPath
+    let glyph: String
 
-    override var isFlipped: Bool { true }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        groupLabel.font = ToolTypography.AppKitMirror.bodyMedium()
-        subsectionLabel.font = ToolTypography.AppKitMirror.caption()
-        groupLabel.textColor = ToolPalette.textPrimary
-        subsectionLabel.textColor = ToolPalette.textSecondary
-        addSubview(groupLabel)
-        addSubview(subsectionLabel)
+    @MainActor
+    init(parent: IndexEmojiCollectionDocumentView, indexPath: IndexPath, glyph: String) {
+        self.parentBox = WeakEmojiCanvasBox(parent)
+        self.indexPath = indexPath
+        self.glyph = glyph
+        super.init()
+        setAccessibilityParent(parent)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(glyph)
+        setAccessibilityHelp("按下以复制字符")
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    override func accessibilityFrame() -> NSRect {
+        let box = parentBox
+        let path = indexPath
+        return MainActor.assumeIsolated {
+            guard let parent = box.canvas,
+                  let rect = parent.frameForItem(at: path) else {
+                return .zero
+            }
+            let inWindow = parent.convert(rect, to: nil)
+            return parent.window?.convertToScreen(inWindow) ?? inWindow
+        }
     }
 
-    func configure(groupTitle: String?, subsectionTitle: String?, topSpacing: CGFloat) {
-        groupLabel.stringValue = groupTitle ?? ""
-        subsectionLabel.stringValue = subsectionTitle ?? ""
-        groupLabel.isHidden = groupTitle == nil
-        subsectionLabel.isHidden = subsectionTitle == nil
-        self.topSpacing = topSpacing
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        let leftInset: CGFloat = 0
-        let groupHeight: CGFloat = groupLabel.isHidden ? 0 : IndexEmojiCollectionMetrics.groupTitleHeight
-        let groupSpacing: CGFloat = groupLabel.isHidden ? 0 : IndexEmojiCollectionMetrics.groupToSubsectionSpacing
-        let subsectionHeight: CGFloat = subsectionLabel.isHidden ? 0 : IndexEmojiCollectionMetrics.subsectionTitleHeight
-        groupLabel.frame = NSRect(x: leftInset, y: topSpacing, width: bounds.width, height: groupHeight)
-        subsectionLabel.frame = NSRect(
-            x: leftInset,
-            y: topSpacing + groupHeight + groupSpacing,
-            width: bounds.width,
-            height: subsectionHeight
-        )
+    override func accessibilityPerformPress() -> Bool {
+        let box = parentBox
+        let path = indexPath
+        let expected = glyph
+        return MainActor.assumeIsolated {
+            guard let parent = box.canvas else { return false }
+            return parent.performCopy(at: path, expectedGlyph: expected)
+        }
     }
 }

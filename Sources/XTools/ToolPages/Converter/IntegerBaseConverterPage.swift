@@ -1,6 +1,5 @@
 import XToolsCore
 import AppKit
-import Combine
 
 typealias IntegerBasePreparedRenderer = @Sendable (
     _ prepared: IntegerBaseConverter.PreparedInput
@@ -11,25 +10,26 @@ typealias IntegerBaseBackgroundRenderer = @Sendable (
 ) async -> IntegerBaseConverter.Conversions
 
 @MainActor
-final class IntegerBaseToolWorkspaceModel: ObservableObject {
+final class IntegerBaseToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "integer-base-converter"
 
     static let key = ToolWorkspaceKey<IntegerBaseToolWorkspaceModel>(toolID: toolID) { preferences in
         IntegerBaseToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var base: String {
+    @ObservedState var base: String {
         didSet {
             preferences.set(base, for: TextDevelopmentToolPreferenceKeys.integerBase)
             refresh()
         }
     }
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet { refresh() }
     }
-    @Published private(set) var conversions: IntegerBaseConverter.Conversions?
-    @Published private(set) var error: String?
-    @Published private(set) var isProcessing = false
+    @ObservedState private(set) var conversions: IntegerBaseConverter.Conversions?
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var isProcessing = false
 
     private let preferences: ToolPreferenceStore
     private let synchronousDigitLimit: Int

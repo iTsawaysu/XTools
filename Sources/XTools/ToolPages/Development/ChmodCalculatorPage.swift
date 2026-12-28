@@ -1,18 +1,18 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class ChmodToolWorkspaceModel: ObservableObject {
+final class ChmodToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "chmod-calculator"
 
     static let key = ToolWorkspaceKey<ChmodToolWorkspaceModel>(toolID: toolID) { _ in
         ChmodToolWorkspaceModel()
     }
 
-    @Published private(set) var mode: ChmodMode
-    @Published private(set) var octalDraft: String
-    @Published private(set) var error: String?
+    @ObservedState private(set) var mode: ChmodMode
+    @ObservedState private(set) var octalDraft: String
+    @ObservedState private(set) var error: String?
 
     init(mode: ChmodMode = .standard644) {
         self.mode = mode

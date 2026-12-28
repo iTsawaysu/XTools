@@ -1,20 +1,20 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class XMLFormatterToolWorkspaceModel: ObservableObject {
+final class XMLFormatterToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<XMLFormatterToolWorkspaceModel>(toolID: FormatterHubWorkspaceModel.toolID, slot: "xml") { preferences in
         XMLFormatterToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             guard !ExactUTF8Identity.isExactlyEqual(input, oldValue) else { return }
             execution.sourceDidChange()
         }
     }
-    @Published var formatMode: FormatterIndentMode {
+    @ObservedState var formatMode: FormatterIndentMode {
         didSet {
             guard formatMode != oldValue else { return }
             execution.sourceDidChange()

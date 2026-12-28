@@ -1,6 +1,5 @@
 import XToolsCore
 import AppKit
-import Combine
 
 struct TextEncryptionRequest: Sendable {
     let input: String
@@ -17,27 +16,28 @@ struct TextEncryptionOutcome: Sendable {
 typealias TextEncryptionOperation = @Sendable (TextEncryptionRequest) -> TextEncryptionOutcome
 
 @MainActor
-final class TextEncryptionToolWorkspaceModel: ObservableObject {
+final class TextEncryptionToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "text-encryption"
 
     static let key = ToolWorkspaceKey<TextEncryptionToolWorkspaceModel>(toolID: toolID) { _ in
         TextEncryptionToolWorkspaceModel()
     }
 
-    @Published var mode = "enc" {
+    @ObservedState var mode = "enc" {
         didSet { if mode != oldValue { clearResult() } }
     }
-    @Published var algorithm = TextEncryptionService.Algorithm.aesGCM.rawValue {
+    @ObservedState var algorithm = TextEncryptionService.Algorithm.aesGCM.rawValue {
         didSet { if algorithm != oldValue { clearResult() } }
     }
-    @Published var password = "" {
+    @ObservedState var password = "" {
         didSet { if !password.utf8.elementsEqual(oldValue.utf8) { clearResult() } }
     }
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet { if !input.utf8.elementsEqual(oldValue.utf8) { clearResult() } }
     }
-    @Published var output = ""
-    @Published var error: String?
+    @ObservedState var output = ""
+    @ObservedState var error: String?
 
     private let execution = SupersedingExecutionSession(cancelInFlight: true)
     private let operation: TextEncryptionOperation

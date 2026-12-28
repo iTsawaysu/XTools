@@ -1,22 +1,22 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class UserAgentToolWorkspaceModel: ObservableObject {
+final class UserAgentToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "useragent-parser"
 
     static let key = ToolWorkspaceKey<UserAgentToolWorkspaceModel>(toolID: toolID) { _ in
         UserAgentToolWorkspaceModel()
     }
 
-    @Published var input = "" {
+    @ObservedState var input = "" {
         didSet {
             if !ExactUTF8Identity.isExactlyEqual(input, oldValue) { parse() }
         }
     }
-    @Published private(set) var result: UserAgentParser.Result?
-    @Published private(set) var error: String?
+    @ObservedState private(set) var result: UserAgentParser.Result?
+    @ObservedState private(set) var error: String?
 
     var browser: String { result?.browser ?? "" }
 

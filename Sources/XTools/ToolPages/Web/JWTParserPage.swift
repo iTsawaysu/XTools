@@ -1,16 +1,16 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class JWTToolWorkspaceModel: ObservableObject {
+final class JWTToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "jwt-parser"
 
     static let key = ToolWorkspaceKey<JWTToolWorkspaceModel>(toolID: toolID) { _ in
         JWTToolWorkspaceModel()
     }
 
-    @Published var session: JWTWorkspaceSession {
+    @ObservedState var session: JWTWorkspaceSession {
         didSet {
             guard session.mode == oldValue.mode else { return }
             switch session.mode {

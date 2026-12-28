@@ -1,13 +1,13 @@
-import Combine
 import XToolsCore
 import Foundation
 
 @MainActor
-final class IndexFormatExecutionSession: ObservableObject {
-    @Published private(set) var binding: FormatBinding
-    @Published private(set) var isRunning = false
-    @Published private(set) var isOutputFresh: Bool
-    @Published private(set) var diagnosticMarker: IndexTextAreaDiagnosticMarker?
+final class IndexFormatExecutionSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState private(set) var binding: FormatBinding
+    @ObservedState private(set) var isRunning = false
+    @ObservedState private(set) var isOutputFresh: Bool
+    @ObservedState private(set) var diagnosticMarker: IndexTextAreaDiagnosticMarker?
 
     private let execution: SupersedingExecutionSession
 

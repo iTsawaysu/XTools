@@ -1,22 +1,22 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class UUIDGeneratorToolWorkspaceModel: ObservableObject {
+final class UUIDGeneratorToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     static let key = ToolWorkspaceKey<UUIDGeneratorToolWorkspaceModel>(toolID: GeneratorHubWorkspaceModel.toolID, slot: "uuid") { preferences in
         UUIDGeneratorToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var version: UUIDGenerationVersion {
+    @ObservedState var version: UUIDGenerationVersion {
         didSet { preferences.set(version, for: SensitiveToolPreferenceKeys.uuidVersion) }
     }
-    @Published var quantity: Int {
+    @ObservedState var quantity: Int {
         didSet { preferences.set(quantity, for: SensitiveToolPreferenceKeys.uuidQuantity) }
     }
-    @Published private(set) var values: [String] = []
-    @Published private(set) var error: String?
-    @Published private(set) var lastGeneratedAt: Date?
+    @ObservedState private(set) var values: [String] = []
+    @ObservedState private(set) var error: String?
+    @ObservedState private(set) var lastGeneratedAt: Date?
 
     private let preferences: ToolPreferenceStore
     private var generator: UUIDGenerator

@@ -85,6 +85,32 @@ public enum RustCoreBridge {
         }
     }
 
+    static func jsonStructuralDiff(
+        left: String,
+        right: String,
+        sortArrays: Bool,
+        maxOutputBytes: Int,
+        maxLines: Int,
+        maxLCSCells: Int,
+        cancel: UnsafePointer<UInt8>? = nil
+    ) -> (code: Int32, payload: Data) {
+        withUTF8(left) { lPtr, lLen in
+            withUTF8(right) { rPtr, rLen in
+                let buf = xt_json_structural_diff(
+                    lPtr, lLen,
+                    rPtr, rLen,
+                    sortArrays ? 1 : 0,
+                    UInt64(max(0, maxOutputBytes)),
+                    UInt32(max(1, maxLines)),
+                    UInt64(max(1, maxLCSCells)),
+                    cancel
+                )
+                let res = consumeData(buf)
+                return (code: res.code, payload: res.data)
+            }
+        }
+    }
+
     // MARK: - YAML
 
     static func yamlValidate(
@@ -161,10 +187,17 @@ public enum RustCoreBridge {
         _ input: String,
         indent: Int,
         minify: Bool,
+        maxOutputBytes: Int,
         cancel: UnsafePointer<UInt8>? = nil
     ) -> (code: Int32, text: String) {
         withUTF8(input) { ptr, len in
-            consumeString(xt_xml_format(ptr, len, UInt32(max(0, indent)), minify ? 1 : 0, cancel))
+            consumeString(xt_xml_format(
+                ptr, len,
+                UInt32(max(0, indent)),
+                minify ? 1 : 0,
+                UInt64(max(0, maxOutputBytes)),
+                cancel
+            ))
         }
     }
 
@@ -173,10 +206,18 @@ public enum RustCoreBridge {
         indent: Int,
         uppercase: Bool,
         compact: Bool,
+        maxOutputBytes: Int,
         cancel: UnsafePointer<UInt8>? = nil
     ) -> (code: Int32, text: String) {
         withUTF8(input) { ptr, len in
-            consumeString(xt_sql_format(ptr, len, UInt32(max(0, indent)), uppercase ? 1 : 0, compact ? 1 : 0, cancel))
+            consumeString(xt_sql_format(
+                ptr, len,
+                UInt32(max(0, indent)),
+                uppercase ? 1 : 0,
+                compact ? 1 : 0,
+                UInt64(max(0, maxOutputBytes)),
+                cancel
+            ))
         }
     }
 
@@ -196,6 +237,27 @@ public enum RustCoreBridge {
                     rPtr, rLen,
                     ignoreWhitespace ? 1 : 0,
                     ignoreCase ? 1 : 0,
+                    cancel
+                )
+                return consumeData(buf)
+            }
+        }
+    }
+
+    static func diffAlignedFast(
+        left: String,
+        right: String,
+        maxLines: Int,
+        maxLCSCells: Int,
+        cancel: UnsafePointer<UInt8>? = nil
+    ) -> (code: Int32, data: Data) {
+        withUTF8(left) { lPtr, lLen in
+            withUTF8(right) { rPtr, rLen in
+                let buf = xt_diff_aligned_fast(
+                    lPtr, lLen,
+                    rPtr, rLen,
+                    UInt32(min(max(1, maxLines), Int(UInt32.max))),
+                    UInt64(max(1, maxLCSCells)),
                     cancel
                 )
                 return consumeData(buf)
@@ -270,6 +332,16 @@ public enum RustCoreBridge {
         return out
     }
 
+    static func sha224(_ bytes: [UInt8]) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: 28)
+        bytes.withUnsafeBufferPointer { src in
+            out.withUnsafeMutableBufferPointer { dst in
+                xt_sha224(src.baseAddress, src.count, dst.baseAddress)
+            }
+        }
+        return out
+    }
+
     static func ripemd160(_ bytes: [UInt8]) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: 20)
         bytes.withUnsafeBufferPointer { src in
@@ -334,13 +406,6 @@ public enum RustCoreBridge {
     }
 
     // MARK: - Image SIMD
-
-    static func imageResizeRGBA8(
-        src: UnsafePointer<UInt8>, srcW: Int, srcH: Int,
-        dst: UnsafeMutablePointer<UInt8>, dstW: Int, dstH: Int
-    ) -> Bool {
-        xt_image_resize_rgba8(src, UInt32(srcW), UInt32(srcH), dst, UInt32(dstW), UInt32(dstH)) == 0
-    }
 
     static func imageHasTransparencyRGBA8(
         ptr: UnsafePointer<UInt8>, pixelCount: Int, alphaOffset: UInt8

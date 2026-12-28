@@ -1,8 +1,8 @@
 import AppKit
-import Combine
 
 @MainActor
-final class ImageHubWorkspaceModel: ObservableObject {
+final class ImageHubWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "image-tools"
 
     static let key = ToolWorkspaceKey<ImageHubWorkspaceModel>(toolID: toolID) { preferences in
@@ -41,7 +41,7 @@ final class ImageHubWorkspaceModel: ObservableObject {
         }
     }
 
-    @Published var segment: Segment {
+    @ObservedState var segment: Segment {
         didSet {
             guard segment != oldValue else { return }
             preferences.set(segment, for: Self.segmentPreference)

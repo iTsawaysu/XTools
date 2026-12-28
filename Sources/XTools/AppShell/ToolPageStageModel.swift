@@ -17,7 +17,7 @@ struct ToolPageKey: Hashable {
 
 @MainActor
 final class ToolPageStageModel {
-    static let parkedCapacity = 3
+    static let parkedCapacity = 0
 
     private(set) var mounted: [ToolPageKey] = []
     private(set) var parked: Set<ToolPageKey> = []

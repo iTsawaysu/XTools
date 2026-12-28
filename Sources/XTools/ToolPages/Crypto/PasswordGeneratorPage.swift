@@ -1,9 +1,9 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class PasswordGeneratorToolWorkspaceModel: ObservableObject {
+final class PasswordGeneratorToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     struct GeneratedPassword {
         let value: String
     }
@@ -12,30 +12,30 @@ final class PasswordGeneratorToolWorkspaceModel: ObservableObject {
         PasswordGeneratorToolWorkspaceModel(preferences: preferences)
     }
 
-    @Published var length: Int {
+    @ObservedState var length: Int {
         didSet { preferences.set(length, for: SensitiveToolPreferenceKeys.passwordLength) }
     }
-    @Published var lower: Bool {
+    @ObservedState var lower: Bool {
         didSet { preferences.set(lower, for: SensitiveToolPreferenceKeys.passwordLowercaseEnabled) }
     }
-    @Published var upper: Bool {
+    @ObservedState var upper: Bool {
         didSet { preferences.set(upper, for: SensitiveToolPreferenceKeys.passwordUppercaseEnabled) }
     }
-    @Published var numbers: Bool {
+    @ObservedState var numbers: Bool {
         didSet { preferences.set(numbers, for: SensitiveToolPreferenceKeys.passwordNumbersEnabled) }
     }
-    @Published var symbols: Bool {
+    @ObservedState var symbols: Bool {
         didSet { preferences.set(symbols, for: SensitiveToolPreferenceKeys.passwordSymbolsEnabled) }
     }
-    @Published var excludeAmbiguous: Bool {
+    @ObservedState var excludeAmbiguous: Bool {
         didSet { preferences.set(excludeAmbiguous, for: SensitiveToolPreferenceKeys.passwordExcludeAmbiguous) }
     }
-    @Published var quantity: Int {
+    @ObservedState var quantity: Int {
         didSet { preferences.set(quantity, for: SensitiveToolPreferenceKeys.passwordQuantity) }
     }
-    @Published private(set) var passwords: [GeneratedPassword] = []
-    @Published private(set) var hasAttemptedGeneration = false
-    @Published private(set) var error: String?
+    @ObservedState private(set) var passwords: [GeneratedPassword] = []
+    @ObservedState private(set) var hasAttemptedGeneration = false
+    @ObservedState private(set) var error: String?
 
     private let preferences: ToolPreferenceStore
 

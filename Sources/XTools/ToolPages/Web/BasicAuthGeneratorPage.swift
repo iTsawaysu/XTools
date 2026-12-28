@@ -1,16 +1,16 @@
 import XToolsCore
 import AppKit
-import Combine
 
 @MainActor
-final class BasicAuthToolWorkspaceModel: ObservableObject {
+final class BasicAuthToolWorkspaceModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
     nonisolated static let toolID: ToolID = "basic-auth-generator"
 
     static let key = ToolWorkspaceKey<BasicAuthToolWorkspaceModel>(toolID: toolID) { _ in
         BasicAuthToolWorkspaceModel()
     }
 
-    @Published var session: BasicAuthWorkspaceSession
+    @ObservedState var session: BasicAuthWorkspaceSession
 
     init(session: BasicAuthWorkspaceSession = BasicAuthWorkspaceSession()) {
         self.session = session

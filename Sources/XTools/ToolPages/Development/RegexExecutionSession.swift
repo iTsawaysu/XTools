@@ -1,4 +1,3 @@
-import Combine
 import XToolsCore
 import Foundation
 
@@ -9,7 +8,8 @@ typealias RegexMatchOperation = @Sendable (
 ) throws -> RegexMatcher.Report
 
 @MainActor
-final class RegexExecutionSession: ObservableObject {
+final class RegexExecutionSession: ObservableModel {
+    let objectWillChange = ChangeSignal()
     struct MatchOutput: Equatable {
         let report: RegexMatcher.Report
         let sourceText: String
@@ -38,7 +38,7 @@ final class RegexExecutionSession: ObservableObject {
         }
     }
 
-    @Published private(set) var state: State = .idle
+    @ObservedState private(set) var state: State = .idle
 
     private let workGate = AsyncWorkGate()
 

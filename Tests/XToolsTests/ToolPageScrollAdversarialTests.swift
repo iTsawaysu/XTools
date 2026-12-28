@@ -60,39 +60,36 @@ struct ToolPageScrollAdversarialTests {
                 && scroll("a") != nil
         }
         var previousGeneration = try #require(page("a")).entryGeneration
-        var identities: [String: ObjectIdentifier] = [:]
         let firstScrollView = try #require(scroll("a"))
-        identities["a"] = ObjectIdentifier(firstScrollView)
         try await waitUntil(timeout: .seconds(IndexPageArrivalScrollerSuppressor.settleDelay + 2)) {
             hostingView.layoutSubtreeIfNeeded()
             return firstScrollView.hasVerticalScroller
         }
 
+        var lastOutgoingPage: ToolPageController?
+        var lastOutgoingScrollView: NSScrollView?
         for i in 1...10 {
             let activeKey = i.isMultiple(of: 2) ? "a" : "b"
-            let parkedKey = activeKey == "a" ? "b" : "a"
+            let outgoingKey = activeKey == "a" ? "b" : "a"
+            lastOutgoingPage = page(outgoingKey)
+            lastOutgoingScrollView = scroll(outgoingKey)
             show(activeKey)
             let oldGeneration = previousGeneration
             try await waitUntil(timeout: .seconds(3)) {
                 hostingView.layoutSubtreeIfNeeded()
                 return (page(activeKey)?.entryGeneration ?? 0) > oldGeneration
-                    && page(parkedKey)?.entryGeneration == 0
+                    && page(outgoingKey) == nil
                     && scroll(activeKey) != nil
-                    && scroll(parkedKey) != nil
             }
             let activePage = try #require(page(activeKey))
             previousGeneration = activePage.entryGeneration
             let activeScrollView = try #require(scroll(activeKey))
-            let parkedScrollView = try #require(scroll(parkedKey))
-            #expect(activeScrollView !== parkedScrollView)
+            #expect(stage.children.count == 1)
+            #expect(lastOutgoingPage?.entryGeneration == 0)
             #expect(!activeScrollView.hasVerticalScroller, "The arriving page must hide its native indicator")
-            #expect(!parkedScrollView.hasVerticalScroller, "The parked page must hide its native indicator")
-
-            let identity = ObjectIdentifier(activeScrollView)
-            if let retainedIdentity = identities[activeKey] {
-                #expect(identity == retainedIdentity, "Revisiting must retain the page's native scroll view")
-            } else {
-                identities[activeKey] = identity
+            if let outgoingScroll = lastOutgoingScrollView {
+                #expect(!outgoingScroll.hasVerticalScroller, "The unmounted outgoing page must hide its native indicator")
+                #expect(outgoingScroll.window == nil)
             }
 
             activeScrollView.contentView.scroll(to: NSPoint(x: 0, y: 30))
@@ -100,14 +97,15 @@ struct ToolPageScrollAdversarialTests {
         }
 
         let activeScrollView = try #require(scroll("a"))
-        let parkedScrollView = try #require(scroll("b"))
         try await waitUntil(timeout: .seconds(IndexPageArrivalScrollerSuppressor.settleDelay + 2)) {
             hostingView.layoutSubtreeIfNeeded()
             return activeScrollView.hasVerticalScroller
         }
         #expect(activeScrollView.autohidesScrollers)
-        #expect(!parkedScrollView.hasVerticalScroller, "Cancelled arrivals must not restore a parked indicator")
-        #expect(page("b")?.entryGeneration == 0)
+        if let outgoingScroll = lastOutgoingScrollView {
+            #expect(!outgoingScroll.hasVerticalScroller, "Cancelled arrivals must not restore an unmounted indicator")
+        }
+        #expect(page("b") == nil)
         let documentView = try #require(activeScrollView.documentView)
         let maxScrollY = documentView.frame.height - activeScrollView.contentView.bounds.height
         #expect(maxScrollY > 1000)

@@ -1,6 +1,5 @@
 import AppKit
 import ScreenCaptureKit
-import Combine
 import Testing
 @testable import XTools
 @testable import XToolsCore
@@ -2057,9 +2056,10 @@ private final class GeneratedRowFeedbackProbeView: ToolSurface {
 }
 
 @MainActor
-private final class EphemeralFeedbackLifecycleModel: ObservableObject {
-    @Published var mountsFirst = true
-    @Published var firstFeedback = IndexEphemeralActionFeedbackState() {
+private final class EphemeralFeedbackLifecycleModel: ObservableModel {
+    let objectWillChange = ChangeSignal()
+    @ObservedState var mountsFirst = true
+    @ObservedState var firstFeedback = IndexEphemeralActionFeedbackState() {
         didSet {
             if firstFeedback.isPresented && firstFeedback.generation != oldValue.generation {
                 firstTriggers.append((generation: firstFeedback.generation, time: ContinuousClock.now))
@@ -2069,7 +2069,7 @@ private final class EphemeralFeedbackLifecycleModel: ObservableObject {
             }
         }
     }
-    @Published var secondFeedback = IndexEphemeralActionFeedbackState() {
+    @ObservedState var secondFeedback = IndexEphemeralActionFeedbackState() {
         didSet {
             if secondFeedback.isPresented && secondFeedback.generation != oldValue.generation {
                 secondTriggers.append((generation: secondFeedback.generation, time: ContinuousClock.now))
@@ -2100,7 +2100,7 @@ private final class EphemeralFeedbackLifecycleView: NSView {
     private let removed = NSTextField(labelWithString: "lifecycle-first-unmounted")
     private let firstExpiry = IndexEphemeralActionFeedbackExpiry()
     private let secondExpiry = IndexEphemeralActionFeedbackExpiry()
-    private var subscriptions = Set<AnyCancellable>()
+    private var subscriptions = Set<ObservationToken>()
 
     init(model: EphemeralFeedbackLifecycleModel) {
         self.model = model

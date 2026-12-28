@@ -36,6 +36,15 @@ XtBuf xt_json_format(
     const uint8_t *cancel
 );
 int32_t xt_json_validate(const uint8_t *ptr, size_t len, uint32_t max_depth);
+XtBuf xt_json_structural_diff(
+    const uint8_t *l_ptr, size_t l_len,
+    const uint8_t *r_ptr, size_t r_len,
+    uint8_t sort_arrays,
+    uint64_t max_output_bytes,
+    uint32_t max_lines,
+    uint64_t max_lcs_cells,
+    const uint8_t *cancel
+);
 
 // YAML
 XtBuf xt_yaml_validate(
@@ -59,12 +68,12 @@ XtBuf xt_yaml_to_json(const uint8_t *ptr, size_t len, const uint8_t *cancel);
 // XML & SQL
 XtBuf xt_xml_format(
     const uint8_t *ptr, size_t len,
-    uint32_t indent, uint8_t minify,
+    uint32_t indent, uint8_t minify, uint64_t max_output_bytes,
     const uint8_t *cancel
 );
 XtBuf xt_sql_format(
     const uint8_t *ptr, size_t len,
-    uint32_t indent, uint8_t uppercase, uint8_t compact,
+    uint32_t indent, uint8_t uppercase, uint8_t compact, uint64_t max_output_bytes,
     const uint8_t *cancel
 );
 
@@ -73,6 +82,12 @@ XtBuf xt_diff_lines(
     const uint8_t *left_ptr, size_t left_len,
     const uint8_t *right_ptr, size_t right_len,
     uint8_t ignore_ws, uint8_t ignore_case,
+    const uint8_t *cancel
+);
+XtBuf xt_diff_aligned_fast(
+    const uint8_t *left_ptr, size_t left_len,
+    const uint8_t *right_ptr, size_t right_len,
+    uint32_t max_lines, uint64_t max_lcs_cells,
     const uint8_t *cancel
 );
 
@@ -99,6 +114,7 @@ int32_t xt_hash_all_parallel(
     uint8_t *out_292
 );
 void xt_sha3_512(const uint8_t *ptr, size_t len, uint8_t *out_64);
+void xt_sha224(const uint8_t *ptr, size_t len, uint8_t *out_28);
 void xt_ripemd160(const uint8_t *ptr, size_t len, uint8_t *out_20);
 XtBuf xt_base64_encode(const uint8_t *ptr, size_t len, uint8_t url_safe);
 XtBuf xt_base64_decode(const uint8_t *ptr, size_t len, uint8_t url_safe);
@@ -113,10 +129,6 @@ XtTextStats xt_text_stats(const uint8_t *ptr, size_t len, const uint8_t *cancel)
 XtTextStats xt_text_stats_cancellable(const uint8_t *ptr, size_t len, XtCancelCallback cb, void *ctx);
 
 // Image NEON SIMD
-int32_t xt_image_resize_rgba8(
-    const uint8_t *src_ptr, uint32_t src_w, uint32_t src_h,
-    uint8_t *dst_ptr, uint32_t dst_w, uint32_t dst_h
-);
 int32_t xt_image_has_transparency_rgba8(const uint8_t *ptr, size_t pixel_count, uint8_t alpha_offset);
 void xt_image_grayscale_rgba8(const uint8_t *src_ptr, uint8_t *dst_ptr, size_t pixel_count);
 

@@ -336,6 +336,56 @@ public enum EmojiBinaryCatalog {
             }
         }
 
+        /// Decodes ONLY the section tree for a single group (e.g., "特殊符号") without materializing all 2,166 entries.
+        package func groupSections(at index: Int) -> [EmojiSection] {
+            guard index >= 0 && index < groupCount else { return [] }
+            return data.withUnsafeBytes { raw in
+                func readU32(_ off: Int) -> Int {
+                    Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+                }
+                let gRec = groupTableStart + index * EmojiBinaryCatalog.groupRecordBytes
+                let sStart = readU32(gRec + 16)
+                let sCount = readU32(gRec + 20)
+                guard sCount > 0, sStart >= 0, sStart + sCount <= sectionCount else { return [] }
+
+                var sections: [EmojiSection] = []
+                sections.reserveCapacity(sCount)
+                for si in sStart..<(sStart + sCount) {
+                    let sRec = sectionTableStart + si * EmojiBinaryCatalog.sectionRecordBytes
+                    let sName = decodeString(raw: raw, offset: readU32(sRec), length: readU32(sRec + 4)) ?? ""
+                    let subStart = readU32(sRec + 8)
+                    let subCount = readU32(sRec + 12)
+                    var subsections: [EmojiSubsection] = []
+                    if subCount > 0, subStart >= 0, subStart + subCount <= subsectionCount {
+                        subsections.reserveCapacity(subCount)
+                        for ssi in subStart..<(subStart + subCount) {
+                            let ssRec = subsectionTableStart + ssi * EmojiBinaryCatalog.subsectionRecordBytes
+                            let ssName = decodeString(raw: raw, offset: readU32(ssRec), length: readU32(ssRec + 4)) ?? ""
+                            let seStart = readU32(ssRec + 8)
+                            let seCount = readU32(ssRec + 12)
+                            var subEntries: [EmojiEntry] = []
+                            if seCount > 0, seStart >= 0, seStart + seCount <= subsectionEntryCount {
+                                subEntries.reserveCapacity(seCount)
+                                for sei in seStart..<(seStart + seCount) {
+                                    let seRec = subsectionEntryTableStart + sei * EmojiBinaryCatalog.subsectionEntryRecordBytes
+                                    guard let b = decodeString(raw: raw, offset: readU32(seRec), length: readU32(seRec + 4)),
+                                          let n = decodeString(raw: raw, offset: readU32(seRec + 8), length: readU32(seRec + 12)),
+                                          let s = decodeString(raw: raw, offset: readU32(seRec + 16), length: readU32(seRec + 20)) else {
+                                        continue
+                                    }
+                                    let flags = readU32(seRec + 24)
+                                    subEntries.append(EmojiEntry(base: b, name: n, skinToneCapable: (flags & 1) != 0, searchText: s))
+                                }
+                            }
+                            subsections.append(EmojiSubsection(name: ssName, entries: subEntries))
+                        }
+                    }
+                    sections.append(EmojiSection(name: sName, subsections: subsections))
+                }
+                return sections
+            }
+        }
+
         package func entry(at index: Int) -> EmojiEntry? {
             guard index >= 0 && index < entryCount else { return nil }
             return data.withUnsafeBytes { raw in

@@ -1,6 +1,5 @@
 import XToolsCore
 import AppKit
-import Combine
 
 private enum Base64FileLayout {
     static let primaryContentMinHeight: CGFloat = 136
@@ -140,7 +139,7 @@ final class Base64FilePageController: ToolPageController {
         editor.inputPolicy = .init(maxUTF8Bytes: Base64FileWorkflowSession.editableReverseInputByteLimit,
                                    undoLevels: Base64FileWorkflowSession.reverseInputUndoLevels,
                                    onRejectedInput: { [session] in session.rejectReverseInputLimit(maxBytes: $0.maxUTF8Bytes) })
-        session.objectWillChange.debounce(for: .zero, scheduler: RunLoop.main).sink { [weak self] in
+        session.objectWillChange.coalescedOnMain().sink { [weak self] in
             self?.refresh()
         }.store(in: &observations)
         refresh()

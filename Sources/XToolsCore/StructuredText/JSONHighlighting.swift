@@ -24,19 +24,13 @@ public enum JSONHighlighting {
     public static func tokens(in line: String) -> [JSONHighlightToken] {
         guard !line.isEmpty else { return [] }
         var mutable = line
-        if let asciiTokens = mutable.withUTF8({ bytes -> [JSONHighlightToken]? in
-            for i in 0..<bytes.count {
-                let b = bytes[i]
-                if b >= 0x80 || b == 0x0D { return nil }
-            }
-            return tokenizeASCII(bytes)
-        }) {
+        if let asciiTokens = mutable.withUTF8({ tokenizeASCIIOrNil($0) }) {
             return asciiTokens
         }
         return tokenizeUnicode(line)
     }
 
-    private static func tokenizeASCII(_ bytes: UnsafeBufferPointer<UInt8>) -> [JSONHighlightToken] {
+    private static func tokenizeASCIIOrNil(_ bytes: UnsafeBufferPointer<UInt8>) -> [JSONHighlightToken]? {
         let count = bytes.count
         var tokens: [JSONHighlightToken] = []
         tokens.reserveCapacity(max(4, count / 6))
@@ -44,11 +38,13 @@ public enum JSONHighlighting {
 
         while index < count {
             let b = bytes[index]
+            if b >= 0x80 || b == 0x0D { return nil }
             if b == 0x22 {
                 var end = index + 1
                 var escaped = false
                 while end < count {
                     let current = bytes[end]
+                    if current >= 0x80 || current == 0x0D { return nil }
                     if escaped {
                         escaped = false
                     } else if current == 0x5C {

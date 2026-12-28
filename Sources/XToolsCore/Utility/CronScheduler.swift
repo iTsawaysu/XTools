@@ -151,57 +151,65 @@ public enum CronScheduler {
         calendar localCalendar: Calendar
     ) -> [Date] {
         guard count > 0 else { return [] }
-        let resolved = resolveExpression(expression)
-        guard !resolved.isEmpty else { return [] }
-        let parts = resolved.split(whereSeparator: \.isWhitespace)
-        guard parts.count == 5, let fields = parseFields(parts: parts) else { return [] }
-
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = localCalendar.timeZone
-
-        var monthMask: UInt16 = 0
-        for m in fields.months where (1...12).contains(m) { monthMask |= 1 << m }
-        var domMask: UInt32 = 0
-        for d in fields.daysOfMonth where (1...31).contains(d) { domMask |= 1 << d }
-        var dowMask: UInt8 = 0
-        for w in fields.weekdays {
-            let normalized = (w == 0 || w == 7) ? 1 : (w + 1)
-            if (1...7).contains(normalized) { dowMask |= 1 << normalized }
-        }
-
-        let domWild = parts[2].hasPrefix("*")
-        let dowWild = parts[4].hasPrefix("*")
-
-        let sortedMinutes = fields.minutes.sorted()
-        let sortedHours = fields.hours.sorted()
-        guard !sortedHours.isEmpty, !sortedMinutes.isEmpty, monthMask != 0 else { return [] }
+        guard let schedule = parseFastSchedule(expression) else { return [] }
+        guard schedule.hourMask != 0, schedule.minuteMask != 0, schedule.monthMask != 0 else { return [] }
 
         var results: [Date] = []
         results.reserveCapacity(min(count, 256))
-        let horizon = calendar.date(byAdding: .year, value: 5, to: after) ?? after
-        let afterEpoch = after.timeIntervalSince1970
-        let horizonEpoch = horizon.timeIntervalSince1970
-        let timeZone = calendar.timeZone
-        var localClock = calendar
-        var cursorEpoch = afterEpoch
-        var currentOffsetSeconds = 0
-        var nextOffsetChangeEpoch: Double? = afterEpoch
 
+        let timeZone = localCalendar.timeZone
+        let afterEpoch = after.timeIntervalSince1970
         let gregorianFastFloorDayIndex: Int64 = -141_000
+        let gregorianFastCeilingDay = Double(Int64.max / 86_400 - 1)
+
+        var currentOffsetSeconds = timeZone.secondsFromGMT(for: after)
+        var nextOffsetChangeEpoch = timeZone.nextDaylightSavingTimeTransition(after: after)?.timeIntervalSince1970
+
+        let horizonEpoch: Double
+        let afterLocalUnix = afterEpoch + Double(currentOffsetSeconds)
+        let afterDayFloat = floor(afterLocalUnix / 86_400.0)
+        if nextOffsetChangeEpoch == nil,
+           afterDayFloat.isFinite,
+           afterDayFloat >= Double(gregorianFastFloorDayIndex),
+           afterDayFloat <= gregorianFastCeilingDay {
+            let afterDayIndex = Int64(afterDayFloat)
+            let timeOfDay = afterLocalUnix - Double(afterDayIndex) * 86_400.0
+            let civil = civilFromDays(afterDayIndex)
+            let targetYear = civil.year + 5
+            let targetDay = min(civil.day, daysInGregorianMonth(year: targetYear, month: civil.month))
+            let horizonDayIndex = daysFromCivil(year: targetYear, month: civil.month, day: targetDay)
+            horizonEpoch = Double(horizonDayIndex) * 86_400.0 - Double(currentOffsetSeconds) + timeOfDay
+        } else {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            horizonEpoch = (calendar.date(byAdding: .year, value: 5, to: after) ?? after).timeIntervalSince1970
+        }
+
+        var localClock: Calendar?
+        var cursorEpoch = afterEpoch
+        let monthMask = schedule.monthMask
+        let domMask = schedule.domMask
+        let dowMask = schedule.dowMask
+        let domWild = schedule.domWild
+        let dowWild = schedule.dowWild
+        let hourMask = schedule.hourMask
+        let minuteMask = schedule.minuteMask
 
         while results.count < count, cursorEpoch < horizonEpoch {
             if let change = nextOffsetChangeEpoch, cursorEpoch >= change {
                 let cursorDate = Date(timeIntervalSince1970: cursorEpoch)
                 currentOffsetSeconds = timeZone.secondsFromGMT(for: cursorDate)
-                guard let offsetZone = TimeZone(secondsFromGMT: currentOffsetSeconds) else { break }
-                localClock.timeZone = offsetZone
+                if var clock = localClock {
+                    guard let offsetZone = TimeZone(secondsFromGMT: currentOffsetSeconds) else { break }
+                    clock.timeZone = offsetZone
+                    localClock = clock
+                }
                 nextOffsetChangeEpoch = timeZone.nextDaylightSavingTimeTransition(after: cursorDate)?.timeIntervalSince1970
             }
 
             let intervalLimit = min(nextOffsetChangeEpoch ?? horizonEpoch, horizonEpoch)
             let localUnix = cursorEpoch + Double(currentOffsetSeconds)
             let dayFloat = floor(localUnix / 86_400.0)
-            let gregorianFastCeilingDay = Double(Int64.max / 86_400 - 1)
 
             let dayStartEpoch: Double
             let dayEndEpoch: Double
@@ -223,11 +231,18 @@ public enum CronScheduler {
                 let rawMod = (dayIndex + 4) % 7
                 weekday = Int(rawMod >= 0 ? rawMod : rawMod + 7) + 1
             } else {
+                if localClock == nil {
+                    var clock = Calendar(identifier: .gregorian)
+                    guard let offsetZone = TimeZone(secondsFromGMT: currentOffsetSeconds) else { break }
+                    clock.timeZone = offsetZone
+                    localClock = clock
+                }
                 let cursorDate = Date(timeIntervalSince1970: cursorEpoch)
-                guard let dayInterval = localClock.dateInterval(of: .day, for: cursorDate) else { break }
+                guard let clock = localClock,
+                      let dayInterval = clock.dateInterval(of: .day, for: cursorDate) else { break }
                 dayStartEpoch = dayInterval.start.timeIntervalSince1970
                 dayEndEpoch = dayInterval.end.timeIntervalSince1970
-                let comps = localClock.dateComponents([.month, .day, .weekday], from: cursorDate)
+                let comps = clock.dateComponents([.month, .day, .weekday], from: cursorDate)
                 guard let m = comps.month, let d = comps.day, let w = comps.weekday else { break }
                 month = m
                 day = d
@@ -263,21 +278,355 @@ public enum CronScheduler {
             }
 
             let elapsed = cursorEpoch - dayStartEpoch
-            for hour in sortedHours where Double((hour + 1) * 3600) > elapsed {
-                let hourBase = dayStartEpoch + Double(hour * 3600)
-                if hourBase >= endEpoch { break }
-                for minute in sortedMinutes {
-                    let dateEpoch = hourBase + Double(minute * 60)
-                    guard dateEpoch >= cursorEpoch, dateEpoch > afterEpoch else { continue }
-                    guard dateEpoch < endEpoch else { break }
-                    results.append(Date(timeIntervalSince1970: dateEpoch))
-                    if results.count == count { return results }
+            let startHour = elapsed <= 0 ? 0 : Int(floor(elapsed / 3600.0))
+            if startHour < 24 {
+                var hBits = hourMask >> UInt32(startHour)
+                while hBits != 0 {
+                    let hour = startHour + hBits.trailingZeroBitCount
+                    hBits &= hBits &- 1
+                    let hourBase = dayStartEpoch + Double(hour * 3600)
+                    if hourBase >= endEpoch { break }
+                    var mBits = minuteMask
+                    if hourBase < cursorEpoch {
+                        let minNeeded = Int(floor((cursorEpoch - hourBase) / 60.0))
+                        if minNeeded >= 60 { continue }
+                        if minNeeded > 0 {
+                            mBits &= ~((UInt64(1) << UInt64(minNeeded)) &- 1)
+                        }
+                    }
+                    while mBits != 0 {
+                        let minute = mBits.trailingZeroBitCount
+                        mBits &= mBits &- 1
+                        let dateEpoch = hourBase + Double(minute * 60)
+                        if dateEpoch < cursorEpoch || dateEpoch <= afterEpoch { continue }
+                        if dateEpoch >= endEpoch { break }
+                        results.append(Date(timeIntervalSince1970: dateEpoch))
+                        if results.count == count { return results }
+                    }
                 }
             }
             cursorEpoch = endEpoch
         }
 
         return results
+    }
+
+    private struct FastSchedule {
+        let minuteMask: UInt64
+        let hourMask: UInt32
+        let domMask: UInt32
+        let monthMask: UInt16
+        let dowMask: UInt8
+        let domWild: Bool
+        let dowWild: Bool
+    }
+
+    private static func parseFastSchedule(_ expression: String) -> FastSchedule? {
+        var mutable = expression
+        let fastResult: FastSchedule?? = mutable.withUTF8 { bytes in
+            let count = bytes.count
+            var i = 0
+            while i < count {
+                if bytes[i] >= 0x80 { return nil }
+                i += 1
+            }
+
+            var start = 0
+            var end = count
+            while start < end && isASCIIWhitespaceByte(bytes[start]) { start += 1 }
+            while end > start && isASCIIWhitespaceByte(bytes[end - 1]) { end -= 1 }
+            guard start < end else { return .some(nil) }
+
+            if bytes[start] == UInt8(ascii: "@") {
+                return .some(parseFastPreset(bytes, start: start, end: end))
+            }
+
+            var s0 = 0, e0 = 0, s1 = 0, e1 = 0, s2 = 0, e2 = 0, s3 = 0, e3 = 0, s4 = 0, e4 = 0
+            var fieldIdx = 0
+            var cur = start
+            while cur < end {
+                while cur < end && isASCIIWhitespaceByte(bytes[cur]) { cur += 1 }
+                if cur >= end { break }
+                let tokStart = cur
+                while cur < end && !isASCIIWhitespaceByte(bytes[cur]) { cur += 1 }
+                switch fieldIdx {
+                case 0: s0 = tokStart; e0 = cur
+                case 1: s1 = tokStart; e1 = cur
+                case 2: s2 = tokStart; e2 = cur
+                case 3: s3 = tokStart; e3 = cur
+                case 4: s4 = tokStart; e4 = cur
+                default: return .some(nil)
+                }
+                fieldIdx += 1
+            }
+            guard fieldIdx == 5 else { return .some(nil) }
+
+            guard let minMask = parseFieldBitmask(bytes, start: s0, end: e0, min: 0, max: 59, aliasKind: 0),
+                  let hrMask = parseFieldBitmask(bytes, start: s1, end: e1, min: 0, max: 23, aliasKind: 0),
+                  let domMask64 = parseFieldBitmask(bytes, start: s2, end: e2, min: 1, max: 31, aliasKind: 0),
+                  let monMask64 = parseFieldBitmask(bytes, start: s3, end: e3, min: 1, max: 12, aliasKind: 1),
+                  let rawDowMask64 = parseFieldBitmask(bytes, start: s4, end: e4, min: 0, max: 7, aliasKind: 2)
+            else { return .some(nil) }
+
+            var dowMask: UInt8 = 0
+            var tmpDow = rawDowMask64
+            while tmpDow != 0 {
+                let w = tmpDow.trailingZeroBitCount
+                tmpDow &= tmpDow &- 1
+                let normalized = (w == 0 || w == 7) ? 1 : (w + 1)
+                if normalized >= 1 && normalized <= 7 {
+                    dowMask |= UInt8(1 << normalized)
+                }
+            }
+
+            return .some(FastSchedule(
+                minuteMask: minMask,
+                hourMask: UInt32(truncatingIfNeeded: hrMask),
+                domMask: UInt32(truncatingIfNeeded: domMask64),
+                monthMask: UInt16(truncatingIfNeeded: monMask64),
+                dowMask: dowMask,
+                domWild: bytes[s2] == UInt8(ascii: "*"),
+                dowWild: bytes[s4] == UInt8(ascii: "*")
+            ))
+        }
+
+        if let resolvedFast = fastResult {
+            return resolvedFast
+        }
+
+        let resolved = resolveExpression(expression)
+        guard !resolved.isEmpty else { return nil }
+        let parts = resolved.split(whereSeparator: \.isWhitespace)
+        guard parts.count == 5, let fields = parseFields(parts: parts) else { return nil }
+
+        var minMask: UInt64 = 0
+        for m in fields.minutes where (0...59).contains(m) { minMask |= UInt64(1) << UInt64(m) }
+        var hrMask: UInt32 = 0
+        for h in fields.hours where (0...23).contains(h) { hrMask |= UInt32(1) << UInt32(h) }
+        var domMask: UInt32 = 0
+        for d in fields.daysOfMonth where (1...31).contains(d) { domMask |= UInt32(1) << UInt32(d) }
+        var monMask: UInt16 = 0
+        for m in fields.months where (1...12).contains(m) { monMask |= UInt16(1) << UInt16(m) }
+        var dowMask: UInt8 = 0
+        for w in fields.weekdays {
+            let normalized = (w == 0 || w == 7) ? 1 : (w + 1)
+            if (1...7).contains(normalized) { dowMask |= UInt8(1 << normalized) }
+        }
+        return FastSchedule(
+            minuteMask: minMask,
+            hourMask: hrMask,
+            domMask: domMask,
+            monthMask: monMask,
+            dowMask: dowMask,
+            domWild: parts[2].hasPrefix("*"),
+            dowWild: parts[4].hasPrefix("*")
+        )
+    }
+
+    @inline(__always)
+    private static func isASCIIWhitespaceByte(_ b: UInt8) -> Bool {
+        b == 0x20 || (b >= 0x09 && b <= 0x0D)
+    }
+
+    @inline(__always)
+    private static func matchesASCIIPreset(_ bytes: UnsafeBufferPointer<UInt8>, start: Int, end: Int, _ expected: StaticString) -> Bool {
+        let len = expected.utf8CodeUnitCount
+        guard end - start == len else { return false }
+        return expected.withUTF8Buffer { exp in
+            for k in 0..<len {
+                let raw = bytes[start + k]
+                let lower = (raw >= 0x41 && raw <= 0x5A) ? (raw | 0x20) : raw
+                if lower != exp[k] { return false }
+            }
+            return true
+        }
+    }
+
+    private static func parseFastPreset(_ bytes: UnsafeBufferPointer<UInt8>, start: Int, end: Int) -> FastSchedule? {
+        let allDom: UInt32 = ((UInt32(1) << 31) &- 1) << 1
+        let allMon: UInt16 = ((UInt16(1) << 12) &- 1) << 1
+        let allDow: UInt8 = 0b1111_1110
+        let allHours: UInt32 = (UInt32(1) << 24) &- 1
+        if matchesASCIIPreset(bytes, start: start, end: end, "@yearly")
+            || matchesASCIIPreset(bytes, start: start, end: end, "@annually") {
+            return FastSchedule(minuteMask: 1, hourMask: 1, domMask: 1 << 1, monthMask: 1 << 1, dowMask: allDow, domWild: false, dowWild: true)
+        }
+        if matchesASCIIPreset(bytes, start: start, end: end, "@monthly") {
+            return FastSchedule(minuteMask: 1, hourMask: 1, domMask: 1 << 1, monthMask: allMon, dowMask: allDow, domWild: false, dowWild: true)
+        }
+        if matchesASCIIPreset(bytes, start: start, end: end, "@weekly") {
+            return FastSchedule(minuteMask: 1, hourMask: 1, domMask: allDom, monthMask: allMon, dowMask: 1 << 1, domWild: true, dowWild: false)
+        }
+        if matchesASCIIPreset(bytes, start: start, end: end, "@daily")
+            || matchesASCIIPreset(bytes, start: start, end: end, "@midnight") {
+            return FastSchedule(minuteMask: 1, hourMask: 1, domMask: allDom, monthMask: allMon, dowMask: allDow, domWild: true, dowWild: true)
+        }
+        if matchesASCIIPreset(bytes, start: start, end: end, "@hourly") {
+            return FastSchedule(minuteMask: 1, hourMask: allHours, domMask: allDom, monthMask: allMon, dowMask: allDow, domWild: true, dowWild: true)
+        }
+        return nil
+    }
+
+    @inline(__always)
+    private static func parseUnsignedASCIIInt(_ bytes: UnsafeBufferPointer<UInt8>, start: Int, end: Int) -> Int? {
+        guard start < end else { return nil }
+        var value = 0
+        var i = start
+        while i < end {
+            let b = bytes[i]
+            guard b >= 0x30 && b <= 0x39 else { return nil }
+            let d = Int(b - 0x30)
+            if value > (Int.max - d) / 10 { return nil }
+            value = value * 10 + d
+            i += 1
+        }
+        return value
+    }
+
+    @inline(__always)
+    private static func parseFieldTokenValue(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        start: Int,
+        end: Int,
+        aliasKind: Int
+    ) -> (value: Int, isSunAlias: Bool)? {
+        let len = end - start
+        if len == 3 && aliasKind != 0 {
+            let c0 = bytes[start] & 0xDF
+            let c1 = bytes[start + 1] & 0xDF
+            let c2 = bytes[start + 2] & 0xDF
+            let code = (UInt32(c0) << 16) | (UInt32(c1) << 8) | UInt32(c2)
+            if aliasKind == 1 {
+                switch code {
+                case 0x4A414E: return (1, false)  // JAN
+                case 0x464542: return (2, false)  // FEB
+                case 0x4D4152: return (3, false)  // MAR
+                case 0x415052: return (4, false)  // APR
+                case 0x4D4159: return (5, false)  // MAY
+                case 0x4A554E: return (6, false)  // JUN
+                case 0x4A554C: return (7, false)  // JUL
+                case 0x415547: return (8, false)  // AUG
+                case 0x534550: return (9, false)  // SEP
+                case 0x4F4354: return (10, false) // OCT
+                case 0x4E4F56: return (11, false) // NOV
+                case 0x444543: return (12, false) // DEC
+                default: break
+                }
+            } else if aliasKind == 2 {
+                switch code {
+                case 0x53554E: return (0, true)   // SUN
+                case 0x4D4F4E: return (1, false)  // MON
+                case 0x545545: return (2, false)  // TUE
+                case 0x574544: return (3, false)  // WED
+                case 0x544855: return (4, false)  // THU
+                case 0x465249: return (5, false)  // FRI
+                case 0x534154: return (6, false)  // SAT
+                default: break
+                }
+            }
+        }
+        guard let v = parseUnsignedASCIIInt(bytes, start: start, end: end) else { return nil }
+        return (v, false)
+    }
+
+    private static func parseFieldBitmask(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        start: Int,
+        end: Int,
+        min minVal: Int,
+        max maxVal: Int,
+        aliasKind: Int
+    ) -> UInt64? {
+        guard start < end else { return nil }
+        if end - start == 1 && bytes[start] == UInt8(ascii: "*") {
+            let width = maxVal - minVal + 1
+            return ((UInt64(1) << UInt64(width)) &- 1) << UInt64(minVal)
+        }
+
+        var mask: UInt64 = 0
+        var segStart = start
+        while true {
+            var segEnd = segStart
+            while segEnd < end && bytes[segEnd] != UInt8(ascii: ",") { segEnd += 1 }
+            guard segEnd > segStart else { return nil }
+
+            var slashPos = -1
+            var k = segStart
+            while k < segEnd {
+                if bytes[k] == UInt8(ascii: "/") { slashPos = k; break }
+                k += 1
+            }
+
+            let baseEnd: Int
+            let step: Int
+            let hasStep: Bool
+            if slashPos >= 0 {
+                baseEnd = slashPos
+                guard baseEnd > segStart else { return nil }
+                guard let parsedStep = parseUnsignedASCIIInt(bytes, start: slashPos + 1, end: segEnd),
+                      parsedStep > 0 else { return nil }
+                step = parsedStep
+                hasStep = true
+            } else {
+                baseEnd = segEnd
+                step = 1
+                hasStep = false
+            }
+
+            let rs: Int
+            let re: Int
+            if baseEnd - segStart == 1 && bytes[segStart] == UInt8(ascii: "*") {
+                rs = minVal
+                re = maxVal
+            } else {
+                var dashPos = -1
+                var d = segStart
+                while d < baseEnd {
+                    if bytes[d] == UInt8(ascii: "-") { dashPos = d; break }
+                    d += 1
+                }
+                if dashPos >= 0 {
+                    guard let lo = parseFieldTokenValue(bytes, start: segStart, end: dashPos, aliasKind: aliasKind),
+                          let hi = parseFieldTokenValue(bytes, start: dashPos + 1, end: baseEnd, aliasKind: aliasKind)
+                    else { return nil }
+                    var hiVal = hi.value
+                    if aliasKind == 2 && hi.isSunAlias && lo.value > 0 {
+                        hiVal = 7
+                    }
+                    guard lo.value <= hiVal else { return nil }
+                    rs = lo.value
+                    re = hiVal
+                } else {
+                    guard let single = parseFieldTokenValue(bytes, start: segStart, end: baseEnd, aliasKind: aliasKind)
+                    else { return nil }
+                    rs = single.value
+                    re = hasStep ? maxVal : single.value
+                }
+            }
+
+            guard rs >= minVal && re <= maxVal && rs <= re else { return nil }
+            var c = rs
+            while c <= re {
+                mask |= UInt64(1) << UInt64(c)
+                if step > re - c { break }
+                c += step
+            }
+
+            if segEnd == end { break }
+            segStart = segEnd + 1
+        }
+
+        return mask == 0 ? nil : mask
+    }
+
+    private static func daysFromCivil(year: Int, month: Int, day: Int) -> Int64 {
+        let y = Int64(year) - (month <= 2 ? 1 : 0)
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = UInt64(y - era * 400)
+        let mp = UInt64(month > 2 ? month - 3 : month + 9)
+        let doy = (153 * mp + 2) / 5 + UInt64(day) - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146_097 + Int64(doe) - 719_468
     }
 
     private static func parseFields(parts: [Substring]) -> ScheduleFields? {
