@@ -184,14 +184,28 @@ final class ToolOptionSwitch: ToolSurface {
     }
 }
 
+private final class CapsuleSwitchCell: NSButtonCell {
+    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {}
+}
+
 class ToolCapsuleSwitch: NSButton {
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override class var cellClass: AnyClass? {
+        get { CapsuleSwitchCell.self }
+        set {}
+    }
+
+    private let track = ToolSurface()
     private let thumb = ToolSurface()
+    private let titleField = NSTextField.toolLabel("", font: ToolFonts.body, color: ToolPalette.textSecondary)
     private var lastValue: Bool?
     private let showsTitle: Bool
     private var hovering = false {
         didSet {
             guard hovering != oldValue else { return }
-            ToolMotion.AppKitPreset.applySurfaceTransition(to: layer, reduceMotion: !isEnabled)
+            ToolMotion.AppKitPreset.applySurfaceTransition(to: track.layer, reduceMotion: !isEnabled)
             needsDisplay = true
         }
     }
@@ -207,10 +221,17 @@ class ToolCapsuleSwitch: NSButton {
         setAccessibilityElement(true)
         setAccessibilityRole(role)
         setAccessibilityLabel(accessibilityLabel)
+        track.radius = 10
+        track.strokeWidth = 0.5
+        track.setAccessibilityElement(false)
         thumb.radius = 7
         thumb.strokeWidth = 0
         thumb.setAccessibilityElement(false)
+        titleField.stringValue = title
+        titleField.setAccessibilityElement(false)
+        addSubview(track)
         addSubview(thumb)
+        if showsTitle { addSubview(titleField) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
                                        owner: self, userInfo: nil))
     }
@@ -238,6 +259,15 @@ class ToolCapsuleSwitch: NSButton {
         return sendAction(action, to: target)
     }
 
+    override func layout() {
+        super.layout()
+        track.frame = NSRect(x: 0, y: 2, width: 34, height: 20)
+        if showsTitle {
+            let s = titleField.toolFittingSize
+            titleField.frame = NSRect(x: 43, y: bounds.midY - s.height / 2, width: s.width, height: s.height)
+        }
+    }
+
     func display(_ enabled: Bool, animated: Bool = true) {
         state = enabled ? .on : .off
         thumb.fill = enabled ? ToolPalette.onAccent : ToolTheme.dynamicNSColor(light: 0xFFFFFF, dark: 0xB4B4BC)
@@ -251,19 +281,18 @@ class ToolCapsuleSwitch: NSButton {
         needsDisplay = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let track = NSBezierPath(roundedRect: NSRect(x: 0, y: 2, width: 34, height: 20), xRadius: 10, yRadius: 10)
-        let fill: NSColor
+    override func updateLayer() {
         if state == .on {
-            fill = (hovering && isEnabled) ? ToolPalette.accentHover : ToolPalette.accent
+            track.fill = (hovering && isEnabled) ? ToolPalette.accentHover : ToolPalette.accent
+            track.stroke = .clear
         } else {
-            fill = (hovering && isEnabled) ? ToolPalette.activeFill : ToolPalette.utilityBackground
+            track.fill = (hovering && isEnabled) ? ToolPalette.activeFill : ToolPalette.utilityBackground
+            track.stroke = ToolPalette.border
         }
-        fill.setFill()
-        track.fill()
-        guard showsTitle else { return }
-        let attributes: [NSAttributedString.Key: Any] = [.font: ToolFonts.body, .foregroundColor: ToolPalette.textSecondary]
-        let height = (title as NSString).size(withAttributes: attributes).height
-        (title as NSString).draw(at: NSPoint(x: 43, y: bounds.midY - height / 2), withAttributes: attributes)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }

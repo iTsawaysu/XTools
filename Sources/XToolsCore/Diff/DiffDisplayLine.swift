@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-private enum FastDiffRowUUID {
+enum FastDiffRowUUID {
     private static let seedHigh: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) = {
         let u = UUID().uuid
         return (u.0, u.1, u.2, u.3, u.4, u.5, (u.6 & 0x0F) | 0x40, u.7)
@@ -16,6 +16,17 @@ private enum FastDiffRowUUID {
         return make(sequence: seq)
     }
 
+    static func reserve(count: Int) -> UInt64 {
+        guard count > 0 else { return 0 }
+        let n = UInt64(count)
+        return counter.withLock { value -> UInt64 in
+            let start = value &+ 1
+            value &+= n
+            return start
+        }
+    }
+
+    @inline(__always)
     static func make(sequence: UInt64) -> UUID {
         let s = seedHigh
         return UUID(uuid: (

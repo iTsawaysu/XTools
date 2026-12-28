@@ -1,17 +1,8 @@
 import AppKit
 import CoreGraphics
-import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
-
-private final class SharedCIContextBox: @unchecked Sendable {
-    let context = CIContext(options: [.cacheIntermediates: false])
-}
-
-extension ImageProcessor {
-    fileprivate static let sharedCIContext = SharedCIContextBox().context
-}
 
 extension ImageProcessor {
     struct ImageProperties {
@@ -273,40 +264,47 @@ extension ImageProcessor {
             return directResult
         }
 
+        // Fast zero-copy RGBA8 SIMD scan when source is already 8-bit premultiplied/last or first RGBA
+        if image.bitsPerComponent == 8, image.bitsPerPixel == 32, !image.isMask,
+           image.bytesPerRow == width * 4,
+           let cfData = image.dataProvider?.data,
+           let basePtr = CFDataGetBytePtr(cfData),
+           CFDataGetLength(cfData) >= width * height * 4 {
+            let alphaOffset: UInt8?
+            switch image.alphaInfo {
+            case .premultipliedLast, .last: alphaOffset = 3
+            case .premultipliedFirst, .first: alphaOffset = 0
+            default: alphaOffset = nil
+            }
+            if let off = alphaOffset {
+                let hasTrans = withExtendedLifetime(cfData) {
+                    RustCoreBridge.imageHasTransparencyRGBA8(ptr: basePtr, pixelCount: width * height, alphaOffset: off)
+                }
+                return hasTrans ? .transparent : .opaque
+            }
+        }
+
         var alpha = [UInt8](repeating: 0, count: width * stripHeight)
         return try alpha.withUnsafeMutableBytes { buffer in
             guard let pixels = buffer.baseAddress else { return .unknown }
-            let draw: (Int, Int) -> Void
-            if image.bitsPerComponent == 8, !image.isMask,
-               let bitmap = CGContext(
-                   data: pixels, width: width, height: stripHeight, bitsPerComponent: 8,
-                   bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
-                   bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
-               ) {
+            if let bitmap = CGContext(
+                data: pixels, width: width, height: stripHeight, bitsPerComponent: 8,
+                bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
+            ) {
                 bitmap.setBlendMode(.copy)
                 bitmap.interpolationQuality = .none
-                draw = { y, _ in
+                for y in stride(from: 0, to: height, by: stripHeight) {
+                    try checkCancellation()
+                    let rows = min(stripHeight, height - y)
                     bitmap.draw(image, in: CGRect(x: 0, y: stripHeight - height + y, width: width, height: height))
+                    if buffer[0] != 255 || memcmp(pixels, pixels.advanced(by: 1), width * rows - 1) != 0 {
+                        return .transparent
+                    }
                 }
-            } else {
-                let source = CIImage(cgImage: image)
-                draw = { y, rows in
-                    sharedCIContext.render(
-                        source, toBitmap: pixels, rowBytes: width,
-                        bounds: CGRect(x: 0, y: y, width: width, height: rows),
-                        format: .A8, colorSpace: nil
-                    )
-                }
+                return .opaque
             }
-            for y in stride(from: 0, to: height, by: stripHeight) {
-                try checkCancellation()
-                let rows = min(stripHeight, height - y)
-                draw(y, rows)
-                if buffer[0] != 255 || memcmp(pixels, pixels.advanced(by: 1), width * rows - 1) != 0 {
-                    return .transparent
-                }
-            }
-            return .opaque
+            return .unknown
         }
     }
 
@@ -316,12 +314,21 @@ extension ImageProcessor {
         height: Int,
         stripHeight: Int
     ) throws -> ImageTransparencyState? {
+        let isLittleEndian: Bool
+        switch image.byteOrderInfo {
+        case .order16Little:
+            isLittleEndian = true
+        case .order16Big:
+            isLittleEndian = false
+        default:
+            return nil
+        }
+
         guard image.bitsPerComponent == 16,
               image.bitsPerPixel == 64,
               !image.isMask,
               image.decode == nil,
-              !image.bitmapInfo.contains(.floatComponents),
-              image.byteOrderInfo == .order16Little else {
+              !image.bitmapInfo.contains(.floatComponents) else {
             return nil
         }
 
@@ -359,7 +366,7 @@ extension ImageProcessor {
                 return nil
             }
 
-            let opaqueThreshold: UInt16 = 65_407
+            let opaqueThreshold: UInt16 = isLittleEndian ? 65_407 : 65_392
             let alphaByteOffset = alphaChannelIndex * 2
 
             for y in 0..<height {
@@ -368,7 +375,9 @@ extension ImageProcessor {
                 }
                 var cursor = basePtr.advanced(by: y * bytesPerRow + alphaByteOffset)
                 for _ in 0..<width {
-                    let sample = UInt16(cursor[0]) | (UInt16(cursor[1]) << 8)
+                    let sample: UInt16 = isLittleEndian
+                        ? (UInt16(cursor[0]) | (UInt16(cursor[1]) << 8))
+                        : ((UInt16(cursor[0]) << 8) | UInt16(cursor[1]))
                     if sample < opaqueThreshold {
                         return .transparent
                     }
@@ -478,24 +487,70 @@ extension ImageProcessor {
         return output
     }
 
+    static func extractRGBA8Premultiplied(from image: CGImage) -> [UInt8]? {
+        let w = image.width
+        let h = image.height
+        guard w > 0, h > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let ok = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(
+                data: raw.baseAddress,
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bytesPerRow: w * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            ctx.setBlendMode(.copy)
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return ok ? bytes : nil
+    }
+
+    static func makeCGImageRGBA8Premultiplied(bytes: [UInt8], width: Int, height: Int) -> CGImage? {
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let data = Data(bytes)
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+    }
+
     static func renderGrayscale(_ sourceImage: CGImage) throws -> CGImage {
         try checkCancellation()
-        let input = CIImage(cgImage: sourceImage)
-        guard let filter = CIFilter(name: "CIPhotoEffectMono") else {
+        let w = sourceImage.width
+        let h = sourceImage.height
+        guard let rgba = extractRGBA8Premultiplied(from: sourceImage) else {
             throw ImageProcessorError.renderingFailed
         }
-        filter.setValue(input, forKey: kCIInputImageKey)
-
-        guard let outputImage = filter.outputImage else {
-            throw ImageProcessorError.renderingFailed
-        }
-
-        let context = sharedCIContext
-        let extent = CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height)
-        guard let output = context.createCGImage(outputImage, from: extent) else {
-            throw ImageProcessorError.renderingFailed
+        let pixelCount = w * h
+        var dst = [UInt8](repeating: 0, count: pixelCount * 4)
+        rgba.withUnsafeBufferPointer { sBuf in
+            dst.withUnsafeMutableBufferPointer { dBuf in
+                RustCoreBridge.imageGrayscaleRGBA8(
+                    src: sBuf.baseAddress!,
+                    dst: dBuf.baseAddress!,
+                    pixelCount: pixelCount
+                )
+            }
         }
         try checkCancellation()
+        guard let output = makeCGImageRGBA8Premultiplied(bytes: dst, width: w, height: h) else {
+            throw ImageProcessorError.renderingFailed
+        }
         return output
     }
 

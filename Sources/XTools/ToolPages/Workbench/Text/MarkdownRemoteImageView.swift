@@ -43,7 +43,7 @@ final class MarkdownRemoteImageView {
     init(url: URL, label: String, provider: MarkdownPreviewInlineImageProvider) {
         inline = true
         alt = label
-        let symbol = NSImage(systemSymbolName: "nosign", accessibilityDescription: "远程图片未加载") ?? NSImage()
+        let symbol = LucideIconRenderer.templateImage(symbol: "nosign", pointSize: 16)
         attachment.attachmentCell = NSTextAttachmentCell(imageCell: symbol)
         status = provider.authorized ? "正在加载图片…" : "远程图片未加载。"
         updateAccessibilityLabel()

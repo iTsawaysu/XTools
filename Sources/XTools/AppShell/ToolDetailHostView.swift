@@ -16,7 +16,7 @@ final class ToolDetailHostView: ToolSurface {
     private let routing: any DetailActionRouting
     private let smartPaste: SmartPasteMonitor
     private let entryHint: HubSegmentEntryHint
-    private let banner = SmartPasteSuggestionView(floating: true)
+    private var banner: SmartPasteSuggestionView?
     private var selectedToolID: ToolID?
     private var isActive = false
     private var reduceMotion = false
@@ -42,8 +42,6 @@ final class ToolDetailHostView: ToolSurface {
         fill = ToolPalette.workspaceBackground
         strokeWidth = 0
         addSubview(stage.view)
-        banner.isHidden = true
-        addSubview(banner)
         smartPaste.onChange = { [weak self] in self?.refresh() }
     }
 
@@ -53,15 +51,17 @@ final class ToolDetailHostView: ToolSurface {
     override func layout() {
         super.layout()
         stage.view.frame = bounds
-        let size = banner.intrinsicContentSize
-        let width = min(size.width, max(0, bounds.width - 2 * ToolMetrics.Spacing.lg))
-        banner.frame = NSRect(x: (bounds.width - width) / 2, y: ToolMetrics.Spacing.md, width: width, height: size.height)
+        if let banner, !banner.isHidden {
+            let size = banner.intrinsicContentSize
+            let width = min(size.width, max(0, bounds.width - 2 * ToolMetrics.Spacing.lg))
+            banner.frame = NSRect(x: (bounds.width - width) / 2, y: ToolMetrics.Spacing.md, width: width, height: size.height)
+        }
     }
 
     func suspend() {
         isActive = false
-        banner.setLive(false)
-        banner.isHidden = true
+        banner?.setLive(false)
+        banner?.isHidden = true
         stage.suspend()
     }
 
@@ -93,6 +93,16 @@ final class ToolDetailHostView: ToolSurface {
             }
         }
         if selectedToolID != nil, let suggestion {
+            let banner: SmartPasteSuggestionView
+            if let existing = self.banner {
+                banner = existing
+            } else {
+                let created = SmartPasteSuggestionView(floating: true)
+                created.isHidden = true
+                addSubview(created)
+                self.banner = created
+                banner = created
+            }
             banner.update(suggestion, onOpen: { [weak self] in self?.onOpenClipboardSuggestion(suggestion) },
                           onDismiss: smartPaste.dismiss)
             if banner.isHidden && !reduceMotion {
@@ -104,14 +114,14 @@ final class ToolDetailHostView: ToolSurface {
                 banner.isHidden = false
             }
             needsLayout = true
-        } else {
+        } else if let banner {
             banner.setLive(false)
             if !banner.isHidden && !reduceMotion && window != nil {
                 ToolMotion.AppKitPreset.toastExit.animate {
                     banner.animator().alphaValue = 0
                 } completion: { [weak self] in
                     guard let self, self.selectedToolID == nil || self.smartPaste.suggestion == nil else { return }
-                    self.banner.isHidden = true
+                    self.banner?.isHidden = true
                 }
             } else {
                 banner.isHidden = true
@@ -137,9 +147,7 @@ final class ToolDetailHostView: ToolSurface {
         let empty = NSViewController()
         let title = NSTextField.toolLabel("选择一个工具", font: ToolFonts.bodyMedium())
         let message = NSTextField.toolLabel("从侧边栏选择工具，或按 ⌘K 搜索。", font: ToolFonts.body, color: ToolPalette.textSecondary)
-        let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: "wrench.and.screwdriver", accessibilityDescription: nil)
-        icon.contentTintColor = ToolPalette.textTertiary
+        let icon = LucideIconView(symbol: "wrench.and.screwdriver", size: 22, color: ToolPalette.textTertiary)
         let stack = NSStackView(views: [icon, title, message])
         stack.orientation = .vertical
         stack.alignment = .centerX

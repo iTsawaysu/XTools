@@ -2,6 +2,7 @@ import AppKit
 
 final class ToolOptionMenu: ToolSurface {
     let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let chevron = LucideIconView(symbol: "chevron.down", size: 10, color: ToolPalette.textSecondary)
     private let title: String
     private let items: [(String, String)]
     private let onSelect: (String) -> Void
@@ -26,8 +27,8 @@ final class ToolOptionMenu: ToolSurface {
         super.init(frame: .zero)
         wantsLayer = true
         fill = ToolPalette.utilityBackground
-        stroke = .clear
-        strokeWidth = 0
+        stroke = ToolPalette.border
+        strokeWidth = ToolMetrics.BorderWidth.hairline
         radius = compact ? ToolMetrics.CornerRadius.control : ToolMetrics.CornerRadius.field
         popup.font = font
         popup.isBordered = false
@@ -39,7 +40,9 @@ final class ToolOptionMenu: ToolSurface {
         popup.target = self
         popup.action = #selector(changed)
         popup.setAccessibilityLabel(title)
+        chevron.setAccessibilityElement(false)
         addSubview(popup)
+        addSubview(chevron)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
                                        owner: self, userInfo: nil))
         setLive(false)
@@ -55,19 +58,11 @@ final class ToolOptionMenu: ToolSurface {
     override func layout() {
         super.layout()
         popup.frame = bounds
+        chevron.frame = NSRect(x: bounds.width - 18, y: bounds.midY - 5, width: 10, height: 10)
     }
 
     override func mouseEntered(with event: NSEvent) { hovering = popup.isEnabled }
     override func mouseExited(with event: NSEvent) { hovering = false }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.micro, weight: .semibold)
-            .applying(.init(paletteColors: [ToolPalette.textSecondary]))
-        NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(config)?
-            .draw(in: NSRect(x: bounds.width - 18, y: bounds.midY - 3.5, width: 10, height: 7),
-                  from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-    }
 
     func display(_ id: String, warning: Bool = false) {
         let index = items.firstIndex { $0.0 == id }

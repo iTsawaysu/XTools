@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum EmojiBinaryCatalog {
     private static let magic: UInt32 = 0x4A4D_4558
@@ -180,27 +181,55 @@ public enum EmojiBinaryCatalog {
         return payload
     }
 
+    /// True zero-copy lazy mmap catalog: O(1) initialization with ZERO eager String allocations!
     package final class MappedCatalog: @unchecked Sendable {
         package let data: Data
         package let totalProducible: Int
         package let specialSymbolCount: Int
-        package let groups: [EmojiGroup]
-        package let allEntries: [EmojiEntry]
-        package let nfdSearchRanges: [(offset: Int, length: Int)]
-        package let canonicalKeys: [String]
+        package let groupCount: Int
+        package let entryCount: Int
+
+        private let sectionCount: Int
+        private let subsectionCount: Int
+        private let subsectionEntryCount: Int
+        private let groupTableStart: Int
+        private let sectionTableStart: Int
+        private let subsectionTableStart: Int
+        private let entryTableStart: Int
+        private let subsectionEntryTableStart: Int
+        private let stringPoolOffset: Int
+        private let stringPoolByteCount: Int
+        private let searchPoolOffset: Int
+        private let searchPoolByteCount: Int
+
+        private struct MaterializedCache {
+            var allEntries: [EmojiEntry]?
+            var groups: [EmojiGroup]?
+        }
+        private let cache = OSAllocatedUnfairLock(initialState: MaterializedCache())
 
         package init?(data: Data) {
             guard data.count >= EmojiBinaryCatalog.headerBytes else { return nil }
 
-            let headerAndPayload: (
+            let header: (
                 totalProducible: Int,
                 specialSymbolCount: Int,
-                groups: [EmojiGroup],
-                allEntries: [EmojiEntry],
-                nfdSearchRanges: [(offset: Int, length: Int)],
-                canonicalKeys: [String]
+                groupCount: Int,
+                entryCount: Int,
+                sectionCount: Int,
+                subsectionCount: Int,
+                subsectionEntryCount: Int,
+                groupTableStart: Int,
+                sectionTableStart: Int,
+                subsectionTableStart: Int,
+                entryTableStart: Int,
+                subsectionEntryTableStart: Int,
+                stringPoolOffset: Int,
+                stringPoolByteCount: Int,
+                searchPoolOffset: Int,
+                searchPoolByteCount: Int
             )? = data.withUnsafeBytes { raw in
-                guard let base = raw.baseAddress else { return nil }
+                guard raw.baseAddress != nil else { return nil }
                 let totalBytes = raw.count
 
                 func readUInt32(at byteOffset: Int) -> UInt32 {
@@ -254,141 +283,89 @@ public enum EmojiBinaryCatalog {
                     return nil
                 }
 
-                let stringPoolBase = base.advanced(by: stringPoolOffset).assumingMemoryBound(to: UInt8.self)
-                func decodeString(offset: Int, length: Int) -> String? {
-                    guard offset >= 0, length >= 0, offset <= stringPoolByteCount, length <= stringPoolByteCount - offset else {
-                        return nil
-                    }
-                    if length == 0 { return "" }
-                    let buffer = UnsafeBufferPointer(start: stringPoolBase.advanced(by: offset), count: length)
-                    return String(bytes: buffer, encoding: .utf8)
-                }
-
-                var allEntries: [EmojiEntry] = []
-                allEntries.reserveCapacity(entryCount)
-                var nfdRanges: [(offset: Int, length: Int)] = []
-                nfdRanges.reserveCapacity(entryCount)
-                var canonicalKeys: [String] = []
-                canonicalKeys.reserveCapacity(entryCount)
-
-                for i in 0..<entryCount {
-                    let rec = entryTableStart + i * EmojiBinaryCatalog.entryRecordBytes
-                    guard let baseStr = decodeString(offset: Int(readUInt32(at: rec)), length: Int(readUInt32(at: rec + 4))),
-                          let nameStr = decodeString(offset: Int(readUInt32(at: rec + 8)), length: Int(readUInt32(at: rec + 12))),
-                          let searchStr = decodeString(offset: Int(readUInt32(at: rec + 16)), length: Int(readUInt32(at: rec + 20))),
-                          let canonicalStr = decodeString(offset: Int(readUInt32(at: rec + 32)), length: Int(readUInt32(at: rec + 36))) else {
-                        return nil
-                    }
-                    let nfdOff = Int(readUInt32(at: rec + 24))
-                    let nfdLen = Int(readUInt32(at: rec + 28))
-                    guard nfdOff >= 0, nfdLen >= 0, nfdOff <= searchPoolByteCount, nfdLen <= searchPoolByteCount - nfdOff else {
-                        return nil
-                    }
-                    let flags = readUInt32(at: rec + 40)
-                    allEntries.append(EmojiEntry(
-                        base: baseStr,
-                        name: nameStr,
-                        skinToneCapable: (flags & 1) != 0,
-                        searchText: searchStr
-                    ))
-                    nfdRanges.append((offset: searchPoolOffset + nfdOff, length: nfdLen))
-                    canonicalKeys.append(canonicalStr)
-                }
-
-                var subEntries: [EmojiEntry] = []
-                subEntries.reserveCapacity(subsectionEntryCount)
-                for i in 0..<subsectionEntryCount {
-                    let rec = subsectionEntryTableStart + i * EmojiBinaryCatalog.subsectionEntryRecordBytes
-                    guard let baseStr = decodeString(offset: Int(readUInt32(at: rec)), length: Int(readUInt32(at: rec + 4))),
-                          let nameStr = decodeString(offset: Int(readUInt32(at: rec + 8)), length: Int(readUInt32(at: rec + 12))),
-                          let searchStr = decodeString(offset: Int(readUInt32(at: rec + 16)), length: Int(readUInt32(at: rec + 20))) else {
-                        return nil
-                    }
-                    let flags = readUInt32(at: rec + 24)
-                    subEntries.append(EmojiEntry(
-                        base: baseStr,
-                        name: nameStr,
-                        skinToneCapable: (flags & 1) != 0,
-                        searchText: searchStr
-                    ))
-                }
-
-                var subsections: [EmojiSubsection] = []
-                subsections.reserveCapacity(subsectionCount)
-                for i in 0..<subsectionCount {
-                    let rec = subsectionTableStart + i * EmojiBinaryCatalog.subsectionRecordBytes
-                    guard let nameStr = decodeString(offset: Int(readUInt32(at: rec)), length: Int(readUInt32(at: rec + 4))) else {
-                        return nil
-                    }
-                    let start = Int(readUInt32(at: rec + 8))
-                    let count = Int(readUInt32(at: rec + 12))
-                    guard start >= 0, count >= 0, start <= subsectionEntryCount, count <= subsectionEntryCount - start else {
-                        return nil
-                    }
-                    subsections.append(EmojiSubsection(
-                        name: nameStr,
-                        entries: Array(subEntries[start..<(start + count)])
-                    ))
-                }
-
-                var sections: [EmojiSection] = []
-                sections.reserveCapacity(sectionCount)
-                for i in 0..<sectionCount {
-                    let rec = sectionTableStart + i * EmojiBinaryCatalog.sectionRecordBytes
-                    guard let nameStr = decodeString(offset: Int(readUInt32(at: rec)), length: Int(readUInt32(at: rec + 4))) else {
-                        return nil
-                    }
-                    let start = Int(readUInt32(at: rec + 8))
-                    let count = Int(readUInt32(at: rec + 12))
-                    guard start >= 0, count >= 0, start <= subsectionCount, count <= subsectionCount - start else {
-                        return nil
-                    }
-                    sections.append(EmojiSection(
-                        name: nameStr,
-                        subsections: Array(subsections[start..<(start + count)])
-                    ))
-                }
-
-                var groups: [EmojiGroup] = []
-                groups.reserveCapacity(groupCount)
-                for i in 0..<groupCount {
-                    let rec = groupTableStart + i * EmojiBinaryCatalog.groupRecordBytes
-                    guard let nameStr = decodeString(offset: Int(readUInt32(at: rec)), length: Int(readUInt32(at: rec + 4))) else {
-                        return nil
-                    }
-                    let eStart = Int(readUInt32(at: rec + 8))
-                    let eCount = Int(readUInt32(at: rec + 12))
-                    let sStart = Int(readUInt32(at: rec + 16))
-                    let sCount = Int(readUInt32(at: rec + 20))
-                    guard eStart >= 0, eCount >= 0, eStart <= entryCount, eCount <= entryCount - eStart,
-                          sStart >= 0, sCount >= 0, sStart <= sectionCount, sCount <= sectionCount - sStart else {
-                        return nil
-                    }
-                    groups.append(EmojiGroup(
-                        name: nameStr,
-                        entries: Array(allEntries[eStart..<(eStart + eCount)]),
-                        sections: sCount == 0 ? [] : Array(sections[sStart..<(sStart + sCount)])
-                    ))
-                }
-
                 return (
-                    totalProducible,
-                    specialSymbolCount,
-                    groups,
-                    allEntries,
-                    nfdRanges,
-                    canonicalKeys
+                    totalProducible, specialSymbolCount, groupCount, entryCount,
+                    sectionCount, subsectionCount, subsectionEntryCount,
+                    groupTableStart, sectionTableStart, subsectionTableStart,
+                    entryTableStart, subsectionEntryTableStart,
+                    stringPoolOffset, stringPoolByteCount,
+                    searchPoolOffset, searchPoolByteCount
                 )
             }
 
-            guard let decoded = headerAndPayload else { return nil }
+            guard let h = header else { return nil }
             self.data = data
-            self.totalProducible = decoded.totalProducible
-            self.specialSymbolCount = decoded.specialSymbolCount
-            self.groups = decoded.groups
-            self.allEntries = decoded.allEntries
-            self.nfdSearchRanges = decoded.nfdSearchRanges
-            self.canonicalKeys = decoded.canonicalKeys
+            self.totalProducible = h.totalProducible
+            self.specialSymbolCount = h.specialSymbolCount
+            self.groupCount = h.groupCount
+            self.entryCount = h.entryCount
+            self.sectionCount = h.sectionCount
+            self.subsectionCount = h.subsectionCount
+            self.subsectionEntryCount = h.subsectionEntryCount
+            self.groupTableStart = h.groupTableStart
+            self.sectionTableStart = h.sectionTableStart
+            self.subsectionTableStart = h.subsectionTableStart
+            self.entryTableStart = h.entryTableStart
+            self.subsectionEntryTableStart = h.subsectionEntryTableStart
+            self.stringPoolOffset = h.stringPoolOffset
+            self.stringPoolByteCount = h.stringPoolByteCount
+            self.searchPoolOffset = h.searchPoolOffset
+            self.searchPoolByteCount = h.searchPoolByteCount
+        }
+
+        // MARK: - O(1) Zero-Copy Random Access
+
+        package func groupName(at index: Int) -> String {
+            guard index >= 0 && index < groupCount else { return "" }
+            return data.withUnsafeBytes { raw in
+                let rec = groupTableStart + index * EmojiBinaryCatalog.groupRecordBytes
+                let off = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec, as: UInt32.self)))
+                let len = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 4, as: UInt32.self)))
+                return decodeString(raw: raw, offset: off, length: len) ?? ""
+            }
+        }
+
+        package func groupEntryRange(at index: Int) -> Range<Int> {
+            guard index >= 0 && index < groupCount else { return 0..<0 }
+            return data.withUnsafeBytes { raw in
+                let rec = groupTableStart + index * EmojiBinaryCatalog.groupRecordBytes
+                let start = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 8, as: UInt32.self)))
+                let count = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 12, as: UInt32.self)))
+                guard start >= 0, count >= 0, start + count <= entryCount else { return 0..<0 }
+                return start..<(start + count)
+            }
+        }
+
+        package func entry(at index: Int) -> EmojiEntry? {
+            guard index >= 0 && index < entryCount else { return nil }
+            return data.withUnsafeBytes { raw in
+                decodeEntry(raw: raw, index: index)
+            }
+        }
+
+        package var allEntries: [EmojiEntry] {
+            if let existing = cache.withLock({ $0.allEntries }) {
+                return existing
+            }
+            let built = materializeAllEntries()
+            return cache.withLock { state in
+                if let existing = state.allEntries { return existing }
+                state.allEntries = built
+                return built
+            }
+        }
+
+        package var groups: [EmojiGroup] {
+            if let existing = cache.withLock({ $0.groups }) {
+                return existing
+            }
+            let entries = allEntries
+            let built = materializeGroups(allEntries: entries)
+            return cache.withLock { state in
+                if let existing = state.groups { return existing }
+                state.groups = built
+                return built
+            }
         }
 
         package func search(normalizedQuery trimmed: String, limit: Int) -> EmojiSearchResult {
@@ -404,21 +381,26 @@ public enum EmojiBinaryCatalog {
                     }
                     var matches: [EmojiEntry] = []
                     var seen = Set<String>()
-                    matches.reserveCapacity(min(limit, allEntries.count))
+                    matches.reserveCapacity(min(limit, 64))
                     let needleBase = needleBytes.baseAddress
                     let needleCount = needleBytes.count
 
-                    for index in allEntries.indices {
+                    for i in 0..<entryCount {
+                        let rec = entryTableStart + i * EmojiBinaryCatalog.entryRecordBytes
                         if canFilter && needleCount > 0 {
-                            let span = nfdSearchRanges[index]
-                            if span.length < needleCount { continue }
-                            if memmem(base.advanced(by: span.offset), span.length, needleBase, needleCount) == nil {
+                            let nfdOff = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 24, as: UInt32.self)))
+                            let nfdLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 28, as: UInt32.self)))
+                            if nfdLen < needleCount || nfdOff + nfdLen > searchPoolByteCount { continue }
+                            if memmem(base.advanced(by: searchPoolOffset + nfdOff), nfdLen, needleBase, needleCount) == nil {
                                 continue
                             }
                         }
-                        let entry = allEntries[index]
-                        guard entry.matches(normalized: trimmed),
-                              seen.insert(canonicalKeys[index]).inserted else { continue }
+                        guard let entry = decodeEntry(raw: raw, index: i),
+                              entry.matches(normalized: trimmed) else { continue }
+                        let canonOff = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 32, as: UInt32.self)))
+                        let canonLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 36, as: UInt32.self)))
+                        let canonKey = decodeString(raw: raw, offset: canonOff, length: canonLen) ?? entry.base
+                        guard seen.insert(canonKey).inserted else { continue }
                         guard matches.count < limit else {
                             return EmojiSearchResult(entries: matches, isTruncated: true)
                         }
@@ -426,6 +408,110 @@ public enum EmojiBinaryCatalog {
                     }
                     return EmojiSearchResult(entries: matches, isTruncated: false)
                 }
+            }
+        }
+
+        private func decodeString(raw: UnsafeRawBufferPointer, offset: Int, length: Int) -> String? {
+            guard let base = raw.baseAddress,
+                  offset >= 0, length >= 0,
+                  offset <= stringPoolByteCount,
+                  length <= stringPoolByteCount - offset else {
+                return nil
+            }
+            if length == 0 { return "" }
+            let ptr = base.advanced(by: stringPoolOffset + offset).assumingMemoryBound(to: UInt8.self)
+            return String(decoding: UnsafeBufferPointer(start: ptr, count: length), as: UTF8.self)
+        }
+
+        private func decodeEntry(raw: UnsafeRawBufferPointer, index: Int) -> EmojiEntry? {
+            let rec = entryTableStart + index * EmojiBinaryCatalog.entryRecordBytes
+            let bOff = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec, as: UInt32.self)))
+            let bLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 4, as: UInt32.self)))
+            let nOff = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 8, as: UInt32.self)))
+            let nLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 12, as: UInt32.self)))
+            let sOff = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 16, as: UInt32.self)))
+            let sLen = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 20, as: UInt32.self)))
+            let flags = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rec + 40, as: UInt32.self))
+            guard let baseStr = decodeString(raw: raw, offset: bOff, length: bLen),
+                  let nameStr = decodeString(raw: raw, offset: nOff, length: nLen),
+                  let searchStr = decodeString(raw: raw, offset: sOff, length: sLen) else {
+                return nil
+            }
+            return EmojiEntry(base: baseStr, name: nameStr, skinToneCapable: (flags & 1) != 0, searchText: searchStr)
+        }
+
+        private func materializeAllEntries() -> [EmojiEntry] {
+            data.withUnsafeBytes { raw in
+                var list: [EmojiEntry] = []
+                list.reserveCapacity(entryCount)
+                for i in 0..<entryCount {
+                    if let entry = decodeEntry(raw: raw, index: i) {
+                        list.append(entry)
+                    }
+                }
+                return list
+            }
+        }
+
+        private func materializeGroups(allEntries: [EmojiEntry]) -> [EmojiGroup] {
+            data.withUnsafeBytes { raw in
+                func readU32(_ off: Int) -> Int {
+                    Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: off, as: UInt32.self)))
+                }
+
+                var subEntries: [EmojiEntry] = []
+                subEntries.reserveCapacity(subsectionEntryCount)
+                for i in 0..<subsectionEntryCount {
+                    let rec = subsectionEntryTableStart + i * EmojiBinaryCatalog.subsectionEntryRecordBytes
+                    guard let b = decodeString(raw: raw, offset: readU32(rec), length: readU32(rec + 4)),
+                          let n = decodeString(raw: raw, offset: readU32(rec + 8), length: readU32(rec + 12)),
+                          let s = decodeString(raw: raw, offset: readU32(rec + 16), length: readU32(rec + 20)) else {
+                        continue
+                    }
+                    let flags = readU32(rec + 24)
+                    subEntries.append(EmojiEntry(base: b, name: n, skinToneCapable: (flags & 1) != 0, searchText: s))
+                }
+
+                var subsections: [EmojiSubsection] = []
+                subsections.reserveCapacity(subsectionCount)
+                for i in 0..<subsectionCount {
+                    let rec = subsectionTableStart + i * EmojiBinaryCatalog.subsectionRecordBytes
+                    let name = decodeString(raw: raw, offset: readU32(rec), length: readU32(rec + 4)) ?? ""
+                    let start = readU32(rec + 8)
+                    let count = readU32(rec + 12)
+                    let slice = (start >= 0 && count >= 0 && start + count <= subEntries.count)
+                        ? Array(subEntries[start..<(start + count)]) : []
+                    subsections.append(EmojiSubsection(name: name, entries: slice))
+                }
+
+                var sections: [EmojiSection] = []
+                sections.reserveCapacity(sectionCount)
+                for i in 0..<sectionCount {
+                    let rec = sectionTableStart + i * EmojiBinaryCatalog.sectionRecordBytes
+                    let name = decodeString(raw: raw, offset: readU32(rec), length: readU32(rec + 4)) ?? ""
+                    let start = readU32(rec + 8)
+                    let count = readU32(rec + 12)
+                    let slice = (start >= 0 && count >= 0 && start + count <= subsections.count)
+                        ? Array(subsections[start..<(start + count)]) : []
+                    sections.append(EmojiSection(name: name, subsections: slice))
+                }
+
+                var groups: [EmojiGroup] = []
+                groups.reserveCapacity(groupCount)
+                for i in 0..<groupCount {
+                    let rec = groupTableStart + i * EmojiBinaryCatalog.groupRecordBytes
+                    let name = decodeString(raw: raw, offset: readU32(rec), length: readU32(rec + 4)) ?? ""
+                    let eStart = readU32(rec + 8)
+                    let eCount = readU32(rec + 12)
+                    let sStart = readU32(rec + 16)
+                    let sCount = readU32(rec + 20)
+                    let eSlice = (eStart >= 0 && eCount >= 0 && eStart + eCount <= allEntries.count)
+                        ? Array(allEntries[eStart..<(eStart + eCount)]) : []
+                    let sSlice = (sCount > 0 && sStart >= 0 && sStart + sCount <= sections.count)
+                        ? Array(sections[sStart..<(sStart + sCount)]) : []
+                    groups.append(EmojiGroup(name: name, entries: eSlice, sections: sSlice))
+                }
+                return groups
             }
         }
     }

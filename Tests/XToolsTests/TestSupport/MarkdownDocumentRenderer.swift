@@ -1,24 +1,14 @@
-import cmark_gfm
-import cmark_gfm_extensions
 import Foundation
 @testable import XTools
 
 extension Array where Element == MarkdownBlock {
     func renderPlainText() -> String {
-        let result = makeDocument { document in
-            guard let buffer = cmark_render_plaintext(document, CMARK_OPT_DEFAULT, 0) else { return "" }
-            defer { cmark_get_default_mem_allocator().pointee.free(buffer) }
-            return String(cString: buffer)
-        } ?? ""
-        return result.hasSuffix("\n") ? String(result.dropLast()) : result
+        let joined = map { $0.renderPlainText() }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return joined.hasSuffix("\n") ? String(joined.dropLast()) : joined
     }
 
     func renderHTML() -> String {
-        makeDocument { document in
-            guard let buffer = cmark_render_html(document, CMARK_OPT_DEFAULT, nil) else { return "" }
-            defer { cmark_get_default_mem_allocator().pointee.free(buffer) }
-            return String(cString: buffer)
-        } ?? ""
+        map { $0.renderHTML() }.joined()
     }
 
     func renderFirstTextBlockAttributedString() -> AttributedString? {
@@ -35,200 +25,140 @@ extension Array where Element == MarkdownBlock {
             result += inline.renderAttributedString(styleSet: .plain)
         }
     }
-
-    private func makeDocument<ResultType>(
-        body: (UnsafeMutablePointer<cmark_node>) throws -> ResultType
-    ) rethrows -> ResultType? {
-        cmark_gfm_core_extensions_ensure_registered()
-        guard let document = cmark_node_new(CMARK_NODE_DOCUMENT) else { return nil }
-        compactMap(UnsafeNode.make).forEach { cmark_node_append_child(document, $0) }
-
-        defer { cmark_node_free(document) }
-        return try body(document)
-    }
 }
 
-private typealias UnsafeNode = UnsafeMutablePointer<cmark_node>
+private func escapeHTMLText(_ text: String) -> String {
+    text
+        .replacingOccurrences(of: "&", with: "&amp;")
+        .replacingOccurrences(of: "<", with: "&lt;")
+        .replacingOccurrences(of: ">", with: "&gt;")
+}
 
-private extension UnsafeNode {
-    static func make(_ block: MarkdownBlock) -> UnsafeNode? {
-        switch block {
+private func escapeHTMLAttr(_ text: String) -> String {
+    escapeHTMLText(text).replacingOccurrences(of: "\"", with: "&quot;")
+}
+
+private extension MarkdownBlock {
+    func renderPlainText() -> String {
+        switch self {
         case .blockquote(let children):
-            guard let node = cmark_node_new(CMARK_NODE_BLOCK_QUOTE) else { return nil }
-            children.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .bulletedList(let isTight, let items):
-            guard let node = cmark_node_new(CMARK_NODE_LIST) else { return nil }
-            cmark_node_set_list_type(node, CMARK_BULLET_LIST)
-            cmark_node_set_list_tight(node, isTight ? 1 : 0)
-            items.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .numberedList(let isTight, let start, let items):
-            guard let node = cmark_node_new(CMARK_NODE_LIST) else { return nil }
-            cmark_node_set_list_type(node, CMARK_ORDERED_LIST)
-            cmark_node_set_list_tight(node, isTight ? 1 : 0)
-            cmark_node_set_list_start(node, Int32(start))
-            items.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .taskList(let isTight, let items):
-            guard let node = cmark_node_new(CMARK_NODE_LIST) else { return nil }
-            cmark_node_set_list_type(node, CMARK_BULLET_LIST)
-            cmark_node_set_list_tight(node, isTight ? 1 : 0)
-            items.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .codeBlock(let fenceInfo, let content):
-            guard let node = cmark_node_new(CMARK_NODE_CODE_BLOCK) else { return nil }
-            if let fenceInfo {
-                cmark_node_set_fence_info(node, fenceInfo)
-            }
-            cmark_node_set_literal(node, content)
-            return node
-        case .htmlBlock(let content):
-            guard let node = cmark_node_new(CMARK_NODE_HTML_BLOCK) else { return nil }
-            cmark_node_set_literal(node, content)
-            return node
-        case .paragraph(let content):
-            guard let node = cmark_node_new(CMARK_NODE_PARAGRAPH) else { return nil }
-            content.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .heading(let level, let content):
-            guard let node = cmark_node_new(CMARK_NODE_HEADING) else { return nil }
-            cmark_node_set_heading_level(node, Int32(level))
-            content.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .table(let columnAlignments, let rows):
-            guard let table = cmark_find_syntax_extension("table"),
-                let node = cmark_node_new_with_ext(ExtensionNodeTypes.shared.CMARK_NODE_TABLE, table)
-            else {
-                return nil
-            }
-            cmark_gfm_extensions_set_table_columns(node, UInt16(columnAlignments.count))
-            var alignments = columnAlignments.map { $0.rawValue.asciiValue! }
-            cmark_gfm_extensions_set_table_alignments(node, UInt16(columnAlignments.count), &alignments)
-            rows.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            if let header = cmark_node_first_child(node) {
-                cmark_gfm_extensions_set_table_row_is_header(header, 1)
-            }
-            return node
+            return children.map { $0.renderPlainText() }.joined(separator: "\n")
+        case .bulletedList(_, let items), .numberedList(_, _, let items):
+            return items.map { $0.children.map { $0.renderPlainText() }.joined(separator: "\n") }.joined(separator: "\n")
+        case .taskList(_, let items):
+            return items.map { $0.children.map { $0.renderPlainText() }.joined(separator: "\n") }.joined(separator: "\n")
+        case .codeBlock(_, let content):
+            return content
+        case .htmlBlock:
+            return ""
+        case .paragraph(let content), .heading(_, let content):
+            return content.renderPlainTextDeep()
+        case .table(_, let rows):
+            return rows.map { $0.cells.map { $0.content.renderPlainTextDeep() }.joined(separator: "\t") }.joined(separator: "\n")
         case .thematicBreak:
-            guard let node = cmark_node_new(CMARK_NODE_THEMATIC_BREAK) else { return nil }
-            return node
+            return ""
         }
     }
 
-    static func make(_ item: MarkdownListItem) -> UnsafeNode? {
-        guard let node = cmark_node_new(CMARK_NODE_ITEM) else { return nil }
-        item.children.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-        return node
-    }
-
-    static func make(_ item: MarkdownTaskListItem) -> UnsafeNode? {
-        guard let tasklist = cmark_find_syntax_extension("tasklist"),
-            let node = cmark_node_new_with_ext(CMARK_NODE_ITEM, tasklist)
-        else {
-            return nil
-        }
-        cmark_gfm_extensions_set_tasklist_item_checked(node, item.isCompleted)
-        item.children.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-        return node
-    }
-
-    static func make(_ tableRow: MarkdownTableRow) -> UnsafeNode? {
-        guard let table = cmark_find_syntax_extension("table"),
-            let node = cmark_node_new_with_ext(ExtensionNodeTypes.shared.CMARK_NODE_TABLE_ROW, table)
-        else {
-            return nil
-        }
-        tableRow.cells.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-        return node
-    }
-
-    static func make(_ tableCell: MarkdownTableCell) -> UnsafeNode? {
-        guard let table = cmark_find_syntax_extension("table"),
-            let node = cmark_node_new_with_ext(ExtensionNodeTypes.shared.CMARK_NODE_TABLE_CELL, table)
-        else {
-            return nil
-        }
-        cmark_gfm_extensions_set_table_cell_colspan(node, 1)
-        cmark_gfm_extensions_set_table_cell_rowspan(node, 1)
-        tableCell.content.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-        return node
-    }
-
-    static func make(_ inline: MarkdownInline) -> UnsafeNode? {
-        switch inline {
-        case .text(let content):
-            guard let node = cmark_node_new(CMARK_NODE_TEXT) else { return nil }
-            cmark_node_set_literal(node, content)
-            return node
-        case .softBreak:
-            return cmark_node_new(CMARK_NODE_SOFTBREAK)
-        case .lineBreak:
-            return cmark_node_new(CMARK_NODE_LINEBREAK)
-        case .code(let content):
-            guard let node = cmark_node_new(CMARK_NODE_CODE) else { return nil }
-            cmark_node_set_literal(node, content)
-            return node
-        case .html(let content):
-            guard let node = cmark_node_new(CMARK_NODE_HTML_INLINE) else { return nil }
-            cmark_node_set_literal(node, content)
-            return node
-        case .emphasis(let children):
-            guard let node = cmark_node_new(CMARK_NODE_EMPH) else { return nil }
-            children.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .strong(let children):
-            guard let node = cmark_node_new(CMARK_NODE_STRONG) else { return nil }
-            children.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .strikethrough(let children):
-            guard let strikethrough = cmark_find_syntax_extension("strikethrough"),
-                let node = cmark_node_new_with_ext(
-                    ExtensionNodeTypes.shared.CMARK_NODE_STRIKETHROUGH, strikethrough)
-            else {
-                return nil
+    func renderHTML() -> String {
+        switch self {
+        case .blockquote(let children):
+            return "<blockquote>\n\(children.map { $0.renderHTML() }.joined())</blockquote>\n"
+        case .bulletedList(let tight, let items):
+            let body = items.map { item -> String in
+                let inner = tight ? renderTightListItem(item.children) : item.children.map { $0.renderHTML() }.joined()
+                return "<li>\(inner)</li>\n"
+            }.joined()
+            return "<ul>\n\(body)</ul>\n"
+        case .numberedList(let tight, let start, let items):
+            let startAttr = start == 1 ? "" : " start=\"\(start)\""
+            let body = items.map { item -> String in
+                let inner = tight ? renderTightListItem(item.children) : item.children.map { $0.renderHTML() }.joined()
+                return "<li>\(inner)</li>\n"
+            }.joined()
+            return "<ol\(startAttr)>\n\(body)</ol>\n"
+        case .taskList(let tight, let items):
+            let body = items.map { item -> String in
+                let check = item.isCompleted ? " checked=\"\"" : ""
+                let inner = tight ? renderTightListItem(item.children) : item.children.map { $0.renderHTML() }.joined()
+                return "<li><input type=\"checkbox\" disabled=\"\"\(check) /> \(inner)</li>\n"
+            }.joined()
+            return "<ul>\n\(body)</ul>\n"
+        case .codeBlock(let fenceInfo, let content):
+            let lang = fenceInfo?.split(whereSeparator: \.isWhitespace).first.map(String.init)
+            let cls = (lang?.isEmpty == false) ? " class=\"language-\(escapeHTMLAttr(lang!))\"" : ""
+            return "<pre><code\(cls)>\(escapeHTMLText(content))</code></pre>\n"
+        case .htmlBlock:
+            return "<!-- raw HTML omitted -->\n"
+        case .paragraph(let content):
+            return "<p>\(content.renderHTML())</p>\n"
+        case .heading(let level, let content):
+            return "<h\(level)>\(content.renderHTML())</h\(level)>\n"
+        case .table(let alignments, let rows):
+            guard let head = rows.first else { return "" }
+            func alignAttr(_ idx: Int) -> String {
+                guard alignments.indices.contains(idx) else { return "" }
+                switch alignments[idx] {
+                case .left: return " align=\"left\""
+                case .center: return " align=\"center\""
+                case .right: return " align=\"right\""
+                case .none: return ""
+                }
             }
-            children.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .link(let destination, let children):
-            guard let node = cmark_node_new(CMARK_NODE_LINK) else { return nil }
-            cmark_node_set_url(node, destination)
-            children.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
-        case .image(let source, let children):
-            guard let node = cmark_node_new(CMARK_NODE_IMAGE) else { return nil }
-            cmark_node_set_url(node, source)
-            children.compactMap(UnsafeNode.make).forEach { cmark_node_append_child(node, $0) }
-            return node
+            let ths = head.cells.enumerated().map { idx, c in "<th\(alignAttr(idx))>\(c.content.renderHTML())</th>\n" }.joined()
+            var out = "<table>\n<thead>\n<tr>\n\(ths)</tr>\n</thead>\n"
+            let bodyRows = rows.dropFirst()
+            if !bodyRows.isEmpty {
+                out += "<tbody>\n"
+                for row in bodyRows {
+                    let tds = row.cells.enumerated().map { idx, c in "<td\(alignAttr(idx))>\(c.content.renderHTML())</td>\n" }.joined()
+                    out += "<tr>\n\(tds)</tr>\n"
+                }
+                out += "</tbody>\n"
+            }
+            out += "</table>\n"
+            return out
+        case .thematicBreak:
+            return "<hr />\n"
         }
     }
 }
 
-private struct ExtensionNodeTypes: @unchecked Sendable {
-    let CMARK_NODE_TABLE: cmark_node_type
-    let CMARK_NODE_TABLE_ROW: cmark_node_type
-    let CMARK_NODE_TABLE_CELL: cmark_node_type
-    let CMARK_NODE_STRIKETHROUGH: cmark_node_type
+private func renderTightListItem(_ blocks: [MarkdownBlock]) -> String {
+    if blocks.count == 1, case .paragraph(let inlines) = blocks[0] {
+        return inlines.renderHTML()
+    }
+    return blocks.map { $0.renderHTML() }.joined()
+}
 
-    static let shared = ExtensionNodeTypes()
-
-    private init() {
-        func findNodeType(_ name: String, in handle: UnsafeMutableRawPointer!) -> cmark_node_type? {
-            guard let symbol = dlsym(handle, name) else {
-                return nil
+private extension Array where Element == MarkdownInline {
+    func renderHTML() -> String {
+        map { inline -> String in
+            switch inline {
+            case .text(let s): return escapeHTMLText(s)
+            case .softBreak: return "\n"
+            case .lineBreak: return "<br />\n"
+            case .code(let s): return "<code>\(escapeHTMLText(s))</code>"
+            case .html: return "<!-- raw HTML omitted -->"
+            case .emphasis(let c): return "<em>\(c.renderHTML())</em>"
+            case .strong(let c): return "<strong>\(c.renderHTML())</strong>"
+            case .strikethrough(let c): return "<del>\(c.renderHTML())</del>"
+            case .link(let dest, let c): return "<a href=\"\(escapeHTMLAttr(dest))\">\(c.renderHTML())</a>"
+            case .image(let src, let c): return "<img src=\"\(escapeHTMLAttr(src))\" alt=\"\(escapeHTMLAttr(c.renderPlainTextDeep()))\" />"
             }
-            return symbol.assumingMemoryBound(to: cmark_node_type.self).pointee
-        }
+        }.joined()
+    }
 
-        let handle = dlopen(nil, RTLD_LAZY)
-
-        self.CMARK_NODE_TABLE = findNodeType("CMARK_NODE_TABLE", in: handle) ?? CMARK_NODE_NONE
-        self.CMARK_NODE_TABLE_ROW = findNodeType("CMARK_NODE_TABLE_ROW", in: handle) ?? CMARK_NODE_NONE
-        self.CMARK_NODE_TABLE_CELL =
-            findNodeType("CMARK_NODE_TABLE_CELL", in: handle) ?? CMARK_NODE_NONE
-        self.CMARK_NODE_STRIKETHROUGH =
-            findNodeType("CMARK_NODE_STRIKETHROUGH", in: handle) ?? CMARK_NODE_NONE
-
-        dlclose(handle)
+    func renderPlainTextDeep() -> String {
+        map { inline -> String in
+            switch inline {
+            case .text(let s), .code(let s): return s
+            case .html: return ""
+            case .softBreak: return "\n"
+            case .lineBreak: return "\n"
+            case .emphasis(let c), .strong(let c), .strikethrough(let c), .link(_, let c), .image(_, let c):
+                return c.renderPlainTextDeep()
+            }
+        }.joined()
     }
 }

@@ -192,16 +192,31 @@ final class ImageUploadPanel: IndexDropZone {
         needsLayout = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        path.setLineDash([6, 5], count: 2, phase: 0)
-        ToolPalette.strongBorder.setStroke()
-        path.stroke()
+    private lazy var dashedBorderLayer: CAShapeLayer = {
+        let shape = CAShapeLayer()
+        shape.fillColor = nil
+        shape.lineDashPattern = [6, 5]
+        shape.lineWidth = 1
+        layer?.addSublayer(shape)
+        return shape
+    }()
+
+    override func updateLayer() {
+        super.updateLayer()
+        var strokeCG: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            strokeCG = ToolPalette.strongBorder.cgColor
+        }
+        dashedBorderLayer.strokeColor = strokeCG
     }
 
     override func layout() {
         super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dashedBorderLayer.frame = bounds
+        dashedBorderLayer.path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: radius, cornerHeight: radius, transform: nil)
+        CATransaction.commit()
         let w = bounds.width
         let y = max(diagnosticHeight, bounds.midY - (button.isHidden ? 35 : note.isHidden ? 72 : 90))
         status.frame = CGRect(x: 0, y: y, width: w, height: button.isHidden ? 70 : 100)

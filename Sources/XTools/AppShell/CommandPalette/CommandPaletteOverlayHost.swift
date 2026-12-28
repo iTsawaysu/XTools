@@ -4,6 +4,7 @@ final class CommandPaletteOverlayView: NSView {
     private var palette: CommandPaletteView?
     private var shownSession: Int?
     override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -84,9 +85,17 @@ final class CommandPaletteOverlayView: NSView {
                                       y: bounds.midY - palette.frame.height / 2))
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        ToolPalette.scrim.setFill()
-        dirtyRect.fill()
+    override func updateLayer() {
+        var bg: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            bg = ToolPalette.scrim.cgColor
+        }
+        layer?.backgroundColor = bg
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

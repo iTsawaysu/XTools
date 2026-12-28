@@ -17,7 +17,7 @@ enum SQLToken: Equatable {
 
 struct SQLPositionedToken: Equatable {
     let token: SQLToken
-    let sourceIndex: String.Index
+    let sourceByteOffset: Int
 }
 
 struct SQLLexer {
@@ -110,17 +110,15 @@ struct SQLLexer {
                 continue
             }
 
-            let startIndex = stringIndex(at: startPos)
-
             if b == 0x27 || b == 0x22 || b == 0x60 {
                 let usesBackslashEscapes = b != 0x27 || !followsUnicodeEscapeKeyword(tokens)
                 let literal = try readQuoted(until: b, usesBackslashEscapes: usesBackslashEscapes)
-                tokens.append(SQLPositionedToken(token: .stringLiteral(literal), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .stringLiteral(literal), sourceByteOffset: startPos))
             } else if b == 0x24, try startsDollarQuotedLiteral() {
                 throw SQLFormatting.ValidationError.unsupportedDialectLiteral(
                     SQLFormatting.diagnostic(
                         input: input,
-                        sourceIndex: startIndex,
+                        sourceIndex: stringIndex(at: startPos),
                         message: "暂不支持 PostgreSQL dollar-quoted 字符串",
                         suggestion: "改用普通单引号字符串后再格式化；本工具暂不解析 $$...$$ 或 $tag$...$tag$ 形式的字符串。"
                     )
@@ -128,29 +126,29 @@ struct SQLLexer {
             } else if b == 0x24, let next = peekByte(offset: 1), isASCIIDigit(next) {
                 pos += 2
                 while pos < count && isASCIIDigit(bytes[pos]) { pos += 1 }
-                tokens.append(SQLPositionedToken(token: .word(sliceString(startPos, pos)), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .word(sliceString(startPos, pos)), sourceByteOffset: startPos))
             } else if b == 0x3A, let next = peekByte(offset: 1), isASCIIIdentStart(next) {
                 pos += 2
                 while pos < count && isASCIIIdentCont(bytes[pos]) { pos += 1 }
-                tokens.append(SQLPositionedToken(token: .word(sliceString(startPos, pos)), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .word(sliceString(startPos, pos)), sourceByteOffset: startPos))
             } else if b == 0x5B {
-                tokens.append(SQLPositionedToken(token: .stringLiteral(try readBracketIdentifier()), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .stringLiteral(try readBracketIdentifier()), sourceByteOffset: startPos))
             } else if b == 0x2D, peekByte(offset: 1) == 0x2D {
-                tokens.append(SQLPositionedToken(token: .comment(try readLineComment()), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .comment(try readLineComment()), sourceByteOffset: startPos))
             } else if b == 0x2F, peekByte(offset: 1) == 0x2A {
-                tokens.append(SQLPositionedToken(token: .comment(try readBlockComment()), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .comment(try readBlockComment()), sourceByteOffset: startPos))
             } else if let (prefixLen, quote) = quotedLiteralPrefix() {
                 pos += prefixLen
                 let prefix = sliceString(startPos, pos)
                 let literal = try readQuoted(until: quote, usesBackslashEscapes: prefixLen == 1)
-                tokens.append(SQLPositionedToken(token: .stringLiteral(prefix + literal), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .stringLiteral(prefix + literal), sourceByteOffset: startPos))
             } else if isASCIIAlpha(b) || b == 0x5F || startsAtPrefixedWord()
                         || (b >= 0x80 && decodeScalar(at: pos).map({ Character($0.scalar).isLetter }) == true) {
-                tokens.append(SQLPositionedToken(token: .word(try readWord()), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .word(try readWord()), sourceByteOffset: startPos))
             } else if isASCIIDigit(b) {
-                tokens.append(SQLPositionedToken(token: .number(try readNumber()), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .number(try readNumber()), sourceByteOffset: startPos))
             } else {
-                tokens.append(SQLPositionedToken(token: .symbol(try readSymbol()), sourceIndex: startIndex))
+                tokens.append(SQLPositionedToken(token: .symbol(try readSymbol()), sourceByteOffset: startPos))
             }
         }
 
@@ -556,7 +554,21 @@ struct SQLLexer {
         }
         if f < 0x80, (peekByte(offset: 1).map { $0 < 0x80 } ?? true) {
             pos += 1
-            return String(Unicode.Scalar(f))
+            switch f {
+            case 0x28: return "("
+            case 0x29: return ")"
+            case 0x2C: return ","
+            case 0x3B: return ";"
+            case 0x2E: return "."
+            case 0x3D: return "="
+            case 0x2B: return "+"
+            case 0x2D: return "-"
+            case 0x2A: return "*"
+            case 0x2F: return "/"
+            case 0x3C: return "<"
+            case 0x3E: return ">"
+            default: return String(Unicode.Scalar(f))
+            }
         }
 
         let idx = stringIndex(at: pos)

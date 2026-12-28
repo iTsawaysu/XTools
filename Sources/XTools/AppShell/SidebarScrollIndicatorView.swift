@@ -94,10 +94,19 @@ final class SidebarScrollIndicatorView: NSView {
         }
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
     func updateColors() {
+        var knobColor: CGColor = ToolTheme.ScrollbarNSColor.sidebarKnob.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            knobColor = ToolTheme.ScrollbarNSColor.sidebarKnob.cgColor
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        knobLayer.backgroundColor = ToolTheme.ScrollbarNSColor.sidebarKnob.cgColor
+        knobLayer.backgroundColor = knobColor
         CATransaction.commit()
     }
 

@@ -2,6 +2,7 @@ import Foundation
 
 public struct ExactUTF8Identity: Hashable, Comparable, Sendable {
     private let text: String
+    package var rawString: String { text }
 
     public init(_ text: String) {
         self.text = text

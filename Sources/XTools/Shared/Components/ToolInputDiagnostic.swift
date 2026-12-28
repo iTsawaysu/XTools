@@ -19,7 +19,7 @@ final class ToolInputDiagnostic: ToolSurface {
         stroke = .clear
         strokeWidth = 0
         radius = ToolMetrics.CornerRadius.field
-        icon.image = NSImage(systemSymbolName: ToolFeedbackTone.error.systemImage, accessibilityDescription: nil)
+        icon.image = LucideIconRenderer.templateImage(symbol: ToolFeedbackTone.error.systemImage, pointSize: ToolMetrics.IconSize.small)
         icon.contentTintColor = ToolPalette.error
         icon.setAccessibilityElement(false)
         detail.setActionLabel("查看诊断详情")

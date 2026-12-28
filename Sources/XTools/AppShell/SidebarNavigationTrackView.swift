@@ -404,10 +404,19 @@ final class SidebarSelectionIndicatorView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
     func updateColors() {
+        var fillColor: CGColor = ToolTheme.SelectionNSColor.fill.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            fillColor = ToolTheme.SelectionNSColor.fill.cgColor
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        pillLayer.backgroundColor = ToolTheme.SelectionNSColor.fill.cgColor
+        pillLayer.backgroundColor = fillColor
         CATransaction.commit()
     }
 

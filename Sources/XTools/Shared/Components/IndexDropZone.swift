@@ -5,7 +5,26 @@ class IndexDropZone: ToolDiagnosticPanelContent {
     var acceptsDrops = true {
         didSet { if !acceptsDrops { targeted = false } }
     }
-    private var targeted = false { didSet { needsDisplay = true } }
+    private var restingFill: NSColor = .clear
+    private var restingStroke: NSColor = .clear
+    private var restingStrokeWidth: CGFloat = 0
+    private var targeted = false {
+        didSet {
+            guard targeted != oldValue else { return }
+            if targeted {
+                restingFill = fill
+                restingStroke = stroke
+                restingStrokeWidth = strokeWidth
+                fill = ToolPalette.selectionFill
+                stroke = ToolPalette.focusRing
+                strokeWidth = ToolMetrics.BorderWidth.focus
+            } else {
+                fill = restingFill
+                stroke = restingStroke
+                strokeWidth = restingStrokeWidth
+            }
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -44,16 +63,5 @@ class IndexDropZone: ToolDiagnosticPanelContent {
             forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
         ) as? [URL], !urls.isEmpty else { return false }
         return onFiles?(urls) ?? false
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard targeted else { return }
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
-        ToolPalette.selectionFill.setFill()
-        path.fill()
-        ToolPalette.focusRing.setStroke()
-        path.lineWidth = ToolMetrics.BorderWidth.focus
-        path.stroke()
     }
 }

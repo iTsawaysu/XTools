@@ -60,16 +60,17 @@ final class ColorPageController: ToolPageController {
 }
 
 private final class ColorSwatch: ToolSurface {
+    override var wantsUpdateLayer: Bool { false }
     var color = NSColor.controlBackgroundColor { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
         let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         path.addClip()
         IndexSliderTrack.checkerboard(in: bounds)
         color.setFill()
         path.fill()
         ToolPalette.border.setStroke()
+        path.lineWidth = 0.5
         path.stroke()
     }
 }
@@ -252,7 +253,7 @@ private final class ColorResults: ToolSurface {
     private lazy var toggle: ToolActionButton = ToolActionButton("更多颜色空间", symbol: "chevron.right", style: .quiet) { [weak self] in
         guard let self else { return }
         expanded.toggle()
-        toggle.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        toggle.image = LucideIconRenderer.templateImage(symbol: expanded ? "chevron.down" : "chevron.right", pointSize: 11)
         toggle.setAccessibilityExpanded(expanded)
         owner?.view.needsLayout = true
     }

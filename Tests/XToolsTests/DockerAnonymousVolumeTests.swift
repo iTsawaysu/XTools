@@ -1,5 +1,4 @@
 import Testing
-import Yams
 @testable import XToolsCore
 
 struct DockerAnonymousVolumeTests {
@@ -104,7 +103,7 @@ struct DockerAnonymousVolumeTests {
     }
 
     private func parsedMounts(in yaml: String) throws -> ([[String: Any]], [String], [String: Any]) {
-        let root = try #require(try Yams.load(yaml: yaml) as? [String: Any])
+        let root = try #require(try TestYAMLHelper.load(yaml: yaml) as? [String: Any])
         let services = try #require(root["services"] as? [String: Any])
         let service = try #require(services["alpine"] as? [String: Any] ?? services["app"] as? [String: Any])
         let items = try #require(service["volumes"] as? [Any])

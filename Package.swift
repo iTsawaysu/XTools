@@ -9,35 +9,35 @@ let package = Package(
     products: [
         .executable(name: "XTools", targets: ["XTools"])
     ],
-    dependencies: [
-        .package(url: "https://github.com/jpsim/Yams.git", from: "5.1.3"),
-        .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0")
-    ],
+    dependencies: [],
     targets: [
+        .target(
+            name: "CXToolsCore",
+            path: "Sources/CXToolsCore"
+        ),
         .target(name: "EmojiModel"),
         .target(
             name: "XToolsCore",
             dependencies: [
                 "EmojiModel",
-                .product(name: "Yams", package: "Yams")
-            ],
-            resources: [
-                .process("Resources")
+                "CXToolsCore"
             ],
             linkerSettings: [
-                .linkedLibrary("icucore")
+                .linkedLibrary("icucore"),
+                .unsafeFlags(["-LCoreRust/lib", "-lxtools_core_rs"])
             ],
             plugins: ["CompileEmoji"]
         ),
         .executableTarget(
             name: "XTools",
             dependencies: [
-                "XToolsCore",
-                .product(name: "cmark-gfm", package: "swift-cmark"),
-                .product(name: "cmark-gfm-extensions", package: "swift-cmark")
+                "XToolsCore"
             ],
             resources: [
                 .process("Resources")
+            ],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-dead_strip"])
             ]
         ),
         .executableTarget(
@@ -57,9 +57,7 @@ let package = Package(
         .testTarget(
             name: "XToolsTests",
             dependencies: [
-                "XToolsCore", "XTools", "EmojiCatalogCompiler",
-                .product(name: "cmark-gfm", package: "swift-cmark"),
-                .product(name: "cmark-gfm-extensions", package: "swift-cmark")
+                "XToolsCore", "XTools", "EmojiCatalogCompiler"
             ],
             path: "Tests/XToolsTests",
             resources: [

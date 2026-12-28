@@ -95,8 +95,7 @@ final class ToolToastCard: ToolSurface {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         let icon = NSImageView(frame: NSRect(x: 12, y: 11, width: 16, height: 16))
-        icon.image = NSImage(systemSymbolName: message.tone.systemImage, accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.medium, weight: .semibold)
+        icon.image = LucideIconRenderer.templateImage(symbol: message.tone.systemImage, pointSize: ToolMetrics.IconSize.medium)
         icon.contentTintColor = message.tone.nativeTint
         icon.setAccessibilityElement(false)
         addSubview(icon)
@@ -117,11 +116,26 @@ final class ToolToastCard: ToolSurface {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let radius = ToolMetrics.CornerRadius.modal
-        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
-        ToolPalette.popoverBackground.setFill()
-        path.fill()
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        var bg: CGColor?
+        var border: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            bg = ToolPalette.popoverBackground.cgColor
+            border = ToolPalette.border.cgColor
+        }
+        layer.backgroundColor = bg
+        layer.borderColor = border
+        layer.borderWidth = ToolMetrics.BorderWidth.hairline
+        layer.cornerRadius = ToolMetrics.CornerRadius.modal
+        layer.cornerCurve = .continuous
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     override func mouseEntered(with event: NSEvent) { center?.pauseDismissal(for: message.id) }

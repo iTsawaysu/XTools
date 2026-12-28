@@ -160,7 +160,7 @@ final class RegexPageController: ToolPageController {
     required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
-        let page = ToolPageView("正则测试", subtitle: "使用 ICU 引擎实时测试正则并高亮匹配。", semantic: .regexResultWorkspace)
+        let page = ToolPageView("正则测试", subtitle: "实时测试正则表达式并高亮匹配与捕获组。", semantic: .regexResultWorkspace)
         let actions = ToolButtonStrip()
         actions.addSubview(preset)
         actions.addSubview(clear)
@@ -171,6 +171,12 @@ final class RegexPageController: ToolPageController {
         page.addSection(pair)
         view = page
         panel.matches.onSelect = { [weak self] index in self?.selectMatch(index) }
+        panel.onSelectPreset = { [weak self] preset in
+            guard let self, entryGeneration > 0 else { return }
+            endComposition()
+            workspace.applyPreset(preset)
+            settleContent(pattern)
+        }
         workspace.objectWillChange.merge(with: execution.objectWillChange)
             .sink { [weak self] in self?.scheduleRefresh() }.store(in: &observations)
         updateInteraction()

@@ -27,11 +27,11 @@ struct MainWindowControllerTests {
             window.setContentSize(size)
             window.layoutIfNeeded()
             let sidebar = try #require(root.subviews.compactMap { $0 as? SidebarView }.first)
-            #expect(sidebar.frame.width == 220)
+            #expect(sidebar.frame.width == 236)
             #expect(root.detail.frame.minX == sidebar.frame.maxX)
             #expect(root.detail.frame.maxX == root.bounds.width)
             #expect(root.detail.frame == root.convert(window.contentLayoutRect, from: nil)
-                .intersection(NSRect(x: 220, y: 0, width: size.width - 220, height: size.height)))
+                .intersection(NSRect(x: 236, y: 0, width: size.width - 236, height: size.height)))
             for tool in tools {
                 let start = ContinuousClock.now
                 try #require(controller.navigation.selectTool(tool.id))

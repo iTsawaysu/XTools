@@ -24,6 +24,10 @@ dist/
 *.hmap
 /build-verify/
 
+# Rust core build artifacts
+CoreRust/target/
+CoreRust/lib/
+
 # Python
 __pycache__/
 *.py[cod]

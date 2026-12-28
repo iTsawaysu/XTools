@@ -23,7 +23,7 @@ final class IndexCodeViewerSurface: ToolSurface {
     private var previewCount: Int?
     private var limited = false
     private let footer = ToolSurface()
-    private let glass = NSVisualEffectView()
+    private let glass = ToolSurface()
     var reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
         didSet {
             glass.isHidden = reduceTransparency
@@ -107,9 +107,8 @@ final class IndexCodeViewerSurface: ToolSurface {
         }
         glass.isHidden = reduceTransparency
         footer.fill = reduceTransparency ? ToolPalette.editorBackground : .clear
-        glass.blendingMode = .withinWindow
-        glass.material = .underWindowBackground
-        glass.state = .active
+        glass.fill = ToolPalette.editorBackground.withAlphaComponent(0.92)
+        glass.strokeWidth = 0
         glass.setAccessibilityElement(false)
         rule.fill = ToolPalette.border
         rule.strokeWidth = 0
@@ -170,16 +169,16 @@ final class IndexCodeViewerSurface: ToolSurface {
         let message = previewCount.map { "预览前 \($0) 个字符；选择与查找仅限预览" }
             ?? "部分内容已简化着色；仍可选择和复制全文"
         let content = NSMutableAttributedString()
-        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.small, weight: .medium)
-            .applying(.init(paletteColors: [ToolPalette.textSecondary]))
-        if let icon = NSImage(systemSymbolName: preview ? "eye" : "paintpalette", accessibilityDescription: nil)?
-            .withSymbolConfiguration(config) {
-            let attachment = NSTextAttachment()
-            attachment.image = icon
-            attachment.bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: icon.size)
-            content.append(NSAttributedString(attachment: attachment))
-            content.append(NSAttributedString(string: "  "))
-        }
+        let icon = LucideIconRenderer.tintedImage(
+            symbol: preview ? "eye" : "paintpalette",
+            pointSize: ToolMetrics.IconSize.small,
+            color: ToolPalette.textSecondary
+        )
+        let attachment = NSTextAttachment()
+        attachment.image = icon
+        attachment.bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: icon.size)
+        content.append(NSAttributedString(attachment: attachment))
+        content.append(NSAttributedString(string: "  "))
         content.append(NSAttributedString(string: message, attributes: [
             .font: ToolFonts.caption(), .foregroundColor: ToolPalette.textSecondary
         ]))

@@ -1,13 +1,11 @@
 import AppKit
 
-final class CommandPaletteRow: NSButton {
-    private struct SymbolCacheKey: Hashable {
-        let name: String
-        let active: Bool
-        let appearance: NSAppearance.Name
-        let highContrast: Bool
-    }
+private final class PaletteLayerButtonCell: NSButtonCell {
+    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {}
+}
 
+final class CommandPaletteRow: NSButton {
     private struct DisplaySignature: Equatable {
         let text: String
         let subtitle: String?
@@ -22,24 +20,24 @@ final class CommandPaletteRow: NSButton {
         return paragraph
     }()
 
-    private static let returnGlyphAttributes: [NSAttributedString.Key: Any] = [
-        .font: ToolFonts.caption(), .foregroundColor: ToolPalette.textTertiary
-    ]
-
-    private static var configuredSymbolCache: [SymbolCacheKey: NSImage] = [:]
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override class var cellClass: AnyClass? {
+        get { PaletteLayerButtonCell.self }
+        set {}
+    }
 
     let reveal = CommandPaletteRevealView()
     private weak var palette: CommandPaletteView?
     private(set) var item: CommandPaletteRowProjection
-    private var heading = NSAttributedString(string: "")
-    private var headingHeight: CGFloat = 0
-    private var detail: NSAttributedString?
-    private var detailHeight: CGFloat = 0
-    private var systemImageName = ""
     private var displaySignature: DisplaySignature?
     private var active = false
     private var keyboard = false
-    override var isFlipped: Bool { true }
+
+    private let iconView = LucideIconView(size: ToolMetrics.IconSize.tool)
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(labelWithString: "")
+    private let railLayer = CALayer()
 
     init(_ item: CommandPaletteRowProjection, palette: CommandPaletteView) {
         self.item = item
@@ -48,13 +46,29 @@ final class CommandPaletteRow: NSButton {
         isBordered = false
         title = ""
         focusRingType = .none
+        wantsLayer = true
         target = self
         action = #selector(activate)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityIdentifier("command-palette." + item.id)
+
         reveal.setAccessibilityElement(false)
+        iconView.setAccessibilityElement(false)
+        titleLabel.setAccessibilityElement(false)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        detailLabel.setAccessibilityElement(false)
+        detailLabel.lineBreakMode = .byTruncatingTail
+        detailLabel.maximumNumberOfLines = 1
+        railLayer.cornerRadius = 1.5
+        railLayer.isHidden = true
+        layer?.addSublayer(railLayer)
+
         addSubview(reveal)
+        addSubview(iconView)
+        addSubview(titleLabel)
+        addSubview(detailLabel)
         CommandPaletteTrace.count(.revealMake, session: palette.session)
     }
 
@@ -99,20 +113,23 @@ final class CommandPaletteRow: NSButton {
         )
         if displaySignature != signature {
             displaySignature = signature
-            systemImageName = systemImage
-            heading = Self.highlighted(text, ranges: titleNSRanges,
-                                       font: ToolFonts.bodyLarge, color: ToolPalette.textPrimary)
-            headingHeight = heading.size().height
+            iconView.symbolName = systemImage
+            titleLabel.attributedStringValue = Self.highlighted(
+                text, ranges: titleNSRanges,
+                font: ToolFonts.bodyLarge, color: ToolPalette.textPrimary
+            )
             if let subtitle {
-                let attributedDetail = Self.highlighted(subtitle, ranges: subtitleNSRanges,
-                                                        font: ToolFonts.caption(), color: ToolPalette.textTertiary)
-                detail = attributedDetail
-                detailHeight = attributedDetail.size().height
+                detailLabel.attributedStringValue = Self.highlighted(
+                    subtitle, ranges: subtitleNSRanges,
+                    font: ToolFonts.caption(), color: ToolPalette.textTertiary
+                )
+                detailLabel.isHidden = false
             } else {
-                detail = nil
-                detailHeight = 0
+                detailLabel.stringValue = ""
+                detailLabel.isHidden = true
             }
             setAccessibilityLabel([text, subtitle].compactMap { $0 }.joined(separator: "、"))
+            needsLayout = true
             needsDisplay = true
         }
 
@@ -146,64 +163,44 @@ final class CommandPaletteRow: NSButton {
         needsDisplay = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        if active {
-            CommandPaletteSelectionHighlight.draw(in: bounds, keyboard: keyboard)
+    override func layout() {
+        super.layout()
+        reveal.frame = bounds.insetBy(dx: 0, dy: 1)
+        let side: CGFloat = 16
+        iconView.frame = NSRect(x: 12, y: bounds.midY - side / 2, width: side, height: side)
+        let th = ceil(titleLabel.toolFittingSize.height)
+        let dh = detailLabel.isHidden ? 0 : ceil(detailLabel.toolFittingSize.height)
+        let totalH = th + (dh > 0 ? dh + 1 : 0)
+        let textX: CGFloat = 38
+        let textW = max(0, bounds.width - textX - 14)
+        titleLabel.frame = NSRect(x: textX, y: bounds.midY - totalH / 2, width: textW, height: th)
+        if !detailLabel.isHidden {
+            detailLabel.frame = NSRect(x: textX, y: titleLabel.frame.maxY + 1, width: textW, height: dh)
         }
-        if isHighlighted {
-            let radius = ToolMetrics.CornerRadius.field
-            ToolPalette.hoverFill.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        }
-
-        let box = NSRect(x: 10, y: bounds.midY - 10, width: 20, height: 20)
-        if let image = Self.configuredSymbol(named: systemImageName, active: active, appearance: effectiveAppearance.name) {
-            let scale = min(1, 18 / max(1, image.size.width), 18 / max(1, image.size.height))
-            let width = image.size.width * scale
-            let height = image.size.height * scale
-            let target = NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
-            image.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        }
-
-        let height = headingHeight
-        let detailsHeight = detail != nil ? detailHeight + 1 : 0
-        var line = NSRect(x: box.maxX + 10, y: bounds.midY - (height + detailsHeight) / 2,
-                          width: max(0, bounds.width - box.maxX - 24), height: height)
-        heading.draw(in: line)
-        if let detail {
-            line.origin.y = line.maxY + 1
-            line.size.height = detailHeight
-            detail.draw(in: line)
-        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        railLayer.frame = CGRect(x: 2, y: bounds.midY - 8, width: 2.5, height: 16)
+        CATransaction.commit()
     }
 
-    private static func configuredSymbol(
-        named name: String,
-        active: Bool,
-        appearance: NSAppearance.Name
-    ) -> NSImage? {
-        guard !name.isEmpty else { return nil }
-        let key = SymbolCacheKey(
-            name: name,
-            active: active,
-            appearance: appearance,
-            highContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        )
-        if let cached = configuredSymbolCache[key] {
-            return cached
+    override func updateLayer() {
+        guard let layer else { return }
+        var bg: CGColor?
+        var rail: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isHighlighted {
+                bg = ToolPalette.activeFill.cgColor
+            } else if active {
+                bg = ToolPalette.selectionFill.cgColor
+            }
+            rail = ToolPalette.accent.cgColor
         }
-        let ink = active ? ToolPalette.textPrimary : ToolPalette.textSecondary
-        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.tool, weight: .regular)
-            .applying(.init(paletteColors: [ink]))
-        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(config) else {
-            return nil
-        }
-        if configuredSymbolCache.count > 256 {
-            configuredSymbolCache.removeAll(keepingCapacity: true)
-        }
-        configuredSymbolCache[key] = image
-        return image
+        layer.backgroundColor = bg
+        layer.cornerRadius = ToolMetrics.CornerRadius.field
+        layer.cornerCurve = .continuous
+        railLayer.isHidden = !active
+        railLayer.backgroundColor = rail
+        iconView.tintColor = active ? ToolPalette.accent : ToolPalette.textSecondary
     }
 
     private static func highlighted(
@@ -224,24 +221,69 @@ final class CommandPaletteRow: NSButton {
 }
 
 final class CommandPaletteHintsBar: ToolSurface {
+    private let browseKey = AppKitKeycapView("↑↓")
+    private let browseLabel = NSTextField.toolLabel("浏览", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
+    private let returnKey = AppKitKeycapView("↩")
+    private let returnText = NSTextField.toolLabel("跳转", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
+    private let escKey = AppKitKeycapView("ESC")
+    private let escLabel = NSTextField.toolLabel("关闭", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
+
     var returnLabel = "跳转" {
         didSet {
+            returnText.stringValue = returnLabel
             setAccessibilityLabel("↑↓ 浏览，↩ \(returnLabel)，esc 关闭")
-            needsDisplay = true
+            needsLayout = true
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let labels: [NSAttributedString.Key: Any] = [.font: ToolFonts.caption(), .foregroundColor: ToolPalette.textTertiary]
-        var x: CGFloat = 14
-        for (key, title) in [("↑↓", "浏览"), ("↩", returnLabel), ("esc", "关闭")] {
-            let width = ceil((AppKitKeycap.spacedLabel(key) as NSString).size(withAttributes: [.font: ToolFonts.keycap]).width) + 14
-            let size = (title as NSString).size(withAttributes: labels)
-            if key == "esc" { x = bounds.maxX - 14 - width - 5 - size.width }
-            AppKitKeycap.draw(key, in: NSRect(x: x, y: 7.5, width: width, height: 18))
-            x += width + 5
-            (title as NSString).draw(at: NSPoint(x: x, y: bounds.midY - size.height / 2), withAttributes: labels)
-            x += size.width + 12
+    private let topBorder = CALayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        layer?.addSublayer(topBorder)
+        for view in [browseKey as NSView, browseLabel, returnKey, returnText, escKey, escLabel] {
+            view.setAccessibilityElement(false)
+            addSubview(view)
         }
+        setAccessibilityLabel("↑↓ 浏览，↩ \(returnLabel)，esc 关闭")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func updateLayer() {
+        super.updateLayer()
+        var borderCG: CGColor = ToolPalette.border.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            borderCG = ToolPalette.border.cgColor
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        topBorder.backgroundColor = borderCG
+        CATransaction.commit()
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        topBorder.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0.5)
+        CATransaction.commit()
+        var x: CGFloat = 14
+        let mid = bounds.midY
+        for (key, lbl) in [(browseKey, browseLabel), (returnKey, returnText)] {
+            let ks = key.intrinsicContentSize
+            key.frame = NSRect(x: x, y: mid - ks.height / 2, width: ks.width, height: ks.height)
+            x = key.frame.maxX + 6
+            let ls = lbl.toolFittingSize
+            lbl.frame = NSRect(x: x, y: mid - ls.height / 2, width: ls.width, height: ls.height)
+            x = lbl.frame.maxX + 14
+        }
+        let escLabelSize = escLabel.toolFittingSize
+        let escKeySize = escKey.intrinsicContentSize
+        escLabel.frame = NSRect(x: bounds.maxX - 14 - escLabelSize.width, y: mid - escLabelSize.height / 2,
+                                width: escLabelSize.width, height: escLabelSize.height)
+        escKey.frame = NSRect(x: escLabel.frame.minX - 6 - escKeySize.width, y: mid - escKeySize.height / 2,
+                              width: escKeySize.width, height: escKeySize.height)
     }
 }

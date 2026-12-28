@@ -206,21 +206,24 @@ private final class JSONFormatOptions: NSPopUpButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: ToolMetrics.CornerRadius.control,
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: ToolMetrics.CornerRadius.control,
                                  yRadius: ToolMetrics.CornerRadius.control)
         ((isHighlighted || hovering) && isEnabled ? ToolPalette.activeFill : ToolPalette.utilityBackground).setFill()
         shape.fill()
+        ToolPalette.border.setStroke()
+        shape.lineWidth = 0.5
+        shape.stroke()
         let title = item(at: 0)?.title ?? "处理选项"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font ?? ToolFonts.buttonSmall, .foregroundColor: isEnabled ? ToolPalette.textPrimary : ToolPalette.textTertiary
         ]
         let size = (title as NSString).size(withAttributes: attributes)
         (title as NSString).draw(at: NSPoint(x: 10, y: (bounds.height - size.height) / 2), withAttributes: attributes)
-        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.micro, weight: .semibold)
-            .applying(.init(paletteColors: [ToolPalette.textSecondary]))
-        NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(config)?
-            .draw(in: NSRect(x: bounds.width - 18, y: bounds.midY - 3.5, width: 10, height: 7),
-                  from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        LucideIconRenderer.draw(
+            symbol: "chevron.down",
+            in: NSRect(x: bounds.width - 18, y: bounds.midY - 5, width: 10, height: 10),
+            color: ToolPalette.textSecondary
+        )
     }
 
     func refresh() {

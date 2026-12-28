@@ -105,7 +105,7 @@ final class IndexDiagnosticBanner: ToolSurface {
         fill = tone.nativeSoftFill
         self.tone = tone
         updateBorder()
-        icon.image = NSImage(systemSymbolName: tone.systemImage, accessibilityDescription: nil)
+        icon.image = LucideIconRenderer.templateImage(symbol: tone.systemImage, pointSize: ToolMetrics.IconSize.small)
         icon.contentTintColor = tone.nativeTint
         line.stringValue = diagnostic?.line.map { "行 \($0)" } ?? ""
         line.textColor = tone.nativeTint

@@ -13,8 +13,8 @@ enum SidebarMetrics {
     static let expandedRowHeight: CGFloat = 32
     static let interRowSpacing: CGFloat = 1
     static let iconSize: CGFloat = 16
-    static let toolRowHorizontalPadding: CGFloat = 9
-    static let toolRowHierarchyIndent: CGFloat = 16
+    static let toolRowHorizontalPadding: CGFloat = 8
+    static let toolRowHierarchyIndent: CGFloat = 10
     static let rowCornerRadius: CGFloat = ToolMetrics.CornerRadius.control
     static let searchSurfaceHeight: CGFloat = 32
     static let searchContentSpacing: CGFloat = 8

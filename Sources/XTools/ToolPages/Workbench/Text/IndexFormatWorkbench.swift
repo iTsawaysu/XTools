@@ -89,6 +89,7 @@ final class IndexFormatWorkbench: ToolHubContent {
         fill = ToolPalette.panelBackground
         stroke = .clear
         strokeWidth = 0
+        restingHairline = ToolPalette.border
         inputTitle.title.stringValue = "输入"
         outputTitle.title.stringValue = "输出"
         editor.textView.setAccessibilityLabel("输入")
@@ -261,14 +262,20 @@ final class IndexFormatWorkbench: ToolHubContent {
             view.frame = NSRect(origin: NSPoint(x: x, y: (row - size.height) / 2), size: size)
         }
         var right = bounds.width - inset
-        for case let view? in [primary, save, copy, clear] as [NSView?] {
+        for case let view? in [primary, save, copy] as [NSView?] {
             right -= view.intrinsicContentSize.width
             place(view, at: right)
             right -= 6
         }
+        // Place Clear button on the Input header side with crisp breathing room before Output
+        let clearW = clear.intrinsicContentSize.width
+        let inputRight = editor.frame.maxX
+        let clearX = max(inset, inputRight - clearW - 4)
+        place(clear, at: clearX)
+
         let controlWidth = leadingControls.reduce(CGFloat.zero) { $0 + $1.intrinsicContentSize.width + 6 }
         place(inputTitle, at: inset)
-        inputTitle.isHidden = inputTitle.frame.maxX + controlWidth > outputSurface.frame.minX
+        inputTitle.isHidden = inputTitle.frame.maxX + controlWidth + 6 > clearX
         var x = inputTitle.isHidden ? inset : inputTitle.frame.maxX + 6
         for control in leadingControls {
             place(control, at: x)
@@ -276,7 +283,7 @@ final class IndexFormatWorkbench: ToolHubContent {
         }
         let messageWidth = status.isHidden ? 0 : min(160, status.intrinsicContentSize.width + (running ? 20 : 0))
         let available = right - (outputControl.map { $0.intrinsicContentSize.width + 6 } ?? 0) - messageWidth
-        x = max(x, min(outputSurface.frame.minX, available - outputTitle.intrinsicContentSize.width - 6))
+        x = max(outputSurface.frame.minX, min(outputSurface.frame.minX, available - outputTitle.intrinsicContentSize.width - 6))
         place(outputTitle, at: x)
         outputTitle.isHidden = outputTitle.frame.maxX > available
         if !outputTitle.isHidden { x = outputTitle.frame.maxX + 6 }

@@ -1,5 +1,4 @@
 import Foundation
-import Yams
 
 public enum YAMLPrettifier {
     public enum ValidationError: Error, LocalizedError, Equatable, Sendable {
@@ -30,9 +29,39 @@ public enum YAMLPrettifier {
         }
     }
 
-    static func parsingDiagnostic(from error: Error, input: String) -> FormatDiagnostic? {
-        guard let yamlError = error as? YamlError else { return nil }
-        return diagnostic(from: yamlError, input: input)
+    struct YAMLMark {
+        let line: Int
+        let column: Int
+    }
+
+    private struct RustYAMLErrorPayload: Decodable {
+        let line: Int?
+        let col: Int?
+        let msg: String?
+    }
+
+    static func diagnosticFromRustPayload(_ payload: String, input: String) -> FormatDiagnostic {
+        if let data = payload.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode(RustYAMLErrorPayload.self, from: data) {
+            let line = max(1, decoded.line ?? 1)
+            let column = max(1, decoded.col ?? 1)
+            let problem = decoded.msg ?? "YAML 语法错误"
+            let mark = YAMLMark(line: line, column: column)
+            let syntaxMessage = yamlSyntaxMessage(problem, context: nil, yaml: input, mark: mark)
+            return FormatDiagnostic(
+                formatName: "YAML",
+                message: syntaxMessage,
+                input: input,
+                line: line,
+                column: column,
+                suggestion: suggestion(forSyntaxMessage: syntaxMessage)
+            )
+        }
+        return FormatDiagnostic(
+            formatName: "YAML",
+            message: "YAML 语法错误",
+            suggestion: genericYAMLSuggestion
+        )
     }
 
     public static func validate(_ input: String) throws {
@@ -45,25 +74,24 @@ public enum YAMLPrettifier {
             return preflight
         }
 
-        do {
-            _ = try Yams.compose(yaml: input)
-            try StructuredTextExecution.checkCancellation()
-            return preflight
-        } catch is CancellationError {
+        let res = RustCoreBridge.yamlValidate(
+            input,
+            checkExpansion: false,
+            maxKeyBytes: YAMLProcessingPreflight.maximumKeyBytes,
+            maxOutputBytes: StructuredTextExecution.outputByteLimit,
+            indent: indent
+        )
+        if res.code == -1 {
             throw CancellationError()
-        } catch let error as StructuredTextResourceError {
-            throw error
-        } catch let yamlError as YamlError {
-            throw ValidationError.invalidSyntax(diagnostic(from: yamlError, input: input))
-        } catch {
-            throw ValidationError.invalidSyntax(
-                FormatDiagnostic(
-                    formatName: "YAML",
-                    message: "YAML 语法错误",
-                    suggestion: genericYAMLSuggestion
-                )
-            )
         }
+        if res.code == 4 {
+            throw StructuredTextResourceError(format: "YAML", reason: res.text.isEmpty ? "嵌套或别名引用深度超过 64 层处理上限" : res.text)
+        }
+        try StructuredTextExecution.checkCancellation()
+        guard res.code == 0 else {
+            throw ValidationError.invalidSyntax(diagnosticFromRustPayload(res.text, input: input))
+        }
+        return preflight
     }
 
     public struct Options: Equatable, Sendable {
@@ -89,80 +117,72 @@ public enum YAMLPrettifier {
         }
 
         let hasStructuralComment = try containsStructuralComment(in: input)
-        switch try FastYAMLFormatter.formatValidatedIfEligible(
-            input,
-            indent: options.indent,
-            sortKeys: options.sortKeys,
-            hasStructuralComment: hasStructuralComment
-        ) {
-        case .formatted(let formatted):
-            return formatted
-        case .preserveComments(let hasAnchorsOrAliases):
-            if options.sortKeys {
-                if hasStructuralComment {
-                    throw ValidationError.unsupportedCommentPreservingSort(
-                        FormatDiagnostic(
-                            formatName: "YAML",
-                            message: "当前无法在保留注释的同时对键排序",
-                            suggestion: "关闭键排序后重试。"
-                        )
-                    )
-                }
-                if hasAnchorsOrAliases {
-                    throw ValidationError.unsupportedAnchorPreservingSort(
-                        FormatDiagnostic(
-                            formatName: "YAML",
-                            message: "当前无法在保留锚点与别名的同时对键排序",
-                            suggestion: "关闭键排序后重试。"
-                        )
-                    )
-                }
-            }
-            return try formatPreservingComments(input, indentWidth: options.indent)
-        case .fallback:
-            break
-        }
 
-        let preflight = try YAMLProcessingPreflight.inspect(input, indent: options.indent)
-
-        let nodes: [Node]
-        do {
-            let parser = try Yams.Parser(yaml: input)
-            var collected: [Node] = []
-            while let node = try parser.nextRoot() {
-                try StructuredTextExecution.checkCancellation()
-                collected.append(node)
+        // Single-pass fast path when no structural comments: Rust parses, checks depth/anchors/syntax, and formats ONCE!
+        if !hasStructuralComment {
+            let res = RustCoreBridge.yamlFormat(
+                input,
+                indent: max(0, options.indent),
+                sortKeys: options.sortKeys,
+                allowMultiDoc: false,
+                maxKeyBytes: YAMLProcessingPreflight.maximumKeyBytes,
+                maxOutputBytes: StructuredTextExecution.outputByteLimit
+            )
+            if res.code == -1 { throw CancellationError() }
+            if res.code == 4 {
+                throw StructuredTextResourceError(format: "YAML", reason: res.text.isEmpty ? "嵌套或别名引用深度超过 64 层处理上限" : res.text)
             }
-            try StructuredTextExecution.checkCancellation()
-            if collected.count > 1 {
-                throw ValidationError.invalidSyntax(
+            if res.code == 3 {
+                throw ValidationError.unsupportedAnchorPreservingSort(
                     FormatDiagnostic(
                         formatName: "YAML",
-                        message: "只允许包含一个 YAML 文档",
-                        suggestion: "删除多余的 --- 分隔符，只保留一个文档。"
+                        message: "当前无法在保留锚点与别名的同时对键排序",
+                        suggestion: "关闭键排序后重试。"
                     )
                 )
             }
-            nodes = collected
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as StructuredTextResourceError {
-            throw error
-        } catch let error as ValidationError {
-            throw error
-        } catch let yamlError as YamlError {
-            throw ValidationError.invalidSyntax(diagnostic(from: yamlError, input: input))
-        } catch {
-            throw ValidationError.invalidSyntax(
+            if res.code == 5 {
+                // Has anchors/aliases with sortKeys == false -> preserve original anchor names cleanly
+                return try formatPreservingComments(input, indentWidth: options.indent)
+            }
+            guard res.code == 0 else {
+                throw ValidationError.invalidSyntax(diagnosticFromRustPayload(res.text, input: input))
+            }
+            try StructuredTextExecution.checkCancellation()
+            var dumped = res.text
+            while dumped.hasSuffix("\n") { dumped.removeLast() }
+            var output = StructuredTextOutput(format: "YAML")
+            try output.append(dumped)
+            return output.text
+        }
+
+        // Comment-preserving path: validate ONCE via Rust, then preserve comments cleanly
+        let validation = RustCoreBridge.yamlValidateData(
+            input,
+            checkExpansion: false,
+            maxKeyBytes: YAMLProcessingPreflight.maximumKeyBytes,
+            maxOutputBytes: StructuredTextExecution.outputByteLimit,
+            indent: options.indent
+        )
+        if validation.code == -1 { throw CancellationError() }
+        if validation.code == 4 {
+            let reason = String(decoding: validation.data, as: UTF8.self)
+            throw StructuredTextResourceError(format: "YAML", reason: reason.isEmpty ? "嵌套或别名引用深度超过 64 层处理上限" : reason)
+        }
+        guard validation.code == 0 else {
+            let payload = String(decoding: validation.data, as: UTF8.self)
+            throw ValidationError.invalidSyntax(diagnosticFromRustPayload(payload, input: input))
+        }
+        if options.sortKeys {
+            throw ValidationError.unsupportedCommentPreservingSort(
                 FormatDiagnostic(
                     formatName: "YAML",
-                    message: "YAML 语法错误",
-                    suggestion: genericYAMLSuggestion
+                    message: "当前无法在保留注释的同时对键排序",
+                    suggestion: "关闭键排序后重试。"
                 )
             )
         }
-
-        return try format(input, options: options, preflight: preflight, preparsedNodes: nodes)
+        return try formatPreservingComments(input, indentWidth: options.indent)
     }
 
     public static func format(_ input: String, options: Options) throws -> String {
@@ -170,7 +190,7 @@ public enum YAMLPrettifier {
         return try format(input, options: options, preflight: preflight)
     }
 
-    private static func format(_ input: String, options: Options, preflight: YAMLProcessingPreflight.Summary, preparsedNodes: [Node]? = nil) throws -> String {
+    private static func format(_ input: String, options: Options, preflight: YAMLProcessingPreflight.Summary) throws -> String {
         try StructuredTextExecution.validateIndent(options.indent, format: "YAML")
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return ""
@@ -210,21 +230,34 @@ public enum YAMLPrettifier {
         guard preflight.outputUpperBound <= StructuredTextExecution.outputByteLimit else {
             throw StructuredTextResourceError(format: "YAML", reason: "预计序列化结果超过处理容量上限")
         }
-        let nodes: [Node]
-        if let preparsedNodes {
-            nodes = preparsedNodes
-        } else {
-            let parser = try Yams.Parser(yaml: input)
-            var collected: [Node] = []
-            while let node = try parser.nextRoot() {
-                try StructuredTextExecution.checkCancellation()
-                collected.append(node)
-            }
-            nodes = collected
+        let res = RustCoreBridge.yamlFormat(
+            input,
+            indent: max(0, options.indent),
+            sortKeys: options.sortKeys,
+            allowMultiDoc: true,
+            maxKeyBytes: YAMLProcessingPreflight.maximumKeyBytes,
+            maxOutputBytes: StructuredTextExecution.outputByteLimit
+        )
+        if res.code == -1 {
+            throw CancellationError()
+        }
+        if res.code == 4 {
+            throw StructuredTextResourceError(format: "YAML", reason: res.text.isEmpty ? "预计序列化结果超过处理容量上限" : res.text)
+        }
+        if res.code == 3 {
+            throw ValidationError.unsupportedAnchorPreservingSort(
+                FormatDiagnostic(
+                    formatName: "YAML",
+                    message: "当前无法在保留锚点与别名的同时对键排序",
+                    suggestion: "关闭键排序后重试。"
+                )
+            )
+        }
+        guard res.code == 0 else {
+            throw ValidationError.invalidSyntax(diagnosticFromRustPayload(res.text, input: input))
         }
         try StructuredTextExecution.checkCancellation()
-        var dumped = try serialize(nodes: nodes, indent: max(0, options.indent), sortKeys: options.sortKeys)
-        try StructuredTextExecution.checkCancellation()
+        var dumped = res.text
         while dumped.hasSuffix("\n") {
             dumped.removeLast()
         }
@@ -779,114 +812,26 @@ public enum YAMLPrettifier {
         return width
     }
 
-    private static func diagnostic(from error: YamlError, input: String) -> FormatDiagnostic {
-        switch error {
-        case let .reader(problem, offset, _, yaml):
-            let readerSuggestion = suggestion(forReaderMessage: yamlReaderMessage(problem))
-            if let offset,
-               let index = yaml.index(yaml.startIndex, offsetBy: offset, limitedBy: yaml.endIndex) {
-                return FormatDiagnostic(
-                    formatName: "YAML",
-                    message: yamlReaderMessage(problem),
-                    input: yaml,
-                    index: index,
-                    suggestion: readerSuggestion
-                )
-            }
-
-            return FormatDiagnostic(
-                formatName: "YAML",
-                message: yamlReaderMessage(problem),
-                suggestion: readerSuggestion
-            )
-
-        case let .scanner(context, problem, mark, yaml),
-             let .parser(context, problem, mark, yaml),
-             let .composer(context, problem, mark, yaml):
-            let syntaxMessage = yamlSyntaxMessage(problem, context: context?.text, yaml: yaml, mark: mark)
-            return FormatDiagnostic(
-                formatName: "YAML",
-                message: syntaxMessage,
-                input: yaml,
-                line: mark.line,
-                column: mark.column,
-                suggestion: suggestion(forSyntaxMessage: syntaxMessage)
-            )
-
-        case let .duplicatedKeysInMapping(duplicates, yaml):
-            if let mark = duplicates.values.lazy.flatMap({ $0.compactMap(\.mark) }).first {
-                return FormatDiagnostic(
-                    formatName: "YAML",
-                    message: "映射中存在重复键",
-                    input: yaml,
-                    line: mark.line,
-                    column: mark.column,
-                    suggestion: "删除重复键，或把同名配置合并到同一个键下。"
-                )
-            }
-
-            return FormatDiagnostic(
-                formatName: "YAML",
-                message: "映射中存在重复键",
-                suggestion: "删除重复键，或把同名配置合并到同一个键下。"
-            )
-
-        case .no:
-            return FormatDiagnostic(
-                formatName: "YAML",
-                message: "无效的 YAML",
-                suggestion: genericYAMLSuggestion
-            )
-        case .memory:
-            return FormatDiagnostic(
-                formatName: "YAML",
-                message: "解析 YAML 时内存不足",
-                suggestion: "缩小输入后重试。"
-            )
-        case let .writer(problem),
-             let .emitter(problem),
-             let .representer(problem):
-            return FormatDiagnostic(
-                formatName: "YAML",
-                message: yamlOutputMessage(problem),
-                suggestion: genericYAMLSuggestion
-            )
-        case .dataCouldNotBeDecoded:
-            return FormatDiagnostic(
-                formatName: "YAML",
-                message: "YAML 文本编码无法识别",
-                suggestion: "确认输入是 UTF-8 兼容文本。"
-            )
-        }
-    }
-
-    private static func yamlReaderMessage(_ problem: String) -> String {
-        let normalized = normalizedYAMLProblem(problem)
-
-        switch normalized {
-        case "invalid trailing UTF-8 octet":
-            return "YAML 文本包含无效的 UTF-8 字节"
-        case "unexpected low surrogate area":
-            return "YAML 文本包含孤立的低位代理字符"
-        case "expected low surrogate area":
-            return "YAML 文本中的 Unicode 代理对不完整"
-        default:
-            return "YAML 文本包含无法读取的字符"
-        }
-    }
-
-    private static func yamlSyntaxMessage(_ problem: String, context: String?, yaml: String, mark: Mark) -> String {
+    private static func yamlSyntaxMessage(_ problem: String, context: String?, yaml: String, mark: YAMLMark) -> String {
         let normalized = normalizedYAMLProblem(problem)
         let normalizedContext = normalizedYAMLProblem(context ?? "")
+        if problem == "只允许包含一个 YAML 文档" {
+            return problem
+        }
 
         switch normalized {
+        case "duplicate key":
+            return "映射中存在重复键"
         case "could not find expected ':'":
             return "键后缺少冒号"
-        case "did not find expected ',' or ']'":
+        case "did not find expected ',' or ']'",
+             "while parsing a flow sequence, expected ',' or ']'":
             return "流程列表缺少逗号或右方括号"
-        case "did not find expected ',' or '}'":
+        case "did not find expected ',' or '}'",
+             "while parsing a flow mapping, did not find expected ',' or '}'":
             return "流程映射缺少逗号或右花括号"
-        case "did not find expected key":
+        case "did not find expected key",
+             "while parsing a block mapping, did not find expected key":
             if hasIndentationMismatch(around: mark, in: yaml) {
                 return "缩进层级不一致"
             }
@@ -896,9 +841,11 @@ public enum YAMLPrettifier {
                 return "键后缺少冒号"
             }
             return "YAML 顶层文档结构不完整"
-        case "did not find expected '-' indicator":
+        case "did not find expected '-' indicator",
+             "while parsing a block collection, did not find expected '-' indicator":
             return "列表项缺少短横线标记"
-        case "did not find expected node content":
+        case "did not find expected node content",
+             "while parsing a node, did not find expected node content":
             return "缺少节点内容"
         case "mapping values are not allowed in this context":
             if isLikelyMissingMappingColon(around: mark, in: yaml) {
@@ -909,8 +856,19 @@ public enum YAMLPrettifier {
             }
             return "冒号出现在不允许的位置"
         case "found a tab character where an indentation space is expected",
-             "found a tab character that violates indentation":
+             "found a tab character that violates indentation",
+             "tabs disallowed within this context (block indentation)",
+             "tab cannot be used as indentation",
+             "a block scalar content cannot start with a tab",
+             "tabs disallowed in this context",
+             "while scanning a plain scalar, found a tab":
             return "缩进必须使用空格，不能使用制表符"
+        case "simple key expect ':'", "simple key expected":
+            return "键后缺少冒号"
+        case "invalid indentation":
+            return "缩进层级不一致"
+        case "unexpected eof":
+            return "YAML 内容在结构闭合前结束"
         case "found character that cannot start any token":
             if yamlScalar(at: mark, in: yaml) == "\t" {
                 return "缩进必须使用空格，不能使用制表符"
@@ -923,15 +881,18 @@ public enum YAMLPrettifier {
                 return "引号字符串没有闭合"
             }
             return "YAML 内容在结构闭合前结束"
-        case "found unknown escape character":
+        case "found unknown escape character",
+             "while parsing a quoted scalar, found unknown escape character":
             return "双引号字符串中包含不支持的转义字符"
-        case "did not find expected hexdecimal number":
+        case "did not find expected hexdecimal number",
+             "while parsing a quoted scalar, did not find expected hexadecimal number":
             return "Unicode 转义后缺少十六进制数字"
         case "found unexpected ':'":
             return "冒号出现在不允许的位置"
         case "found undefined tag handle":
             return "使用了未定义的标签句柄"
-        case "found undefined alias":
+        case "found undefined alias",
+             "while parsing node, found unknown anchor":
             return "引用了未定义的锚点别名"
         case "but found another document":
             return "只允许包含一个 YAML 文档"
@@ -1023,7 +984,7 @@ public enum YAMLPrettifier {
         problem.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func hasIndentationMismatch(around mark: Mark, in yaml: String) -> Bool {
+    private static func hasIndentationMismatch(around mark: YAMLMark, in yaml: String) -> Bool {
         let lines = yaml.components(separatedBy: .newlines)
         guard lines.indices.contains(mark.line - 1),
               let previous = previousSignificantLine(before: mark.line, in: lines) else {
@@ -1044,7 +1005,7 @@ public enum YAMLPrettifier {
             && ((try? firstMappingDelimiterIndex(in: currentTrimmed)) != nil || currentTrimmed.hasPrefix("- "))
     }
 
-    private static func hasDeeperIndentWithoutContainer(around mark: Mark, in yaml: String) -> Bool {
+    private static func hasDeeperIndentWithoutContainer(around mark: YAMLMark, in yaml: String) -> Bool {
         let lines = yaml.components(separatedBy: .newlines)
         guard lines.indices.contains(mark.line - 1),
               let previous = previousSignificantLine(before: mark.line, in: lines) else {
@@ -1071,7 +1032,7 @@ public enum YAMLPrettifier {
             && !currentTrimmed.hasPrefix("- ")
     }
 
-    private static func isLikelyMissingMappingColon(around mark: Mark, in yaml: String) -> Bool {
+    private static func isLikelyMissingMappingColon(around mark: YAMLMark, in yaml: String) -> Bool {
         let lines = yaml.components(separatedBy: .newlines)
         guard let previous = previousSignificantLine(before: mark.line, in: lines) else {
             return false
@@ -1107,7 +1068,7 @@ public enum YAMLPrettifier {
         return nil
     }
 
-    private static func yamlScalar(at mark: Mark, in yaml: String) -> Unicode.Scalar? {
+    private static func yamlScalar(at mark: YAMLMark, in yaml: String) -> Unicode.Scalar? {
         let lines = yaml.components(separatedBy: .newlines)
         guard lines.indices.contains(mark.line - 1) else { return nil }
 

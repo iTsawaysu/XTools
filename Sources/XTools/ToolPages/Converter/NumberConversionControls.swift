@@ -24,8 +24,8 @@ final class NumberConversionOptions: ToolSurface {
         }
         trayOriginX = x
         tray.fill = ToolPalette.segmentedTray
-        tray.stroke = .clear
-        tray.strokeWidth = 0
+        tray.stroke = ToolPalette.border
+        tray.strokeWidth = ToolMetrics.BorderWidth.hairline
         tray.radius = ToolMetrics.CornerRadius.field
         tray.setAccessibilityRole(.group)
         tray.setAccessibilityElement(true)
@@ -33,8 +33,8 @@ final class NumberConversionOptions: ToolSurface {
         addSubview(tray)
         cursor.radius = ToolMetrics.CornerRadius.nestedControl
         cursor.fill = ToolPalette.elevatedBackground
-        cursor.stroke = .clear
-        cursor.strokeWidth = 0
+        cursor.stroke = ToolPalette.border
+        cursor.strokeWidth = ToolMetrics.BorderWidth.hairline
         cursor.setAccessibilityElement(false)
         cursor.wantsLayer = true
         tray.addSubview(cursor)
@@ -48,12 +48,12 @@ final class NumberConversionOptions: ToolSurface {
         for (_, button) in segments { button.removeFromSuperview() }
         segments.removeAll(keepingCapacity: true)
         let itemHeight = compact ? ToolMetrics.ControlHeight.icon24 : ToolMetrics.ControlHeight.compact28
-        let widthAdjustment: CGFloat = compact ? 12 : 0
         var offset: CGFloat = 2
         for (id, title) in items {
             let button = ToolActionButton(title, style: .segment) { [action] in action(id) }
             button.setAccessibilityRole(.button)
             let size = button.intrinsicContentSize
+            let widthAdjustment: CGFloat = compact ? (title.count <= 1 ? 8 : 4) : 0
             button.frame = NSRect(x: offset, y: 2, width: max(28, size.width - widthAdjustment), height: itemHeight)
             offset = button.frame.maxX + 2
             tray.addSubview(button)

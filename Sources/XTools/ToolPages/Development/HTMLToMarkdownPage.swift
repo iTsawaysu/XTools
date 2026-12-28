@@ -140,7 +140,7 @@ private final class MarkdownURLBar: ToolSurface {
         fill = ToolPalette.editorBackground
         stroke = .clear
         strokeWidth = 0
-        icon.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
+        icon.image = LucideIconRenderer.templateImage(symbol: "link", pointSize: ToolMetrics.IconSize.small)
         icon.contentTintColor = ToolPalette.textTertiary
         icon.setAccessibilityElement(false)
         clear.setAccessibilityHelp("清空 URL (Esc)")

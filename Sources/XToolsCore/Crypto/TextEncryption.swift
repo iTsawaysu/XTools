@@ -136,7 +136,7 @@ public enum TextEncryptionService {
             return try decryptModern(ciphertext, password: Array(passwordData))
         }
 
-        let normalizedCiphertext = ciphertext.filter { !$0.isWhitespace }
+        let normalizedCiphertext = RustCoreBridge.stripASCIIWhitespace(ciphertext)
         if normalizedCiphertext.hasPrefix(modernPrefix) {
             throw Error.modernCiphertextWithLegacyAlgorithm
         }
@@ -226,7 +226,7 @@ public enum TextEncryptionService {
     }
 
     private static func decryptModern(_ ciphertext: String, password: [UInt8]) throws -> String {
-        let normalizedCiphertext = ciphertext.filter { !$0.isWhitespace }
+        let normalizedCiphertext = RustCoreBridge.stripASCIIWhitespace(ciphertext)
         guard normalizedCiphertext.hasPrefix(modernPrefix) else {
             if let data = try? Base64Conversion.decodeData(normalizedCiphertext),
                data.starts(with: Data(saltedHeader)) {

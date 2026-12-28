@@ -26,7 +26,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let window = NSWindow(
             contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered, defer: false
+            backing: .buffered, defer: true
         )
         super.init(window: window)
         window.isReleasedWhenClosed = false

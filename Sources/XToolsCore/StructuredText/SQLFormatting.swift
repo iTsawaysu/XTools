@@ -93,7 +93,7 @@ public enum SQLFormatting {
                     throw ValidationError.unbalancedParentheses(
                         diagnostic(
                             input: input,
-                            sourceIndex: positionedToken.sourceIndex,
+                            sourceByteOffset: positionedToken.sourceByteOffset,
                             message: "右括号没有对应的左括号",
                             suggestion: "删除这个 )，或在前面补上对应的 (。"
                         )
@@ -113,7 +113,7 @@ public enum SQLFormatting {
             throw ValidationError.unbalancedParentheses(
                 diagnostic(
                     input: input,
-                    sourceIndex: unmatchedOpening.sourceIndex,
+                    sourceByteOffset: unmatchedOpening.sourceByteOffset,
                     message: "左括号没有对应的右括号",
                     suggestion: "补上对应的 )，或删除多余的 (。"
                 )
@@ -198,7 +198,7 @@ public enum SQLFormatting {
             throw ValidationError.incompleteStatement(
                 diagnostic(
                     input: input,
-                    sourceIndex: tokens[selectIndex].sourceIndex,
+                    sourceByteOffset: tokens[selectIndex].sourceByteOffset,
                     message: "SELECT 缺少要查询的列或表达式",
                     suggestion: "在 SELECT 后补上列名、表达式或 *。"
                 )
@@ -219,7 +219,7 @@ public enum SQLFormatting {
                 throw ValidationError.incompleteStatement(
                     diagnostic(
                         input: input,
-                        sourceIndex: tokens[index].sourceIndex,
+                        sourceByteOffset: tokens[index].sourceByteOffset,
                         message: "FROM 缺少表名或子查询",
                         suggestion: "在 FROM 后补上表名、视图名或子查询。"
                     )
@@ -240,7 +240,7 @@ public enum SQLFormatting {
                 throw ValidationError.incompleteStatement(
                     diagnostic(
                         input: input,
-                        sourceIndex: tokens[index].sourceIndex,
+                        sourceByteOffset: tokens[index].sourceByteOffset,
                         message: "ORDER BY 缺少排序表达式",
                         suggestion: "在 ORDER BY 后补上列名或排序表达式。"
                     )
@@ -352,6 +352,17 @@ public enum SQLFormatting {
 
     static func diagnostic(
         input: String,
+        sourceByteOffset: Int,
+        message: String,
+        suggestion: String?
+    ) -> FormatDiagnostic {
+        let clamped = min(max(0, sourceByteOffset), input.utf8.count)
+        let idx = input.utf8.index(input.utf8.startIndex, offsetBy: clamped)
+        return diagnostic(input: input, sourceIndex: idx, message: message, suggestion: suggestion)
+    }
+
+    static func diagnostic(
+        input: String,
         sourceIndex: String.Index,
         message: String,
         suggestion: String?
@@ -376,7 +387,7 @@ public enum SQLFormatting {
            isKeyword("BY", slice[byIndex].token) {
             return diagnostic(
                 input: input,
-                sourceIndex: slice[firstIndex].sourceIndex,
+                sourceByteOffset: slice[firstIndex].sourceByteOffset,
                 message: "ORDER BY 前缺少可排序的查询语句，且没有提供排序表达式",
                 suggestion: "先写 SELECT ... FROM ... 查询语句，再在 ORDER BY 后补上列名或排序表达式。"
             )

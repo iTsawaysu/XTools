@@ -1,14 +1,15 @@
 import AppKit
 
 final class SidebarView: ToolSurface {
-    static let idealWidth: CGFloat = 220
+    static let idealWidth: CGFloat = 236
     private let sidebar = SidebarContentView()
     private let coordinator: AppKitSearchFieldCoordinator
 
     init(text: SearchTextBinding) {
         coordinator = AppKitSearchFieldCoordinator(text: text, processedFocusToken: 0, focusRetryDelays: [0.05])
         super.init(frame: .zero)
-        installSidebarBackground()
+        fill = .clear
+        strokeWidth = 0
         sidebar.frame = bounds
         sidebar.autoresizingMask = [.width, .height]
         addSubview(sidebar)

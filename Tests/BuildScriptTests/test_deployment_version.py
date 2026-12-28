@@ -213,8 +213,7 @@ class DeploymentFixture:
         self.binary = self.products / "XTools"
         core = self.products / "XTools_XToolsCore.bundle/Contents/Resources"
         core.mkdir(parents=True)
-        (core / "Readability-0.6.0.js").write_text("// fixture\n")
-        (core / "emoji-catalog-v1.plist").write_bytes(plistlib.dumps({"fixture": True}))
+        (core / "emoji-catalog-v2.bin").write_bytes(b"XTE2fixture")
         language = self.products / "XTools_XTools.bundle/Contents/Resources/zh-Hans.lproj"
         language.mkdir(parents=True)
         (language / "Localizable.strings").write_bytes(plistlib.dumps({"key": "值"}))

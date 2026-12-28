@@ -1,0 +1,4 @@
+module CXToolsCore {
+    header "xtools_core.h"
+    export *
+}

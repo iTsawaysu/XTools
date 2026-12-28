@@ -35,7 +35,7 @@ struct SidebarNavigationListTests {
         let header = try #require(tracks.first { $0.trackID == "header.favorites" }?.row)
         #expect(header.primary.accessibilityIdentifier() == "sidebar.group.favorites")
         #expect(header.primary.accessibilityLabel() == "折叠收藏")
-        let chevron = try #require(header.primary.subviews.compactMap { $0 as? NSImageView }.first)
+        let chevron = try #require(header.primary.subviews.compactMap { $0 as? LucideIconView }.first)
         let tip = chevron.convert(NSPoint(x: chevron.bounds.maxX, y: chevron.bounds.midY), to: header.primary)
         #expect(tip.y > header.primary.bounds.midY)
         #expect(header.primary.sendAction(header.primary.action, to: header.primary.target))

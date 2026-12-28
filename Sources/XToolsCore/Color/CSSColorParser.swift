@@ -130,12 +130,17 @@ public enum CSSColorParser {
         let bodyEnd = value.index(before: value.endIndex)
         let body = String(value[bodyStart..<bodyEnd])
 
-        let normalizedBody = body.lowercased().replacingOccurrences(of: " ", with: "")
-        if ["calc(", "var(", "env(", "min(", "max(", "clamp("].contains(where: normalizedBody.contains) {
-            throw CSSColorParseError("CSS 变量和数学表达式依赖外部求值，当前工具不解析。")
+        if body.utf8.contains(UInt8(ascii: "(")) {
+            let normalizedBody = body.lowercased().replacingOccurrences(of: " ", with: "")
+            if ["calc(", "var(", "env(", "min(", "max(", "clamp("].contains(where: normalizedBody.contains) {
+                throw CSSColorParseError("CSS 变量和数学表达式依赖外部求值，当前工具不解析。")
+            }
         }
-        if body.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("from ") {
-            throw CSSColorParseError("相对颜色依赖源颜色上下文，当前工具不解析。")
+        if let firstNonWS = body.utf8.first(where: { $0 != 0x20 && ($0 < 0x09 || $0 > 0x0D) }),
+           firstNonWS == UInt8(ascii: "f") || firstNonWS == UInt8(ascii: "F") {
+            if body.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("from ") {
+                throw CSSColorParseError("相对颜色依赖源颜色上下文，当前工具不解析。")
+            }
         }
 
         if unsupportedFunctions.contains(name) {

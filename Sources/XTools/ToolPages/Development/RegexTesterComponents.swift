@@ -60,21 +60,24 @@ final class RegexOptionsMenu: NSPopUpButton {
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: ToolMetrics.CornerRadius.control,
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: ToolMetrics.CornerRadius.control,
                                  yRadius: ToolMetrics.CornerRadius.control)
         ((isHighlighted || hovering) && isEnabled ? ToolPalette.activeFill : ToolPalette.utilityBackground).setFill()
         shape.fill()
+        ToolPalette.border.setStroke()
+        shape.lineWidth = 0.5
+        shape.stroke()
         let title = item(at: 0)?.title ?? ""
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font ?? ToolFonts.buttonSmall, .foregroundColor: isEnabled ? ToolPalette.textPrimary : ToolPalette.textTertiary
         ]
         let size = (title as NSString).size(withAttributes: attributes)
         (title as NSString).draw(at: NSPoint(x: 10, y: (bounds.height - size.height) / 2), withAttributes: attributes)
-        let config = NSImage.SymbolConfiguration(pointSize: ToolMetrics.IconSize.micro, weight: .semibold)
-            .applying(.init(paletteColors: [ToolPalette.textSecondary]))
-        NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(config)?
-            .draw(in: NSRect(x: bounds.width - 18, y: bounds.midY - 3.5, width: 10, height: 7),
-                  from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        LucideIconRenderer.draw(
+            symbol: "chevron.down",
+            in: NSRect(x: bounds.width - 18, y: bounds.midY - 5, width: 10, height: 10),
+            color: ToolPalette.textSecondary
+        )
     }
 
     override var intrinsicContentSize: NSSize {
@@ -101,6 +104,7 @@ final class RegexOptionsMenu: NSPopUpButton {
 
 final class RegexPatternPanel: ToolSurface {
     let matches = RegexMatchList()
+    var onSelectPreset: ((RegexMatcher.Preset) -> Void)?
     private let input: ToolInputView
     private let flags: RegexOptionsMenu
     private let leadingSlash = NSTextField.toolLabel("/", font: ToolFonts.body, color: ToolPalette.textSecondary)
@@ -108,6 +112,19 @@ final class RegexPatternPanel: ToolSurface {
     private let status = NSTextField(wrappingLabelWithString: "")
     private let metrics = ToolSurface()
     private let banner: IndexDiagnosticBanner
+    private let guideCard = ToolSurface()
+    private let guideTitle = NSTextField.toolLabel("常用模板与语法速查", font: ToolFonts.label, color: ToolPalette.textSecondary)
+    private var quickButtons: [ToolActionButton] = []
+    private let syntaxRows: [(token: NSTextField, desc: NSTextField)] = [
+        ("\\d / \\w / \\s", "数字 / 单词字符 / 空白"),
+        ("^ / $ / \\b", "行首 / 行尾 / 词边界"),
+        ("(?<name>...)", "命名捕获组"),
+        ("a+? / a*?", "非贪婪量词"),
+        ("(?=...) / (?!...)", "正/负向前瞻（自动切换 ICU）")
+    ].map {
+        (NSTextField.toolLabel($0.0, font: ToolFonts.monoCaption, color: ToolPalette.accent),
+         NSTextField.toolLabel($0.1, font: ToolFonts.caption(), color: ToolPalette.textSecondary))
+    }
 
     init(owner: ToolPageController, input: ToolInputView, flags: RegexOptionsMenu) {
         self.input = input
@@ -115,7 +132,23 @@ final class RegexPatternPanel: ToolSurface {
         banner = IndexDiagnosticBanner(owner: owner)
         super.init(frame: .zero)
         status.font = ToolFonts.compactBody
-        for item in [input, flags, leadingSlash, trailingSlash, status, metrics, banner, matches] as [NSView] {
+        guideCard.fill = ToolPalette.editorBackground
+        guideCard.stroke = ToolPalette.border
+        guideCard.strokeWidth = ToolMetrics.BorderWidth.hairline
+        guideCard.radius = ToolMetrics.CornerRadius.field
+        guideCard.addSubview(guideTitle)
+        for preset in RegexMatcher.presets.prefix(6) {
+            let btn = ToolActionButton(preset.title, style: .snippet) { [weak self] in
+                self?.onSelectPreset?(preset)
+            }
+            quickButtons.append(btn)
+            guideCard.addSubview(btn)
+        }
+        for row in syntaxRows {
+            guideCard.addSubview(row.token)
+            guideCard.addSubview(row.desc)
+        }
+        for item in [input, flags, leadingSlash, trailingSlash, status, metrics, banner, guideCard, matches] as [NSView] {
             addSubview(item)
         }
     }
@@ -197,8 +230,37 @@ final class RegexPatternPanel: ToolSurface {
                                y: sameLine ? y : status.frame.maxY + 10,
                                width: sameLine ? max(0, metricsWidth) : width,
                                height: metrics.subviews.isEmpty ? 0 : row + 16)
-        let top = max(status.frame.maxY, metrics.frame.maxY) + 10
-        matches.frame = NSRect(x: 0, y: top, width: width, height: max(0, bounds.height - top))
+        let top = max(status.frame.maxY, metrics.frame.maxY) + 12
+        let remaining = max(0, bounds.height - top)
+        matches.frame = NSRect(x: 0, y: top, width: width, height: remaining)
+        let showGuide = !matches.hasResults && remaining >= 140
+        guideCard.isHidden = !showGuide
+        if showGuide {
+            let pad: CGFloat = 12
+            let innerW = max(1, width - pad * 2)
+            let th = guideTitle.toolFittingSize.height
+            guideTitle.frame = NSRect(x: pad, y: pad, width: innerW, height: th)
+            var cx = pad
+            var cy = guideTitle.frame.maxY + 8
+            for btn in quickButtons {
+                let s = btn.intrinsicContentSize
+                if cx + s.width > width - pad, cx > pad {
+                    cx = pad
+                    cy += s.height + 6
+                }
+                btn.frame = NSRect(x: cx, y: cy, width: min(innerW, s.width), height: s.height)
+                cx += s.width + 6
+            }
+            var ry = cy + ToolMetrics.ControlHeight.icon24 + 14
+            for row in syntaxRows {
+                let rh = max(row.token.toolFittingSize.height, row.desc.toolFittingSize.height)
+                let tokW: CGFloat = min(130, innerW * 0.45)
+                row.token.frame = NSRect(x: pad, y: ry, width: tokW, height: rh)
+                row.desc.frame = NSRect(x: pad + tokW + 8, y: ry, width: max(0, innerW - tokW - 8), height: rh)
+                ry += rh + 7
+            }
+            guideCard.frame = NSRect(x: 0, y: top, width: width, height: min(remaining, ry + pad - 4))
+        }
     }
 }
 

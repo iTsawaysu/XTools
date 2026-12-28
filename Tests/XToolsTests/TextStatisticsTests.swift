@@ -36,12 +36,12 @@ struct TextStatisticsTests {
         #expect(stats.words == 3)
     }
 
-    @Test func countsWordsUsingNaturalLanguageBoundaries() {
+    @Test func countsWordsUsingUnicodeWordBoundaries() {
         let stats = TextStatistics.analyze("Hi world\n你好！")
         #expect(stats.words == 4)
 
         let chineseStats = TextStatistics.analyze("你好世界")
-        #expect(chineseStats.words == 3)
+        #expect(chineseStats.words == 4)
     }
 
     @Test func countsLines() {

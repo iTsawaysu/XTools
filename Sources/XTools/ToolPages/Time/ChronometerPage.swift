@@ -101,7 +101,7 @@ private final class ChronometerFace: ToolSurface {
         let title = state.isRunning ? "暂停" : (state.hasElapsed ? "继续" : "开始")
         let help = state.isRunning ? "暂停计时" : (state.hasElapsed ? "继续计时" : "开始计时")
         toggle.title = title
-        toggle.image = NSImage(systemSymbolName: state.isRunning ? "pause.fill" : "play.fill", accessibilityDescription: nil)
+        toggle.image = LucideIconRenderer.templateImage(symbol: state.isRunning ? "pause.fill" : "play.fill", pointSize: 14)
         toggle.setActionLabel(title)
         toggle.setAccessibilityHelp(help)
         toggle.toolTip = live ? help : nil

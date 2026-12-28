@@ -50,7 +50,7 @@ class ToolHubPageController<Segment: HubSegmentIdentifier>: ToolPageController, 
 
     override func loadView() {
         view = page
-        page.addSection(options, height: options.intrinsicContentSize.height)
+        page.setHeaderAccessory(options)
         if page.scrollView != nil {
             page.addSection(container, fillsRemainingHeight: true) { [weak self] width in self?.content?.height(for: width) ?? 0 }
         } else {

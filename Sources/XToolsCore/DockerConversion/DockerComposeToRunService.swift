@@ -1,5 +1,4 @@
 import Foundation
-import Yams
 
 public enum DockerComposeToRunError: Error, Equatable, Sendable, LocalizedError {
     case invalidYAML(FormatDiagnostic)
@@ -150,12 +149,24 @@ public enum DockerComposeToRunService {
     public static func convert(_ yamlText: String) throws -> DockerComposeToRunResult {
         _ = try YAMLProcessingPreflight.inspect(yamlText, constructsValues: true)
         let document: Any?
+        let jsonRes = RustCoreBridge.yamlToJSON(yamlText)
+        if jsonRes.code == -1 {
+            throw CancellationError()
+        }
+        if jsonRes.code == 4 {
+            throw DockerComposeToRunError.configurationTooDeep
+        }
+        guard jsonRes.code == 0,
+              let jsonData = jsonRes.text.data(using: .utf8) else {
+            throw DockerComposeToRunError.invalidYAML(
+                YAMLPrettifier.diagnosticFromRustPayload(jsonRes.text, input: yamlText)
+            )
+        }
         do {
-            document = try Yams.load(yaml: yamlText)
+            document = try JSONSerialization.jsonObject(with: jsonData, options: [.fragmentsAllowed])
         } catch {
             throw DockerComposeToRunError.invalidYAML(
-                YAMLPrettifier.parsingDiagnostic(from: error, input: yamlText)
-                    ?? DockerComposeToRunDiagnostics.invalidYAMLFallbackDiagnostic
+                DockerComposeToRunDiagnostics.invalidYAMLFallbackDiagnostic
             )
         }
 

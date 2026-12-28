@@ -1,5 +1,10 @@
 import AppKit
 
+private final class DashboardLayerButtonCell: NSButtonCell {
+    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {}
+}
+
 final class DashboardButton: NSButton {
     enum Style {
         case search
@@ -8,7 +13,26 @@ final class DashboardButton: NSButton {
         case quiet(symbol: String? = nil)
     }
 
-    var style: Style { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override class var cellClass: AnyClass? {
+        get { DashboardLayerButtonCell.self }
+        set {}
+    }
+
+    var style: Style {
+        didSet {
+            applyStyle()
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+    override var title: String {
+        didSet {
+            titleField.stringValue = title
+            needsLayout = true
+        }
+    }
     var onPress: ((DashboardButton) -> Void)?
     private var hovering = false {
         didSet {
@@ -26,6 +50,12 @@ final class DashboardButton: NSButton {
     }
     private let hint: String?
 
+    private let leadingIcon = LucideIconView(size: 15)
+    private let titleField = NSTextField.toolLabel("", font: ToolFonts.body, color: ToolPalette.textPrimary)
+    private let detailField = NSTextField.toolLabel("", font: ToolFonts.caption(), color: ToolPalette.textTertiary)
+    private let trailingChevron = LucideIconView(symbol: "chevron.right", size: 10, color: ToolPalette.textTertiary)
+    private let keycapView = AppKitKeycapView("⌘K")
+
     init(_ title: String, style: Style = .quiet(), identifier: String? = nil, label: String? = nil, hint: String? = nil) {
         self.style = style
         self.hint = hint
@@ -41,12 +71,65 @@ final class DashboardButton: NSButton {
         setAccessibilityLabel(label ?? title)
         if let identifier { setAccessibilityIdentifier(identifier) }
         if let hint { setAccessibilityHelp(hint) }
+
+        for sub in [leadingIcon as NSView, titleField, detailField, trailingChevron, keycapView] {
+            sub.setAccessibilityElement(false)
+            addSubview(sub)
+        }
+        applyStyle()
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited],
                                        owner: self, userInfo: nil))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    private func applyStyle() {
+        titleField.stringValue = title
+        switch style {
+        case .search:
+            leadingIcon.symbolName = "magnifyingglass"
+            leadingIcon.pointSize = ToolMetrics.IconSize.large
+            leadingIcon.isHidden = false
+            titleField.font = ToolFonts.bodyMedium()
+            detailField.isHidden = true
+            trailingChevron.isHidden = true
+            keycapView.isHidden = false
+        case let .tool(icon, detail):
+            leadingIcon.symbolName = icon
+            leadingIcon.pointSize = ToolMetrics.IconSize.large
+            leadingIcon.isHidden = false
+            titleField.font = .systemFont(ofSize: ToolFonts.body.pointSize, weight: .semibold)
+            detailField.stringValue = detail
+            detailField.font = ToolFonts.caption()
+            detailField.isHidden = false
+            trailingChevron.isHidden = false
+            keycapView.isHidden = true
+        case let .category(category, count):
+            leadingIcon.symbolName = category.systemImage
+            leadingIcon.pointSize = ToolMetrics.IconSize.small
+            leadingIcon.isHidden = false
+            titleField.font = ToolFonts.body
+            detailField.stringValue = "\(count)"
+            detailField.font = ToolFonts.caption()
+            detailField.alignment = .right
+            detailField.isHidden = false
+            trailingChevron.isHidden = true
+            keycapView.isHidden = true
+        case let .quiet(icon):
+            if let icon {
+                leadingIcon.symbolName = icon
+                leadingIcon.pointSize = ToolMetrics.IconSize.small
+                leadingIcon.isHidden = false
+            } else {
+                leadingIcon.isHidden = true
+            }
+            titleField.font = ToolFonts.buttonSmall
+            detailField.isHidden = true
+            trailingChevron.isHidden = true
+            keycapView.isHidden = true
+        }
+    }
 
     func setLive(_ live: Bool) {
         isEnabled = live
@@ -55,8 +138,8 @@ final class DashboardButton: NSButton {
     }
 
     override var intrinsicContentSize: NSSize {
-        let text = (title as NSString).size(withAttributes: [.font: ToolFonts.buttonSmall])
-        return NSSize(width: ceil(text.width) + 18, height: ToolMetrics.ControlHeight.compact28)
+        let text = ceil(titleField.toolFittingSize.width)
+        return NSSize(width: text + 20, height: ToolMetrics.ControlHeight.compact28)
     }
 
     private var canActivate: Bool { isEnabled && window != nil && !isHiddenOrHasHiddenAncestor }
@@ -90,18 +173,60 @@ final class DashboardButton: NSButton {
         needsDisplay = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    override func layout() {
+        super.layout()
+        let mid = bounds.midY
+        switch style {
+        case .search:
+            let s = leadingIcon.pointSize
+            leadingIcon.frame = NSRect(x: 16, y: mid - s / 2, width: s, height: s)
+            let ks = keycapView.intrinsicContentSize
+            keycapView.frame = NSRect(x: bounds.width - ks.width - 14, y: mid - ks.height / 2, width: ks.width, height: ks.height)
+            let th = titleField.toolFittingSize.height
+            titleField.frame = NSRect(x: 40, y: mid - th / 2, width: max(0, keycapView.frame.minX - 48), height: th)
+        case .tool:
+            let s = leadingIcon.pointSize
+            leadingIcon.frame = NSRect(x: 12, y: mid - s / 2, width: s, height: s)
+            trailingChevron.frame = NSRect(x: bounds.width - 18, y: mid - 5, width: 10, height: 10)
+            let th = titleField.toolFittingSize.height
+            let dh = detailField.toolFittingSize.height
+            let textW = max(0, trailingChevron.frame.minX - 42)
+            titleField.frame = NSRect(x: 38, y: mid - (th + dh + 2) / 2, width: textW, height: th)
+            detailField.frame = NSRect(x: 38, y: titleField.frame.maxY + 2, width: textW, height: dh)
+        case .category:
+            let s = leadingIcon.pointSize
+            leadingIcon.frame = NSRect(x: 12, y: mid - s / 2, width: s, height: s)
+            let ds = detailField.toolFittingSize
+            let countX = bounds.width - 12 - ds.width
+            detailField.frame = NSRect(x: countX, y: mid - ds.height / 2, width: ds.width, height: ds.height)
+            let th = titleField.toolFittingSize.height
+            titleField.frame = NSRect(x: 32, y: mid - th / 2, width: max(0, countX - 40), height: th)
+        case let .quiet(icon):
+            let s = leadingIcon.pointSize
+            if icon != nil {
+                leadingIcon.frame = NSRect(x: 10, y: mid - s / 2, width: s, height: s)
+            }
+            let th = titleField.toolFittingSize.height
+            let x: CGFloat = icon == nil ? 9 : 28
+            titleField.frame = NSRect(x: x, y: mid - th / 2, width: max(0, bounds.width - x - 8), height: th)
+        }
+    }
+
+    override func updateLayer() {
+        guard let layer else { return }
         let radius: CGFloat
         let restingFill: NSColor
+        let hasBorder: Bool
         switch style {
         case .quiet, .tool:
             radius = ToolMetrics.CornerRadius.control
             restingFill = .clear
+            hasBorder = false
         case .search, .category:
             radius = ToolMetrics.CornerRadius.field
             restingFill = ToolPalette.panelBackground
+            hasBorder = true
         }
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         let fill: NSColor
         if isHighlighted && isEnabled {
             fill = ToolPalette.activeFill
@@ -110,55 +235,36 @@ final class DashboardButton: NSButton {
         } else {
             fill = restingFill
         }
-        fill.setFill()
-        shape.fill()
-        let mid = bounds.midY
+
+        var cgBg: CGColor?
+        var cgBorder: CGColor?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            cgBg = fill == .clear ? nil : fill.cgColor
+            if hasBorder {
+                cgBorder = (hovering && isEnabled ? ToolPalette.strongBorder : ToolPalette.border).cgColor
+            }
+        }
+        layer.backgroundColor = cgBg
+        layer.borderColor = cgBorder
+        layer.borderWidth = cgBorder == nil ? 0 : ToolMetrics.BorderWidth.hairline
+        layer.cornerRadius = radius
+        layer.cornerCurve = .continuous
+
         switch style {
         case .search:
-            symbol("magnifyingglass", x: 22, size: ToolMetrics.IconSize.large, color: ToolPalette.textSecondary)
-            text(title, font: ToolFonts.bodyMedium(), color: ToolPalette.textSecondary, x: 40, y: mid, right: bounds.width - 54)
-            AppKitKeycap.draw("⌘K", in: NSRect(x: bounds.width - 47, y: mid - 9, width: 33, height: 18))
-        case let .tool(icon, detail):
-            symbol(icon, x: 20, size: ToolMetrics.IconSize.large,
-                   color: hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary)
-            text(title, font: .systemFont(ofSize: ToolFonts.body.pointSize, weight: .semibold),
-                 color: ToolPalette.textPrimary, x: 38, y: mid - 8, right: bounds.width - 22)
-            text(detail, font: ToolFonts.caption(), color: ToolPalette.textTertiary,
-                 x: 38, y: mid + 9, right: bounds.width - 22)
-            symbol("chevron.right", x: bounds.width - 12, size: 9, color: ToolPalette.textTertiary)
-        case let .category(category, count):
-            symbol(category.systemImage, x: 18, size: ToolMetrics.IconSize.small,
-                   color: hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary)
-            let digits = NSFont.monospacedDigitSystemFont(ofSize: ToolFonts.caption().pointSize, weight: .regular)
-            let countWidth = ceil(("\(count)" as NSString).size(withAttributes: [.font: digits]).width)
-            let countX = bounds.width - 12 - countWidth
-            text(title, font: ToolFonts.body, color: ToolPalette.textPrimary, x: 34, y: mid, right: countX - 10)
-            text("\(count)", font: digits, color: ToolPalette.textTertiary, x: countX, y: mid, right: bounds.width)
-        case let .quiet(icon):
-            if let icon {
-                symbol(icon, x: 16, size: ToolMetrics.IconSize.small, color: ToolPalette.textSecondary)
-            }
-            text(title, font: ToolFonts.buttonSmall, color: ToolPalette.textSecondary,
-                 x: icon == nil ? 9 : 29, y: mid, right: bounds.width - 8)
+            leadingIcon.tintColor = hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary
+            titleField.textColor = hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary
+        case .tool:
+            leadingIcon.tintColor = hovering ? ToolPalette.accent : ToolPalette.textSecondary
+            titleField.textColor = ToolPalette.textPrimary
+            detailField.textColor = ToolPalette.textTertiary
+        case .category:
+            leadingIcon.tintColor = hovering ? ToolPalette.accent : ToolPalette.textSecondary
+            titleField.textColor = ToolPalette.textPrimary
+            detailField.textColor = ToolPalette.textTertiary
+        case .quiet:
+            leadingIcon.tintColor = hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary
+            titleField.textColor = hovering ? ToolPalette.textPrimary : ToolPalette.textSecondary
         }
-    }
-
-    private func symbol(_ name: String, x: CGFloat, size: CGFloat, color: NSColor) {
-        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
-            .applying(.init(paletteColors: [color]))
-        guard let icon = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration) else { return }
-        let rect = NSRect(x: x - icon.size.width / 2, y: bounds.midY - icon.size.height / 2,
-                          width: icon.size.width, height: icon.size.height)
-        icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-    }
-
-    private func text(_ string: String, font: NSFont, color: NSColor, x: CGFloat, y: CGFloat, right: CGFloat) {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
-        let height = ceil((string as NSString).size(withAttributes: attributes).height)
-        (string as NSString).draw(in: NSRect(x: x, y: y - height / 2, width: max(0, right - x), height: height),
-                                  withAttributes: attributes)
     }
 }

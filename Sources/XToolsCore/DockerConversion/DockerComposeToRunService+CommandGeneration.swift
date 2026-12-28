@@ -1,5 +1,4 @@
 import Foundation
-import Yams
 
 extension DockerComposeToRunService {
     static func buildCommand(

@@ -3,7 +3,7 @@ import AppKit
 final class SmartPasteSuggestionView: ToolSurface {
     private let floating: Bool
     private let lifetime: Duration
-    private let icon = NSImageView()
+    private let icon = LucideIconView(symbol: "lightbulb", size: ToolMetrics.IconSize.medium, color: ToolPalette.textSecondary)
     private let message = NSTextField.toolLabel("", font: ToolFonts.body)
     private lazy var open = ToolActionButton("", style: .secondary) { [weak self] in
         guard let self, self.live else { return }
@@ -33,9 +33,6 @@ final class SmartPasteSuggestionView: ToolSurface {
         radius = floating ? ToolMetrics.CornerRadius.modal : ToolMetrics.CornerRadius.field
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        icon.image = NSImage(systemSymbolName: "lightbulb", accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.medium, weight: .medium)
-        icon.contentTintColor = ToolPalette.textSecondary
         icon.setAccessibilityElement(false)
         addSubview(icon)
         addSubview(message)

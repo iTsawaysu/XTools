@@ -132,13 +132,13 @@ private final class FaviconPackageView: ToolSurface {
             [weak self, weak manifest] in
             guard let self, let manifest else { return }
             expanded.toggle()
-            disclosure?.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+            disclosure?.image = LucideIconRenderer.templateImage(symbol: expanded ? "chevron.down" : "chevron.right", pointSize: 11)
             disclosure?.setAccessibilityExpanded(expanded)
             manifest.isHidden = !expanded
             needsLayout = true
         }
         disclosure = button
-        button.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        button.image = LucideIconRenderer.templateImage(symbol: expanded ? "chevron.down" : "chevron.right", pointSize: 11)
         button.setAccessibilityExpanded(expanded)
         column.append(button, height: 28)
         column.append(manifest)

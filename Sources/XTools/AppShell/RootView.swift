@@ -16,6 +16,14 @@ final class RootView: ToolSurface {
     private let toolPasteboard: NSPasteboard?
     private let registry = ToolRegistry.default
     private let navigationActions: ToolNavigationActions
+    private let sidebarBackdrop: ToolSurface = {
+        let v = ToolSurface()
+        v.fill = ToolPalette.sidebarBackground
+        v.strokeWidth = 0
+        v.setAccessibilityElement(false)
+        return v
+    }()
+    private let sidebarDivider = ToolSurface()
     private let sidebar: SidebarView
     private let search: SearchTextBinding
     private let palette = CommandPaletteOverlayView()
@@ -80,10 +88,15 @@ final class RootView: ToolSurface {
         detail.fileInputPanelClient = fileInputPanelCoordinator.client
         detail.fileOutputPanelClient = fileOutputPanelCoordinator.client
         detail.onOpenClipboardSuggestion = { [weak self] in self?.openClipboardSuggestion($0) }
+        sidebarDivider.fill = ToolPalette.border
+        sidebarDivider.strokeWidth = 0
+        sidebarDivider.setAccessibilityElement(false)
         addSubview(owner)
         addSubview(WindowChromeConfigurator(navigation: navigationActions))
         addSubview(FilePanelWindowView(coordinator: fileInputPanelCoordinator))
         addSubview(FilePanelWindowView(coordinator: fileOutputPanelCoordinator))
+        addSubview(sidebarBackdrop)
+        addSubview(sidebarDivider)
         addSubview(sidebar)
         addSubview(detail)
         addSubview(palette)
@@ -223,15 +236,6 @@ final class RootView: ToolSurface {
         layoutColumns(animated: false)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        ToolPalette.workspaceBackground.setFill()
-        bounds.fill()
-        if sidebarVisible ?? true {
-            ToolPalette.sidebarBackground.setFill()
-            NSRect(x: 0, y: 0, width: SidebarView.idealWidth, height: bounds.height).fill()
-        }
-    }
-
     private func layoutColumns(animated: Bool) {
         let visible = sidebarVisible ?? true
         let width = SidebarView.idealWidth
@@ -239,20 +243,35 @@ final class RootView: ToolSurface {
         let content = window.map { bounds.intersection(convert($0.contentLayoutRect, from: nil)) } ?? bounds
         let area = content.isNull ? bounds : content
         let side = NSRect(x: leading - width, y: area.minY, width: width, height: area.height)
+        let backdropFrame = NSRect(x: leading - width, y: 0, width: width, height: bounds.height)
+        let dividerFrame = NSRect(x: leading - 0.5, y: 0, width: 0.5, height: bounds.height)
         let page = NSRect(x: leading, y: area.minY, width: max(0, area.width - leading), height: area.height)
-        palette.frame = area
+        // Cover full window including transparent titlebar so scrim has zero top cutoff seam
+        palette.frame = bounds
         if let motion = ToolMotion.animation(ToolMotion.AppKitPreset.shellResize, reduceMotion: !animated) {
             sidebar.isHidden = false
+            sidebarBackdrop.isHidden = false
+            sidebarDivider.isHidden = false
             motion.animate {
+                sidebarBackdrop.animator().frame = backdropFrame
+                sidebarDivider.animator().frame = dividerFrame
                 sidebar.animator().frame = side
                 detail.animator().frame = page
             } completion: { [weak self] in
-                if self?.sidebarVisible == false { self?.sidebar.isHidden = true }
+                if self?.sidebarVisible == false {
+                    self?.sidebar.isHidden = true
+                    self?.sidebarBackdrop.isHidden = true
+                    self?.sidebarDivider.isHidden = true
+                }
             }
         } else {
+            sidebarBackdrop.frame = backdropFrame
+            sidebarDivider.frame = dividerFrame
             sidebar.frame = side
             detail.frame = page
             sidebar.isHidden = !visible
+            sidebarBackdrop.isHidden = !visible
+            sidebarDivider.isHidden = !visible
         }
     }
 

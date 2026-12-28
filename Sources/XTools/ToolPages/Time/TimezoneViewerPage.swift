@@ -274,7 +274,7 @@ private final class TimezoneHeader: NSButton {
         setAccessibilityIdentifier("timezone." + id)
         target = self
         action = #selector(activate)
-        arrow.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+        arrow.image = LucideIconRenderer.templateImage(symbol: "chevron.right", pointSize: 11)
         arrow.contentTintColor = ToolPalette.textTertiary
         arrow.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.micro, weight: .semibold)
         arrow.setAccessibilityElement(false)

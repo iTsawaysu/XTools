@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 
 @MainActor
 final class ToolPageStageController: NSViewController {
@@ -78,8 +79,12 @@ final class ToolPageStageController: NSViewController {
                     outgoing.depart()
                 }
             }
-            for victim in slots.keys.filter({ !model.mounted.contains($0) }) {
+            let victims = slots.keys.filter { !model.mounted.contains($0) }
+            for victim in victims {
                 slots.removeValue(forKey: victim)?.unmount()
+            }
+            if !victims.isEmpty {
+                malloc_zone_pressure_relief(nil, 0)
             }
         }
         let current: PageSlot

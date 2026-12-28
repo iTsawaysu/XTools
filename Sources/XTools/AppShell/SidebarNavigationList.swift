@@ -56,10 +56,7 @@ final class SidebarContentView: NSView {
         empty.stroke = .clear
         empty.strokeWidth = 0
         empty.isHidden = true
-        let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: ToolMetrics.IconSize.medium, weight: .medium)
-        icon.contentTintColor = ToolPalette.textTertiary
+        let icon = LucideIconView(symbol: "magnifyingglass", size: ToolMetrics.IconSize.medium, color: ToolPalette.textTertiary)
         icon.setAccessibilityElement(false)
         icon.frame = NSRect(x: 0, y: 18, width: 0, height: 15)
         icon.autoresizingMask = .width
@@ -106,10 +103,6 @@ final class SidebarContentView: NSView {
         settings.frame = NSRect(x: themeButton.frame.maxX + 6, y: themeButton.frame.minY, width: settingsWidth, height: footerHeight)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        _ = dirtyRect
-    }
-
     func update(_ configuration: SidebarNavigationListConfiguration, theme: AppThemePreference, enabled: Bool) {
         self.theme = theme
         if !enabled, let window, let responder = window.firstResponder as? NSView,
@@ -120,7 +113,7 @@ final class SidebarContentView: NSView {
         for button in [settings, dashboard, themeButton] { button.isEnabled = enabled }
         list.documentView.isKeyboardNavigationEnabled = enabled
         setAccessibilityHidden(!enabled)
-        dashboard.configure("工作台", icon: "square.grid.3x3", selected: configuration.selectedToolID == nil)
+        dashboard.configure("工作台", icon: "house", selected: configuration.selectedToolID == nil)
         themeButton.configure(theme.title, icon: theme.icon, label: "主题，当前\(theme.menuTitle)")
         empty.isHidden = !configuration.isSearchActive || !configuration.entries.isEmpty
         list.update(scrollView: scrollView, configuration: configuration)
